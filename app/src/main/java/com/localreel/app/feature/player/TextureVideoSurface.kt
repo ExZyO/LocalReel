@@ -66,7 +66,7 @@ fun TextureVideoSurface(
                 val text = cueGroup.cues
                     .mapNotNull { it.text?.toString()?.trim() }
                     .filter { it.isNotEmpty() }
-                    .joinToString("
+                    .joinToString("\n")
 ")
                 latestCueCallback(text)
             }
