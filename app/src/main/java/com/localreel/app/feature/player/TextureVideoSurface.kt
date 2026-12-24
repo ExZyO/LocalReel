@@ -67,7 +67,6 @@ fun TextureVideoSurface(
                     .mapNotNull { it.text?.toString()?.trim() }
                     .filter { it.isNotEmpty() }
                     .joinToString("\n")
-")
                 latestCueCallback(text)
             }
         }
