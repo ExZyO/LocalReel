@@ -239,12 +239,12 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
         val renderersFactory: DefaultRenderersFactory = runCatching {
             object : NextRenderersFactory(context.applicationContext) {
                 override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
-                    DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams).setAudioProcessors(arrayOf(dspProcessor)).build()
+                    DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioOutputPlaybackParameters(false).setAudioProcessors(arrayOf(dspProcessor)).build()
             }.setExtensionRendererMode(extMode).setEnableDecoderFallback(true).setEnableAudioFloatOutput(true)
         }.getOrElse {
             object : DefaultRenderersFactory(context.applicationContext) {
                 override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
-                    DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams).setAudioProcessors(arrayOf(dspProcessor)).build()
+                    DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioOutputPlaybackParameters(false).setAudioProcessors(arrayOf(dspProcessor)).build()
             }.setEnableDecoderFallback(true)
         }
 
@@ -261,7 +261,7 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
         }.getOrElse {
             val fallbackFactory = object : DefaultRenderersFactory(context.applicationContext) {
                 override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
-                    DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams).setAudioProcessors(arrayOf(dspProcessor)).build()
+                    DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioOutputPlaybackParameters(false).setAudioProcessors(arrayOf(dspProcessor)).build()
             }.setEnableDecoderFallback(true)
             val fbWiring = AssSubtitleEngine.createWiring(vaultDataSourceFactory, fallbackFactory, libassEnabled)
             ExoPlayer.Builder(context.applicationContext, fbWiring.renderersFactory)

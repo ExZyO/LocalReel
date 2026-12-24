@@ -303,7 +303,7 @@ fun VerticalFeedScreen(
     FeedModalsHost(
         prefs, routeState, playerPool, activeVideo, activePlayer, ui.activeSort, ui.sortDesc, ui.playbackSpeed, ui.sleepMinutesLeft, positionMs, durationMs, videoBookmarks, ui.chapters, ui.activeModal, ui.renameTarget, ui.deleteTarget,
         onSelectSort = { ns, nd -> prefs.setSortOption(ns); prefs.setSortDescending(nd); vm.replaceQueue(repository.sortVideoItems(queue.toList(), ns, nd, System.currentTimeMillis()), ns, nd); scope.launch { pagerState.scrollToPage(0) } },
-        onSelectSpeed = { sp -> vm.update { it.copy(playbackSpeed = sp) } },
+        onSelectSpeed = { sp -> vm.update { it.copy(playbackSpeed = sp) }; activeVideo?.let { playerPool.setSpeedImmediate(it.path, sp) } },
         onSelectSleep = { mins -> vm.update { it.copy(sleepEndAtMs = mins?.let { System.currentTimeMillis() + it * 60_000L }) } },
         onAddBookmark = { activeVideo?.let { v -> scope.launch { repository.addBookmark(v.path, v.name, positionMs) } } },
         onJumpTime = { ms -> activeVideo?.let { v -> playerPool.seekPrecision(v.path, ms, true); positionMs = ms } },
