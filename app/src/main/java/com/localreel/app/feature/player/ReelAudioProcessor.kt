@@ -22,6 +22,8 @@ class ReelAudioProcessor : BaseAudioProcessor() {
     @Volatile private var settings: DspSettings = DspSettings()
     @Volatile private var replayGainDb: Float = 0f
     fun setReplayGainDb(gainDb: Float) { replayGainDb = gainDb.coerceIn(-18f, 18f) }
+    @Volatile private var playbackSpeed: Float = 1f
+    fun setPlaybackSpeed(speed: Float) { playbackSpeed = speed.coerceIn(0.25f, 4f) }
     @Volatile private var coeffsDirty: Boolean = true
     @Volatile private var resetPending: Boolean = false
     @Volatile var isCurrentlySilent: Boolean = false
@@ -42,6 +44,9 @@ class ReelAudioProcessor : BaseAudioProcessor() {
     private var compEnv: Float = 0f; private var smoothedGain: Float = 1f
     private var delayBuf = FloatArray(0); private var delayWritePos: Int = 0; private var delayBufFrames: Int = 0
     private val limiter = LookaheadLimiter()
+    // Slow-mo smoothing reverb: 4 parallel feedback combs per channel.
+    // Masks Sonic time-stretch artifacts when slowed; wet scales with slowdown.
+    private var combBufs: Array<FloatArray> = emptyArray(); private var combPos: IntArray = IntArray(0)
     private var limiterActive: Boolean = false
 
     fun updateSettings(next: DspSettings) {
@@ -58,6 +63,7 @@ class ReelAudioProcessor : BaseAudioProcessor() {
         agcRms = TARGET_RMS; agcGain = 1f; compEnv = 0f; smoothedGain = 1f
         silentFrameCount = 0; isCurrentlySilent = false; z1.fill(0f); z2.fill(0f)
         delayBuf.fill(0f); delayWritePos = 0
+        combBufs.forEach { it.fill(0f) }
         limiter.reset()
     }
 
@@ -76,6 +82,9 @@ class ReelAudioProcessor : BaseAudioProcessor() {
         isFloatPcm = enc == C.ENCODING_PCM_FLOAT
         if (frameScratch.size < channelCount) frameScratch = FloatArray(channelCount)
         limiter.configure(sampleRate, channelCount)
+        val combMs = intArrayOf(29, 31, 37, 41)
+        combBufs = Array(channelCount * 4) { FloatArray((sampleRate * combMs[it % 4] / 1000).coerceAtLeast(1)) }
+        combPos = IntArray(channelCount * 4)
         coeffsDirty = true; performResetOnAudioThread()
         return inputAudioFormat
     }
@@ -96,7 +105,8 @@ class ReelAudioProcessor : BaseAudioProcessor() {
         val anyRg = abs(rgDb) > 0.05f
         val delayFrames = ((s.audioDelayMs.coerceIn(0, 500) * sampleRate) / 1000).coerceAtLeast(0)
 
-        if (!anyFilter && !anyPreamp && !anySpatial && !anyDyn && !anyRg && !s.skipSilence && delayFrames == 0) {
+        val slowWet = (((0.9f - playbackSpeed) / 0.65f).coerceIn(0f, 1f)) * 0.18f
+        if (!anyFilter && !anyPreamp && !anySpatial && !anyDyn && !anyRg && !s.skipSilence && delayFrames == 0 && slowWet <= 0.01f) {
             isCurrentlySilent = false
             if (limiterActive) { limiter.reset(); limiterActive = false }
             val out = replaceOutputBuffer(remaining); out.put(inputBuffer); out.flip(); return
@@ -167,6 +177,21 @@ class ReelAudioProcessor : BaseAudioProcessor() {
                 val av = abs(v); if (av > framePeakAfterGain) framePeakAfterGain = av
             }
 
+            if (slowWet > 0.01f && combBufs.isNotEmpty()) {
+                framePeakAfterGain = 0f
+                for (c in 0 until channels) {
+                    var wetSum = 0f
+                    for (k in 0 until 4) {
+                        val idx = c * 4 + k; val buf = combBufs[idx]; val pos = combPos[idx]
+                        val delayed = buf[pos]
+                        buf[pos] = scratch[c] + delayed * 0.72f
+                        combPos[idx] = if (pos + 1 >= buf.size) 0 else pos + 1
+                        wetSum += delayed
+                    }
+                    scratch[c] = scratch[c] * (1f - slowWet) + (wetSum * 0.25f) * slowWet
+                    val av = abs(scratch[c]); if (av > framePeakAfterGain) framePeakAfterGain = av
+                }
+            }
             if (s.limiterEnabled) limiter.processFrame(scratch, channels, framePeakAfterGain)
 
             val readPos = if (delayFrames > 0) (delayWritePos - delayFrames + delayBufFrames) % delayBufFrames else 0

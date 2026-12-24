@@ -121,11 +121,11 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
                 if (kotlin.math.abs(player.playbackParameters.speed - playbackSpeed) > 0.01f) player.setPlaybackSpeed(playbackSpeed)
                 if (shouldPlayActive && player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
                 player.playWhenReady = shouldPlayActive
-                processors[player]?.updateSettings(if (isMuted) DspSettings() else dspSettings)
+                processors[player]?.apply { updateSettings(if (isMuted) DspSettings() else dspSettings); setPlaybackSpeed(playbackSpeed) }
                 rgTracker.apply(player, processors[player], dspSettings, isMuted)
             } else {
                 player.volume = 0f; player.setPlaybackSpeed(1f); player.playWhenReady = false
-                processors[player]?.apply { updateSettings(DspSettings()); setReplayGainDb(0f) }
+                processors[player]?.apply { updateSettings(DspSettings()); setReplayGainDb(0f); setPlaybackSpeed(1f) }
                 if (player.currentPosition > 0L) player.seekTo(0L)
             }
         }
@@ -141,7 +141,7 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
         }
     }
     fun isActiveSilent(path: String): Boolean = boundPlayers[path]?.let { processors[it]?.isCurrentlySilent == true } ?: false
-    fun setSpeedImmediate(path: String, speed: Float) { boundPlayers[path]?.setPlaybackSpeed(speed.coerceIn(0.25f, 4f)) }
+    fun setSpeedImmediate(path: String, speed: Float) { val sp = speed.coerceIn(0.25f, 4f); boundPlayers[path]?.let { it.setPlaybackSpeed(sp); processors[it]?.setPlaybackSpeed(sp) } }
 
     @OptIn(UnstableApi::class)
     fun seekPrecision(path: String, targetMs: Long, exactFrame: Boolean) {
