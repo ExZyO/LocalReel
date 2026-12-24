@@ -172,7 +172,7 @@ fun PowerampBottomDock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp)
-                    .border(1.dp, ReelColors.Border, RoundedCornerShape(10.dp))
+                    )
                     .graphicsLayer {
                         translationX = animX.coerceIn(-90f, 90f)
                         translationY = animY.coerceIn(-56f, 34f)

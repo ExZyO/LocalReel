@@ -77,6 +77,7 @@ fun LibraryHomeView(
     onSwipeEnterPlayerEnd: (Boolean) -> Unit,
     onSwipeRightToFolders: () -> Unit,
     onOpenYouTubeStream: () -> Unit,
+    onOpenNetworkShares: () -> Unit = {},
     onSelectCategory: (LibraryCategory) -> Unit,
     onCategoryRule: (LibraryCategory) -> Unit,
     onOpenBookmark: (BookmarkItem) -> Unit,
@@ -152,6 +153,23 @@ fun LibraryHomeView(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Stream YouTube Playlist", color = ReelColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text("Play playlists or videos live without downloading", color = ReelColors.TextSecondary, fontSize = 11.5.sp)
+                }
+            }
+        }
+
+        item(key = "net_shares_entry") {
+            Row(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface)
+                    .clickable(onClick = onOpenNetworkShares).padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = Modifier.size(36.dp).background(Color(0x334F8CFF), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Folder, null, tint = Color(0xFF4F8CFF), modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Network Shares (SMB / WebDAV)", color = ReelColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Stream from a NAS, PC share, or WebDAV server", color = ReelColors.TextSecondary, fontSize = 11.5.sp)
                 }
             }
         }

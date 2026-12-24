@@ -71,7 +71,8 @@ class BrowserViewModel(
     val trashVault: TrashVaultRepository,
     val playbackRules: PlaybackRuleStore,
     val playlistRepo: PlaylistRepository,
-    val prefs: AppPrefs
+    val prefs: AppPrefs,
+    val networkServers: com.localreel.app.feature.network.NetworkServerStore? = null
 ) : ViewModel() {
 
     private val currentDirFlow = MutableStateFlow(resolveInitialDir(prefs)); private val categoryFlow = MutableStateFlow(LibraryCategory.FOLDERS)
@@ -280,9 +281,9 @@ class BrowserViewModel(
     private data class ExtraTuple(val trash: List<TrashItem>, val vault: List<VaultItem>, val playlists: List<CustomPlaylistItem>, val activePlId: Long?)
     private data class ViewTuple(val viewMode: BrowserViewMode, val layoutMode: LayoutMode, val cols: Int, val sort: SortOption, val desc: Boolean, val showExt: Boolean, val showDur: Boolean)
 
-    class Factory(private val repository: VideoRepository, private val trashVault: TrashVaultRepository, private val playbackRules: PlaybackRuleStore, private val playlists: PlaylistRepository, private val prefs: AppPrefs) : ViewModelProvider.Factory {
+    class Factory(private val repository: VideoRepository, private val trashVault: TrashVaultRepository, private val playbackRules: PlaybackRuleStore, private val playlists: PlaylistRepository, private val prefs: AppPrefs, private val networkServers: com.localreel.app.feature.network.NetworkServerStore? = null) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = BrowserViewModel(repository, trashVault, playbackRules, playlists, prefs) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = BrowserViewModel(repository, trashVault, playbackRules, playlists, prefs, networkServers) as T
     }
 
     private companion object {

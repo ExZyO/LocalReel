@@ -73,7 +73,7 @@ fun VideoThumbImage(
         return
     }
 
-    if (Formatters.isAudioOnly(path) || path.startsWith("yt://") || path.startsWith("yta://")) return
+    if (Formatters.isAudioOnly(path) || path.startsWith("yt://") || path.startsWith("yta://") || path.startsWith("net://")) return
 
     // 2. AES-256-CTR Encrypted Private Vault (.lrv) — RAM-only decode via VaultMediaDataSource
     if (path.endsWith(VaultCrypto.VAULT_EXT, ignoreCase = true)) {

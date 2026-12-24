@@ -117,7 +117,7 @@ fun BrowserScreen(
     var renameVideoTarget by remember { mutableStateOf<VideoItem?>(null) }; var renameFolderTarget by remember { mutableStateOf<FolderItem?>(null) }
     var deleteVideoTargets by remember { mutableStateOf<List<VideoItem>>(emptyList()) }; var deleteFolderTarget by remember { mutableStateOf<FolderItem?>(null) }
     var ruleTarget by remember { mutableStateOf<PlaybackRuleTarget?>(null) }; var playlistAddPaths by remember { mutableStateOf<List<String>>(emptyList()) }
-    var showCreatePlaylist by remember { mutableStateOf(false) }; var showYouTubeDialog by remember { mutableStateOf(false) }; var renamePlaylistTarget by remember { mutableStateOf<CustomPlaylistItem?>(null) }
+    var showCreatePlaylist by remember { mutableStateOf(false) }; var showYouTubeDialog by remember { mutableStateOf(false) }; var showNetworkShares by remember { mutableStateOf(false) }; var renamePlaylistTarget by remember { mutableStateOf<CustomPlaylistItem?>(null) }
     val backdropLayer = rememberGraphicsLayer(); var backdropOrigin by remember { mutableStateOf(Offset.Zero) }
     var dragExitProgress by remember { mutableFloatStateOf(0f) }
     val animDragExit by animateFloatAsState(dragExitProgress, spring(stiffness = Spring.StiffnessMediumLow), label = "folderPullExit")
@@ -165,7 +165,7 @@ fun BrowserScreen(
             ) { tab ->
                 when (tab) {
                     MainTab.EQUALIZER -> EqualizerScreen(viewModel.prefs, routeState, { importPicker.launch(arrayOf("*/*")) }, viewModel::emitToast)
-                    MainTab.SETTINGS -> SettingsUpdateScreen(viewModel.prefs, viewModel.playbackRules, { showManageFolders = true }, viewModel::triggerRescan, { importPicker.launch(arrayOf("*/*")) }, viewModel::emitToast)
+                    MainTab.SETTINGS -> SettingsUpdateScreen(viewModel.prefs, viewModel.playbackRules, { showManageFolders = true }, viewModel::triggerRescan, { importPicker.launch(arrayOf("*/*")) }, viewModel::emitToast, onTrashFiles = { paths -> val m = viewModel.trashVault.moveToTrash(paths); if (m.isNotEmpty()) { viewModel.triggerRescan(silent = true); viewModel.emitToast("Moved ${m.size} file(s) to Trash") }; m.size })
                     MainTab.LIBRARY, MainTab.SEARCH -> {
                         Box(modifier = Modifier.fillMaxSize()) {
                             Column(modifier = Modifier.fillMaxSize().graphicsLayer { val d = animDragExit.coerceIn(0f, 1f); val s = 1f - d * 0.18f; scaleX = s; scaleY = s; translationX = d * 220f; translationY = d * 80f; alpha = (1f - d * 0.45f).coerceIn(0.55f, 1f) }) {
@@ -203,7 +203,7 @@ fun BrowserScreen(
                                             state.recentCount, state.longCount, state.vaultItems.size, state.trashItems.size, state.bookmarks, rulesMap.keys,
                                             canSwipeEnterPlayer = nowPlayingVideo != null, onSwipeEnterPlayerProgress = onInteractiveEnterProgress, onSwipeEnterPlayerEnd = onInteractiveEnterEnd,
                                             onSwipeRightToFolders = { viewModel.selectCategory(LibraryCategory.FOLDERS) },
-                                            onOpenYouTubeStream = { showYouTubeDialog = true },
+                                            onOpenYouTubeStream = { showYouTubeDialog = true }, onOpenNetworkShares = { showNetworkShares = true },
                                             onSelectCategory = { c ->
                                                 if (c == LibraryCategory.PRIVATE_VAULT && !vaultUnlocked) { viewModel.selectCategory(c); VaultAuthHelper.authenticate(context, onSuccess = { vaultUnlocked = true }, onError = {}) }
                                                 else viewModel.selectCategory(c)
@@ -284,6 +284,11 @@ fun BrowserScreen(
         }
     }
 
+    if (showNetworkShares) {
+        viewModel.networkServers?.let { store ->
+            com.localreel.app.feature.network.NetworkBrowserSheet(store = store, onPlayMedia = { vids, idx -> onLaunchFeed(FeedLaunchRequest(vids.toImmutableList(), idx, null, state.sortOption, state.sortDescending, 0L)) }, onDismiss = { showNetworkShares = false })
+        }
+    }
     BrowserDialogsHost(
         state, viewModel, viewModel.prefs, showViewOptions, showManageFolders, showFolderPicker, showCustomOrder,
         renameVideoTarget, renameFolderTarget, deleteVideoTargets, deleteFolderTarget, ruleTarget, playlistAddPaths, showCreatePlaylist, showYouTubeDialog, renamePlaylistTarget,
