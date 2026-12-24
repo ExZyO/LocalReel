@@ -61,4 +61,27 @@ class VideoQueryHelperTest {
         assertEquals(1, searched.videos.size)
         assertTrue(searched.videos[0].name.endsWith(".flac"))
     }
+
+    @Test
+    fun searchIsGlobalRegardlessOfCurrentFolderOrCategory() {
+        // Inside /root/Music, searching a file that lives in /root/Anime must still find it.
+        val fromOtherFolder = VideoQueryHelper.buildSnapshot(
+            allEntities = sampleEntities, roots = setOf("/root"), category = LibraryCategory.FOLDERS,
+            currentDir = "/root/Music", viewMode = BrowserViewMode.HIERARCHY,
+            sortOption = SortOption.NAME, descending = false, searchQuery = "ep1", shuffleSeed = 1L,
+            bookmarkedPaths = emptySet()
+        )
+        assertEquals(1, fromOtherFolder.videos.size)
+        assertEquals("ep1.mkv", fromOtherFolder.videos[0].name)
+
+        // From a smart category that excludes it (low rated), search must still find it.
+        val fromCategory = VideoQueryHelper.buildSnapshot(
+            allEntities = sampleEntities, roots = setOf("/root"), category = LibraryCategory.LOW_RATED,
+            currentDir = null, viewMode = BrowserViewMode.ALL_FILES,
+            sortOption = SortOption.NAME, descending = false, searchQuery = "track flac", shuffleSeed = 1L,
+            bookmarkedPaths = emptySet()
+        )
+        assertEquals(1, fromCategory.videos.size)
+        assertEquals("track.flac", fromCategory.videos[0].name)
+    }
 }
