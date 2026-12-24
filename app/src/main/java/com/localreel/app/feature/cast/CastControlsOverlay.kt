@@ -83,7 +83,7 @@ fun CastActiveOverlay(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(ReelColors.Surface)
-                )
+                .padding(20.dp)
                 .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
