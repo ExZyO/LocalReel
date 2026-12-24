@@ -113,7 +113,7 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
-        runCatching { androidx.media3.cast.Cast.getSingletonInstance(this).initialize() }
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { androidx.media3.cast.Cast.getSingletonInstance(this@LocalReelApp).initialize() } }
         appScope.launch {
             audioOutputMonitor.routeState.collect { state ->
                 prefs.onAudioRouteChanged(state)
