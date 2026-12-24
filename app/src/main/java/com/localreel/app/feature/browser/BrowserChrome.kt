@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,20 +54,12 @@ import com.localreel.app.data.prefs.AppPrefs
 
 @Composable
 fun BrowserTopBar(
-    title: String,
-    breadcrumb: String,
-    showBack: Boolean,
-    onBack: () -> Unit,
-    onOpenLibraryHome: () -> Unit,
-    onOpenViewOptions: () -> Unit,
-    onAddFolder: () -> Unit
+    title: String, breadcrumb: String, showBack: Boolean,
+    onBack: () -> Unit, onOpenLibraryHome: () -> Unit, onOpenViewOptions: () -> Unit, onAddFolder: () -> Unit
 ) {
     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (showBack) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = ReelColors.TextPrimary) }
-        } else {
-            IconButton(onClick = onOpenLibraryHome) { Icon(Icons.Rounded.GridView, "Library", tint = ReelColors.Accent) }
-        }
+        if (showBack) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = ReelColors.TextPrimary) }
+        else IconButton(onClick = onOpenLibraryHome) { Icon(Icons.Rounded.GridView, "Library", tint = ReelColors.Accent) }
         Column(modifier = Modifier.weight(1f).padding(horizontal = 2.dp)) {
             Text(title, color = ReelColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(breadcrumb, color = ReelColors.TextSecondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -78,28 +71,15 @@ fun BrowserTopBar(
 
 @Composable
 fun PowerampBottomDock(
-    activeTab: MainTab,
-    nowPlayingVideo: VideoItem?,
-    isPlayingNow: Boolean,
-    onSelectTab: (MainTab) -> Unit,
-    onMiniPlayerClick: () -> Unit,
-    onMiniPlayPause: () -> Unit,
+    activeTab: MainTab, nowPlayingVideo: VideoItem?, isPlayingNow: Boolean,
+    onSelectTab: (MainTab) -> Unit, onMiniPlayerClick: () -> Unit, onMiniPlayPause: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(ReelColors.Surface.copy(alpha = 0.96f))
-            .windowInsetsPadding(WindowInsets.navigationBars)
-    ) {
+    Column(modifier = modifier.fillMaxWidth().background(ReelColors.Surface.copy(alpha = 0.96f)).windowInsetsPadding(WindowInsets.navigationBars)) {
         if (nowPlayingVideo != null) {
             Surface(
-                color = ReelColors.SurfaceElevated,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                    .clickable(onClick = onMiniPlayerClick)
+                color = ReelColors.SurfaceElevated, shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).clickable(onClick = onMiniPlayerClick)
             ) {
                 Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)).background(ReelColors.PlaceholderBg)) {
@@ -117,11 +97,7 @@ fun PowerampBottomDock(
                 }
             }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             DockIcon(Icons.Rounded.GridView, "Library", activeTab == MainTab.LIBRARY) { onSelectTab(MainTab.LIBRARY) }
             DockIcon(Icons.Rounded.Equalizer, "EQ & DSP", activeTab == MainTab.EQUALIZER) { onSelectTab(MainTab.EQUALIZER) }
             DockIcon(Icons.Rounded.Search, "Search", activeTab == MainTab.SEARCH) { onSelectTab(MainTab.SEARCH) }
@@ -131,10 +107,8 @@ fun PowerampBottomDock(
 }
 
 @Composable
-private fun DockIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, selected: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
-        Icon(icon, desc, tint = if (selected) ReelColors.Accent else ReelColors.TextSecondary, modifier = Modifier.size(25.dp))
-    }
+private fun DockIcon(icon: ImageVector, desc: String, selected: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick) { Icon(icon, desc, tint = if (selected) ReelColors.Accent else ReelColors.TextSecondary, modifier = Modifier.size(25.dp)) }
 }
 
 @Composable
@@ -154,32 +128,18 @@ fun EmptyFoldersState(onPickFolder: () -> Unit) {
 
 @Composable
 fun BrowserDialogsHost(
-    state: BrowserUiState,
-    viewModel: BrowserViewModel,
-    prefs: AppPrefs,
-    showViewOptions: Boolean,
-    showManageFolders: Boolean,
-    showFolderPicker: Boolean,
-    showCustomOrder: Boolean,
-    renameVideoTarget: VideoItem?,
-    renameFolderTarget: FolderItem?,
-    deleteVideoTargets: List<VideoItem>,
-    deleteFolderTarget: FolderItem?,
-    onDismissViewOptions: () -> Unit,
-    onDismissManage: () -> Unit,
-    onSwitchManageToPicker: () -> Unit,
-    onDismissPicker: () -> Unit,
-    onDismissCustomOrder: () -> Unit,
-    onDismissRenameVideo: () -> Unit,
-    onDismissRenameFolder: () -> Unit,
-    onDismissDeleteVideos: () -> Unit,
-    onDismissDeleteFolder: () -> Unit
+    state: BrowserUiState, viewModel: BrowserViewModel, prefs: AppPrefs,
+    showViewOptions: Boolean, showManageFolders: Boolean, showFolderPicker: Boolean, showCustomOrder: Boolean,
+    renameVideoTarget: VideoItem?, renameFolderTarget: FolderItem?,
+    deleteVideoTargets: List<VideoItem>, deleteFolderTarget: FolderItem?,
+    onDismissViewOptions: () -> Unit, onDismissManage: () -> Unit, onSwitchManageToPicker: () -> Unit,
+    onDismissPicker: () -> Unit, onDismissCustomOrder: () -> Unit,
+    onDismissRenameVideo: () -> Unit, onDismissRenameFolder: () -> Unit,
+    onDismissDeleteVideos: () -> Unit, onDismissDeleteFolder: () -> Unit
 ) {
     if (showViewOptions) ViewOptionsSheet(prefs, viewModel::setSort, viewModel::triggerRescan, onDismissViewOptions)
     if (showManageFolders) ManageFoldersDialog(state.rootFolders, onSwitchManageToPicker, viewModel::removeRootFolder, onDismissManage)
-    if (showFolderPicker) {
-        StorageFolderPickerDialog(viewModel.repository, { path -> onDismissPicker(); viewModel.addRootFolder(path) }, onDismissPicker)
-    }
+    if (showFolderPicker) StorageFolderPickerDialog(viewModel.repository, { path -> onDismissPicker(); viewModel.addRootFolder(path) }, onDismissPicker)
     if (showCustomOrder && state.snapshot.videos.isNotEmpty()) {
         CustomOrderDialog(state.snapshot.videos, onDismissCustomOrder) { ordered -> onDismissCustomOrder(); viewModel.saveCustomOrder(ordered) }
     }
@@ -194,12 +154,12 @@ fun BrowserDialogsHost(
         }
     }
     if (deleteVideoTargets.isNotEmpty()) {
-        DeleteConfirmDialog(deleteVideoTargets.size, deleteVideoTargets.singleOrNull()?.name, onDismiss = onDismissDeleteVideos) {
-            val paths = deleteVideoTargets.map { it.path }; onDismissDeleteVideos(); viewModel.deletePaths(paths)
+        DeleteConfirmDialog(deleteVideoTargets.size, deleteVideoTargets.singleOrNull()?.name, permanent = false, onDismiss = onDismissDeleteVideos) {
+            val paths = deleteVideoTargets.map { it.path }; onDismissDeleteVideos(); viewModel.moveToTrash(paths)
         }
     }
     deleteFolderTarget?.let { folder ->
-        DeleteConfirmDialog(1, folder.name, isFolder = true, onDismiss = onDismissDeleteFolder) {
+        DeleteConfirmDialog(1, folder.name, isFolder = true, permanent = true, onDismiss = onDismissDeleteFolder) {
             onDismissDeleteFolder(); viewModel.deleteFolder(folder.path)
         }
     }

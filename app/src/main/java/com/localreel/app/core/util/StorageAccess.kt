@@ -17,30 +17,18 @@ import java.io.File
 
 object StorageAccess {
 
-    fun hasAllFilesAccess(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE
-            ) == PackageManager.PERMISSION_GRANTED
-        }
-    }
+    fun hasAllFilesAccess(context: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager()
+        else ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
-    fun buildManageAllFilesIntent(context: Context): Intent {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Intent(
-                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                Uri.parse("package:${context.packageName}")
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    fun buildManageAllFilesIntent(context: Context): Intent =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         } else {
-            Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:${context.packageName}")
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-    }
 
     fun rootStoragePath(): String = Environment.getExternalStorageDirectory().absolutePath
 
@@ -49,25 +37,39 @@ object StorageAccess {
         MediaScannerConnection.scanFile(context.applicationContext, paths.toTypedArray(), null, null)
     }
 
-    fun shareMedia(context: Context, path: String) {
+    fun shareFile(context: Context, path: String, mimeOverride: String? = null) {
         val file = File(path)
         if (!file.exists()) return
         runCatching {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-            val mime = if (Formatters.isAudioOnly(path)) "audio/*" else "video/*"
+            val mime = mimeOverride ?: when {
+                path.endsWith(".png", true) -> "image/png"
+                path.endsWith(".gif", true) -> "image/gif"
+                Formatters.isAudioOnly(path) -> "audio/*"
+                else -> "video/*"
+            }
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = mime
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(Intent.createChooser(intent, "Share media").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(Intent.createChooser(intent, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 
+    fun moveFileSafely(src: File, dst: File): Boolean {
+        dst.parentFile?.mkdirs()
+        if (src.renameTo(dst)) return true
+        return runCatching {
+            src.copyTo(dst, overwrite = true)
+            src.delete()
+            dst.exists()
+        }.getOrDefault(false)
+    }
+
     fun getInstalledVersion(context: Context): String = runCatching {
-        val info = context.packageManager.getPackageInfo(context.packageName, 0)
-        info.versionName ?: "2.0.0"
-    }.getOrDefault("2.0.0")
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "3.0.0"
+    }.getOrDefault("3.0.0")
 
     fun findActivity(context: Context): Activity? {
         var ctx: Context? = context

@@ -11,9 +11,12 @@ import com.localreel.app.core.model.FeedLaunchRequest
 import com.localreel.app.core.model.LayoutMode
 import com.localreel.app.core.model.LibraryCategory
 import com.localreel.app.core.model.SortOption
+import com.localreel.app.core.model.TrashItem
+import com.localreel.app.core.model.VaultItem
 import com.localreel.app.core.model.VideoItem
 import com.localreel.app.data.db.VideoEntity
 import com.localreel.app.data.prefs.AppPrefs
+import com.localreel.app.data.scanner.TrashVaultRepository
 import com.localreel.app.data.scanner.VideoRepository
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableSet
@@ -34,6 +37,9 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 @Immutable
+data class BrowserToast(val message: String, val undoTrashPaths: List<String> = emptyList())
+
+@Immutable
 data class BrowserUiState(
     val snapshot: BrowserSnapshot = BrowserSnapshot(null, LibraryCategory.FOLDERS, "Folders", "Library > Folders", persistentListOf(), persistentListOf(), 0),
     val showLibraryHome: Boolean = false,
@@ -50,12 +56,18 @@ data class BrowserUiState(
     val isScanning: Boolean = false,
     val shuffleSeed: Long = 1L,
     val bookmarks: ImmutableList<BookmarkItem> = persistentListOf(),
+    val trashItems: ImmutableList<TrashItem> = persistentListOf(),
+    val vaultItems: ImmutableList<VaultItem> = persistentListOf(),
     val totalLibraryVideos: Int = 0,
     val recentCount: Int = 0,
     val longCount: Int = 0
 )
 
-class BrowserViewModel(val repository: VideoRepository, val prefs: AppPrefs) : ViewModel() {
+class BrowserViewModel(
+    val repository: VideoRepository,
+    val trashVault: TrashVaultRepository,
+    val prefs: AppPrefs
+) : ViewModel() {
 
     private val currentDirFlow = MutableStateFlow(resolveInitialDir(prefs))
     private val categoryFlow = MutableStateFlow(LibraryCategory.FOLDERS)
@@ -69,8 +81,8 @@ class BrowserViewModel(val repository: VideoRepository, val prefs: AppPrefs) : V
     private val _uiState = MutableStateFlow(BrowserUiState())
     val uiState: StateFlow<BrowserUiState> = _uiState.asStateFlow()
 
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    val messages: SharedFlow<String> = _messages.asSharedFlow()
+    private val _toasts = MutableSharedFlow<BrowserToast>(extraBufferCapacity = 4)
+    val toasts: SharedFlow<BrowserToast> = _toasts.asSharedFlow()
 
     init {
         val dataFlow = combine(repository.allVideosFlow, repository.allBookmarksFlow, prefs.rootFolders, currentDirFlow, categoryFlow) { e, b, r, d, c ->
@@ -78,10 +90,13 @@ class BrowserViewModel(val repository: VideoRepository, val prefs: AppPrefs) : V
             latestBookmarkPaths = b.map { it.videoPath }.toSet()
             DataTuple(e, b, r, d, c)
         }
+        val extraFlow = combine(trashVault.trashFlow, trashVault.vaultFlow) { tr, va -> tr to va }
         val viewPrefsFlow = combine(prefs.viewMode, prefs.layoutMode, prefs.sortOption, prefs.sortDescending, combine(prefs.showFileExt, prefs.showDurationBadge) { x, y -> x to y }) { vm, lm, s, desc, (ext, dur) ->
             ViewTuple(vm, lm, s, desc, ext, dur)
         }
-        combine(dataFlow, viewPrefsFlow, libraryHomeFlow, searchQueryFlow, shuffleSeedFlow) { data, vp, showHome, query, seed ->
+        val controlFlow = combine(libraryHomeFlow, searchQueryFlow, shuffleSeedFlow) { h, q, seed -> Triple(h, q, seed) }
+
+        combine(dataFlow, extraFlow, viewPrefsFlow, controlFlow) { data, (trash, vault), vp, (showHome, query, seed) ->
             val snapshot = repository.buildSnapshot(data.entities, data.roots, data.category, data.dir, vp.viewMode, vp.sort, vp.desc, query, seed, latestBookmarkPaths)
             _uiState.update { state ->
                 val validSelected = state.selectedPaths.filter { p -> snapshot.videos.any { it.path == p } }.toImmutableSet()
@@ -96,6 +111,8 @@ class BrowserViewModel(val repository: VideoRepository, val prefs: AppPrefs) : V
                     selectedPaths = validSelected,
                     selectionMode = state.selectionMode && snapshot.videos.isNotEmpty(),
                     bookmarks = data.bookmarks.toImmutableList(),
+                    trashItems = trash.toImmutableList(),
+                    vaultItems = vault.toImmutableList(),
                     totalLibraryVideos = data.entities.size,
                     recentCount = data.entities.count { it.lastPlayedAt > 0L },
                     longCount = data.entities.count { it.durationMs >= 5L * 60L * 1000L }
@@ -105,7 +122,6 @@ class BrowserViewModel(val repository: VideoRepository, val prefs: AppPrefs) : V
     }
 
     private fun setCurrentDir(path: String?) { currentDirFlow.value = path; prefs.setLastOpenedDir(path) }
-
     fun openLibraryHome() { clearSelection(); libraryHomeFlow.value = true }
 
     fun selectCategory(cat: LibraryCategory) {
@@ -117,8 +133,9 @@ class BrowserViewModel(val repository: VideoRepository, val prefs: AppPrefs) : V
         viewModelScope.launch {
             _uiState.update { it.copy(isScanning = true) }
             try {
+                trashVault.purgeExpiredTrash()
                 val count = repository.syncRoots(prefs.rootFolders.value, prefs.showHiddenFiles.value, prefs.respectNomedia.value)
-                _messages.tryEmit("Synced $count media files")
+                _toasts.tryEmit(BrowserToast("Synced $count media files"))
             } finally { _uiState.update { it.copy(isScanning = false) } }
         }
     }
@@ -168,14 +185,34 @@ class BrowserViewModel(val repository: VideoRepository, val prefs: AppPrefs) : V
     fun renameVideo(oldPath: String, newName: String) {
         viewModelScope.launch {
             repository.renameVideo(oldPath, newName)
-                .onSuccess { _messages.tryEmit("Renamed to ${it.name}") }
-                .onFailure { _messages.tryEmit(it.message ?: "Rename failed") }
+                .onSuccess { _toasts.tryEmit(BrowserToast("Renamed to ${it.name}")) }
+                .onFailure { _toasts.tryEmit(BrowserToast(it.message ?: "Rename failed")) }
         }
     }
 
-    fun deletePaths(paths: Collection<String>) {
+    fun moveToTrash(paths: Collection<String>) {
         if (paths.isEmpty()) return
-        viewModelScope.launch { val deleted = repository.deleteVideos(paths); clearSelection(); _messages.tryEmit("Deleted $deleted file(s)") }
+        viewModelScope.launch {
+            val moved = trashVault.moveToTrash(paths)
+            clearSelection()
+            if (moved.isNotEmpty()) _toasts.tryEmit(BrowserToast("Moved ${moved.size} file(s) to Trash", undoTrashPaths = moved))
+        }
+    }
+
+    fun undoTrash(trashPaths: List<String>) {
+        viewModelScope.launch {
+            val count = trashVault.restoreFromTrash(trashPaths)
+            if (count > 0) _toasts.tryEmit(BrowserToast("Restored $count file(s)"))
+        }
+    }
+
+    fun lockInVault(paths: Collection<String>) {
+        if (paths.isEmpty()) return
+        viewModelScope.launch {
+            val count = trashVault.lockInVault(paths)
+            clearSelection()
+            if (count > 0) _toasts.tryEmit(BrowserToast("Locked $count file(s) in Private Vault"))
+        }
     }
 
     fun renameFolder(oldPath: String, newName: String) {
@@ -185,8 +222,8 @@ class BrowserViewModel(val repository: VideoRepository, val prefs: AppPrefs) : V
                 val cur = currentDirFlow.value
                 if (cur == oldPath) setCurrentDir(newPath)
                 else if (cur?.startsWith("$oldPath${File.separator}") == true) setCurrentDir(newPath + cur.removePrefix(oldPath))
-                _messages.tryEmit("Folder renamed")
-            }.onFailure { _messages.tryEmit(it.message ?: "Folder rename failed") }
+                _toasts.tryEmit(BrowserToast("Folder renamed"))
+            }.onFailure { _toasts.tryEmit(BrowserToast(it.message ?: "Folder rename failed")) }
         }
     }
 
@@ -196,13 +233,13 @@ class BrowserViewModel(val repository: VideoRepository, val prefs: AppPrefs) : V
                 prefs.removeRootFolder(path)
                 val cur = currentDirFlow.value
                 if (cur == path || cur?.startsWith("$path${File.separator}") == true) setCurrentDir(null)
-                _messages.tryEmit("Deleted folder ($count files)")
-            }.onFailure { _messages.tryEmit(it.message ?: "Folder delete failed") }
+                _toasts.tryEmit(BrowserToast("Deleted folder ($count files)"))
+            }.onFailure { _toasts.tryEmit(BrowserToast(it.message ?: "Folder delete failed")) }
         }
     }
 
     fun saveCustomOrder(orderedPaths: List<String>) {
-        viewModelScope.launch { repository.saveCustomOrder(orderedPaths); prefs.setSortOption(SortOption.CUSTOM); _messages.tryEmit("Custom order saved") }
+        viewModelScope.launch { repository.saveCustomOrder(orderedPaths); prefs.setSortOption(SortOption.CUSTOM); _toasts.tryEmit(BrowserToast("Custom order saved")) }
     }
 
     fun buildFeedLaunch(clickedVideo: VideoItem? = null, startPositionMs: Long? = null, forceShuffle: Boolean = false, onReady: (FeedLaunchRequest) -> Unit) {
@@ -212,17 +249,23 @@ class BrowserViewModel(val repository: VideoRepository, val prefs: AppPrefs) : V
             val seed = if (forceShuffle) System.currentTimeMillis() else s.shuffleSeed
             val queue = if (clickedVideo != null && !forceShuffle && s.snapshot.videos.isNotEmpty()) s.snapshot.videos.toList()
             else repository.buildPlaybackQueue(latestEntities, s.snapshot.category, s.snapshot.currentDir, s.viewMode, effectiveSort, s.sortDescending, s.searchQuery, seed, latestBookmarkPaths)
-            if (queue.isEmpty()) { _messages.tryEmit("No playable media here"); return@launch }
+            if (queue.isEmpty()) { _toasts.tryEmit(BrowserToast("No playable media here")); return@launch }
             val idx = clickedVideo?.let { t -> queue.indexOfFirst { it.path == t.path }.coerceAtLeast(0) } ?: 0
             onReady(FeedLaunchRequest(queue.toImmutableList(), idx, startPositionMs, effectiveSort, s.sortDescending, seed))
         }
+    }
+
+    fun launchVaultItem(clicked: VaultItem, allVault: List<VaultItem>, onReady: (FeedLaunchRequest) -> Unit) {
+        val queue = allVault.map { trashVault.vaultItemToVideoItem(it) }
+        val idx = queue.indexOfFirst { it.path == clicked.vaultPath }.coerceAtLeast(0)
+        onReady(FeedLaunchRequest(queue.toImmutableList(), idx, null, SortOption.MODIFIED, true, 1L, fromVault = true))
     }
 
     fun launchBookmark(bm: BookmarkItem, onReady: (FeedLaunchRequest) -> Unit) {
         viewModelScope.launch {
             val all = repository.buildPlaybackQueue(latestEntities, LibraryCategory.ALL_VIDEOS, null, BrowserViewMode.ALL_FILES, SortOption.MODIFIED, true, "", shuffleSeedFlow.value, latestBookmarkPaths)
             val idx = all.indexOfFirst { it.path == bm.videoPath }
-            if (idx < 0) { _messages.tryEmit("Bookmarked file no longer exists"); return@launch }
+            if (idx < 0) { _toasts.tryEmit(BrowserToast("Bookmarked file no longer exists")); return@launch }
             onReady(FeedLaunchRequest(all.toImmutableList(), idx, bm.positionMs, SortOption.MODIFIED, true, shuffleSeedFlow.value))
         }
     }
@@ -230,9 +273,9 @@ class BrowserViewModel(val repository: VideoRepository, val prefs: AppPrefs) : V
     private data class DataTuple(val entities: List<VideoEntity>, val bookmarks: List<BookmarkItem>, val roots: Set<String>, val dir: String?, val category: LibraryCategory)
     private data class ViewTuple(val viewMode: BrowserViewMode, val layoutMode: LayoutMode, val sort: SortOption, val desc: Boolean, val showExt: Boolean, val showDur: Boolean)
 
-    class Factory(private val repository: VideoRepository, private val prefs: AppPrefs) : ViewModelProvider.Factory {
+    class Factory(private val repository: VideoRepository, private val trashVault: TrashVaultRepository, private val prefs: AppPrefs) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = BrowserViewModel(repository, prefs) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = BrowserViewModel(repository, trashVault, prefs) as T
     }
 
     private companion object {

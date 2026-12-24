@@ -1,10 +1,19 @@
 package com.localreel.app
 
 import android.Manifest
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.Icon as AndroidIcon
 import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -28,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -54,11 +65,28 @@ import com.localreel.app.feature.player.VerticalFeedScreen
 
 class MainActivity : ComponentActivity() {
 
-    private var openPlayerSignal by mutableStateOf(0)
+    private var openPlayerSignal by mutableIntStateOf(0)
+    private var inPipMode by mutableStateOf(false)
+    private var pipPlaying = false
+    private var pipW = 16
+    private var pipH = 9
 
-    private val notifPermLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { _ -> }
+    private val notifPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
+
+    private val pipReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val app = application as LocalReelApp
+            when (intent?.action) {
+                PIP_ACTION_PREV -> app.skipActiveQueue(-1)
+                PIP_ACTION_TOGGLE -> {
+                    app.toggleActivePlayPause()
+                    pipPlaying = app.isActivePlaying.value
+                    updatePipParams(pipPlaying, pipW, pipH)
+                }
+                PIP_ACTION_NEXT -> app.skipActiveQueue(1)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,26 +97,95 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        if (intent?.getBooleanExtra(BackgroundPlaybackService.EXTRA_OPEN_PLAYER, false) == true) {
-            openPlayerSignal++
+        val filter = IntentFilter().apply {
+            addAction(PIP_ACTION_PREV); addAction(PIP_ACTION_TOGGLE); addAction(PIP_ACTION_NEXT)
         }
+        ContextCompat.registerReceiver(this, pipReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+
+        if (intent?.getBooleanExtra(BackgroundPlaybackService.EXTRA_OPEN_PLAYER, false) == true) openPlayerSignal++
 
         val app = application as LocalReelApp
         setContent {
-            LocalReelTheme { LocalReelRoot(app = app, openPlayerSignal = openPlayerSignal) }
+            LocalReelTheme {
+                LocalReelRoot(
+                    app = app,
+                    openPlayerSignal = openPlayerSignal,
+                    isInPipMode = inPipMode,
+                    onEnterPip = { w, h -> enterPipNow(w, h) },
+                    onUpdatePipState = { playing, w, h ->
+                        pipPlaying = playing; pipW = w; pipH = h
+                        updatePipParams(playing, w, h)
+                    }
+                )
+            }
         }
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(pipReceiver) }
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra(BackgroundPlaybackService.EXTRA_OPEN_PLAYER, false)) {
-            openPlayerSignal++
+        if (intent.getBooleanExtra(BackgroundPlaybackService.EXTRA_OPEN_PLAYER, false)) openPlayerSignal++
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPipMode = isInPictureInPictureMode
+    }
+
+    private fun buildPipParams(playing: Boolean, w: Int, h: Int): PictureInPictureParams {
+        val ratio = Rational(w.coerceAtLeast(1), h.coerceAtLeast(1)).let { r ->
+            val v = r.toFloat()
+            when {
+                v > 2.35f -> Rational(235, 100)
+                v < 0.45f -> Rational(45, 100)
+                else -> r
+            }
         }
+        val actions = listOf(
+            RemoteAction(AndroidIcon.createWithResource(this, android.R.drawable.ic_media_previous), "Prev", "Previous", pipPending(PIP_ACTION_PREV, 1)),
+            RemoteAction(AndroidIcon.createWithResource(this, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play), if (playing) "Pause" else "Play", "Toggle", pipPending(PIP_ACTION_TOGGLE, 2)),
+            RemoteAction(AndroidIcon.createWithResource(this, android.R.drawable.ic_media_next), "Next", "Next", pipPending(PIP_ACTION_NEXT, 3))
+        )
+        val builder = PictureInPictureParams.Builder().setAspectRatio(ratio).setActions(actions)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(playing)
+            builder.setSeamlessResizeEnabled(true)
+        }
+        return builder.build()
+    }
+
+    private fun updatePipParams(playing: Boolean, w: Int, h: Int) {
+        runCatching { setPictureInPictureParams(buildPipParams(playing, w, h)) }
+    }
+
+    private fun enterPipNow(w: Int, h: Int) {
+        runCatching { enterPictureInPictureMode(buildPipParams(pipPlaying, w, h)) }
+    }
+
+    private fun pipPending(action: String, code: Int): PendingIntent = PendingIntent.getBroadcast(
+        this, code, Intent(action).setPackage(packageName),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    private companion object {
+        const val PIP_ACTION_PREV = "com.localreel.app.pip.PREV"
+        const val PIP_ACTION_TOGGLE = "com.localreel.app.pip.TOGGLE"
+        const val PIP_ACTION_NEXT = "com.localreel.app.pip.NEXT"
     }
 }
 
 @Composable
-private fun LocalReelRoot(app: LocalReelApp, openPlayerSignal: Int) {
+private fun LocalReelRoot(
+    app: LocalReelApp,
+    openPlayerSignal: Int,
+    isInPipMode: Boolean,
+    onEnterPip: (Int, Int) -> Unit,
+    onUpdatePipState: (Boolean, Int, Int) -> Unit
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var hasAccess by remember { mutableStateOf(StorageAccess.hasAllFilesAccess(context)) }
@@ -97,10 +194,9 @@ private fun LocalReelRoot(app: LocalReelApp, openPlayerSignal: Int) {
     val nowPlayingVideo by app.currentPlayingVideo.collectAsStateWithLifecycle()
     val isPlayingNow by app.isActivePlaying.collectAsStateWithLifecycle()
     val savedSession by app.activeSession.collectAsStateWithLifecycle()
+    val routeState by app.audioOutputMonitor.routeState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(openPlayerSignal) {
-        if (openPlayerSignal > 0 && savedSession != null) activeFeed = savedSession
-    }
+    LaunchedEffect(openPlayerSignal) { if (openPlayerSignal > 0 && savedSession != null) activeFeed = savedSession }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -116,25 +212,22 @@ private fun LocalReelRoot(app: LocalReelApp, openPlayerSignal: Int) {
     }
 
     val browserVm: BrowserViewModel = viewModel(
-        factory = remember(app) { BrowserViewModel.Factory(app.repository, app.prefs) }
+        factory = remember(app) { BrowserViewModel.Factory(app.repository, app.trashVault, app.prefs) }
     )
 
-    LaunchedEffect(Unit) {
-        if (app.prefs.rootFolders.value.isNotEmpty()) browserVm.triggerRescan()
-    }
+    LaunchedEffect(Unit) { if (app.prefs.rootFolders.value.isNotEmpty()) browserVm.triggerRescan() }
 
     val feedRequest = activeFeed
     if (feedRequest != null) {
         VerticalFeedScreen(
-            app = app,
-            request = feedRequest,
-            onClose = { activeFeed = null }
+            app = app, request = feedRequest, isInPipMode = isInPipMode,
+            onEnterPip = onEnterPip, onUpdatePipState = onUpdatePipState,
+            onClose = { onUpdatePipState(false, 16, 9); activeFeed = null }
         )
     } else {
         BrowserScreen(
-            viewModel = browserVm,
-            nowPlayingVideo = nowPlayingVideo,
-            isPlayingNow = isPlayingNow,
+            viewModel = browserVm, routeState = routeState,
+            nowPlayingVideo = nowPlayingVideo, isPlayingNow = isPlayingNow,
             onMiniPlayerClick = { savedSession?.let { activeFeed = it } },
             onMiniPlayPause = {
                 app.toggleActivePlayPause()
@@ -147,19 +240,12 @@ private fun LocalReelRoot(app: LocalReelApp, openPlayerSignal: Int) {
 
 @Composable
 private fun PermissionGateScreen(onGrantClick: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().background(ReelColors.Background).padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
+    Column(modifier = Modifier.fillMaxSize().background(ReelColors.Background).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Icon(Icons.Rounded.FolderOpen, null, tint = ReelColors.Accent, modifier = Modifier.size(64.dp))
         Spacer(Modifier.height(18.dp))
         Text("All Files Access Required", color = ReelColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         Spacer(Modifier.height(10.dp))
-        Text(
-            "Grant All Files Access so LocalReel can recursively scan your chosen folders and instantly rename or delete files without system popups.",
-            color = ReelColors.TextSecondary, fontSize = 14.sp, textAlign = TextAlign.Center
-        )
+        Text("Grant All Files Access so LocalReel can scan your chosen folders, manage Trash & Vault, and export clips smoothly.", color = ReelColors.TextSecondary, fontSize = 14.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(24.dp))
         Button(onClick = onGrantClick, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.Accent)) {
             Text("Grant Storage Access", color = ReelColors.Background, fontWeight = FontWeight.SemiBold)

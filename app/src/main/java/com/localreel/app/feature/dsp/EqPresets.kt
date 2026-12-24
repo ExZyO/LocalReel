@@ -7,7 +7,8 @@ data class EqPreset(
     val bandsDb: List<Float>,
     val bassBoost: Float = 0f,
     val trebleBoost: Float = 0f,
-    val stereoExpand: Float = 0f
+    val stereoExpand: Float = 0f,
+    val category: String = "General"
 )
 
 object EqPresets {

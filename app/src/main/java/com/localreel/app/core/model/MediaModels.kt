@@ -50,6 +50,38 @@ data class BookmarkItem(
 )
 
 @Immutable
+data class TrashItem(
+    val trashPath: String,
+    val originalPath: String,
+    val originalName: String,
+    val displayName: String,
+    val sizeLabel: String,
+    val durationLabel: String,
+    val daysRemaining: Int
+)
+
+@Immutable
+data class VaultItem(
+    val vaultPath: String,
+    val originalPath: String,
+    val originalName: String,
+    val displayName: String,
+    val sizeBytes: Long,
+    val durationMs: Long,
+    val sizeLabel: String,
+    val durationLabel: String,
+    val lockedAt: Long
+)
+
+@Immutable
+data class ChapterItem(
+    val index: Int,
+    val title: String,
+    val startMs: Long,
+    val timeLabel: String
+)
+
+@Immutable
 data class BrowserSnapshot(
     val currentDir: String?,
     val category: LibraryCategory,
@@ -61,11 +93,7 @@ data class BrowserSnapshot(
 )
 
 @Immutable
-data class StorageDirItem(
-    val path: String,
-    val name: String,
-    val childDirCount: Int
-)
+data class StorageDirItem(val path: String, val name: String, val childDirCount: Int)
 
 @Immutable
 data class FeedLaunchRequest(
@@ -74,16 +102,12 @@ data class FeedLaunchRequest(
     val startPositionMs: Long? = null,
     val sortOption: SortOption,
     val sortDescending: Boolean,
-    val shuffleSeed: Long
+    val shuffleSeed: Long,
+    val fromVault: Boolean = false
 )
 
 @Immutable
-data class TrackChoice(
-    val groupIndex: Int,
-    val trackIndex: Int,
-    val label: String,
-    val selected: Boolean
-)
+data class TrackChoice(val groupIndex: Int, val trackIndex: Int, val label: String, val selected: Boolean)
 
 @Immutable
 data class MediaTechInfo(
@@ -107,8 +131,12 @@ data class DspSettings(
     val stereoExpand: Float = 0f,
     val volumeBoost: Int = 0,
     val autoLevel: Boolean = false,
-    val nightMode: Boolean = false
+    val nightMode: Boolean = false,
+    val skipSilence: Boolean = false
 )
+
+@Immutable
+data class AudioRouteState(val route: AudioRouteType, val deviceName: String)
 
 @Immutable
 data class GitHubReleaseInfo(

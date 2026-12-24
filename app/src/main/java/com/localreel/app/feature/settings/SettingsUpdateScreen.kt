@@ -54,12 +54,7 @@ import com.localreel.app.data.prefs.AppPrefs
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsUpdateScreen(
-    prefs: AppPrefs,
-    onManageFolders: () -> Unit,
-    onRescan: () -> Unit,
-    modifier: Modifier = Modifier
-) {
+fun SettingsUpdateScreen(prefs: AppPrefs, onManageFolders: () -> Unit, onRescan: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val installedVersion = remember { StorageAccess.getInstalledVersion(context) }
@@ -80,16 +75,10 @@ fun SettingsUpdateScreen(
 
     fun refreshGitHub() {
         scope.launch {
-            checking = true
-            statusText = null
-            prefs.setGithubRepo(repoDraft)
+            checking = true; statusText = null; prefs.setGithubRepo(repoDraft)
             val targetRepo = repoDraft.trim().ifBlank { "ExZyO/LocalReel" }
-            val relRes = UpdateManager.fetchLatestRelease(targetRepo)
-            val runRes = UpdateManager.fetchRecentBuilds(targetRepo)
-            relRes.onSuccess { releaseInfo = it }
-                .onFailure { statusText = "Release check: ${it.message}" }
-            runRes.onSuccess { builds = it }
-                .onFailure { if (statusText == null) statusText = "Build check: ${it.message}" }
+            UpdateManager.fetchLatestRelease(targetRepo).onSuccess { releaseInfo = it }.onFailure { statusText = "Release check: ${it.message}" }
+            UpdateManager.fetchRecentBuilds(targetRepo).onSuccess { builds = it }.onFailure { if (statusText == null) statusText = "Build check: ${it.message}" }
             checking = false
         }
     }
@@ -97,40 +86,20 @@ fun SettingsUpdateScreen(
     LaunchedEffect(Unit) { refreshGitHub() }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(ReelColors.Background)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .padding(bottom = 110.dp),
+        modifier = modifier.fillMaxSize().background(ReelColors.Background).verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp).padding(bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Settings & GitHub Updater", color = ReelColors.TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text("Installed version: v$installedVersion", color = ReelColors.TextSecondary, fontSize = 13.sp)
 
-        // GitHub Updater Card
-        Column(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ReelColors.Surface).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ReelColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("In-App GitHub Updater", color = ReelColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            OutlinedTextField(
-                value = repoDraft,
-                onValueChange = { repoDraft = it },
-                singleLine = true,
-                label = { Text("GitHub Repo (owner/repo)") },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = { refreshGitHub() },
-                    enabled = !checking,
-                    colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)
-                ) {
-                    Icon(Icons.Rounded.Refresh, null, tint = ReelColors.TextPrimary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text(if (checking) "Checking…" else "Check Status & Updates", color = ReelColors.TextPrimary)
-                }
+            OutlinedTextField(value = repoDraft, onValueChange = { repoDraft = it }, singleLine = true, label = { Text("GitHub Repo (owner/repo)") }, modifier = Modifier.fillMaxWidth())
+            Button(onClick = { refreshGitHub() }, enabled = !checking, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)) {
+                Icon(Icons.Rounded.Refresh, null, tint = ReelColors.TextPrimary, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(6.dp))
+                Text(if (checking) "Checking…" else "Check Status & Updates", color = ReelColors.TextPrimary)
             }
 
             if (checking) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = ReelColors.Accent)
@@ -141,13 +110,9 @@ fun SettingsUpdateScreen(
                 HorizontalDivider(color = ReelColors.PlaceholderWave)
                 Text(
                     text = if (hasUpdate) "Update Available: ${rel.tagName}" else "Latest Release: ${rel.tagName} (Up to date)",
-                    color = if (hasUpdate) ReelColors.AccentGreen else ReelColors.TextPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
+                    color = if (hasUpdate) ReelColors.AccentGreen else ReelColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp
                 )
-                if (rel.body.isNotBlank()) {
-                    Text(rel.body.take(420), color = ReelColors.TextSecondary, fontSize = 12.sp)
-                }
+                if (rel.body.isNotBlank()) Text(rel.body.take(420), color = ReelColors.TextSecondary, fontSize = 12.sp)
                 if (downloadProgress >= 0f) {
                     LinearProgressIndicator(progress = { downloadProgress }, modifier = Modifier.fillMaxWidth(), color = ReelColors.AccentGreen)
                     Text("Downloading APK… ${(downloadProgress * 100).toInt()}%", color = ReelColors.TextSecondary, fontSize = 12.sp)
@@ -156,9 +121,7 @@ fun SettingsUpdateScreen(
                         onClick = {
                             scope.launch {
                                 downloadProgress = 0f
-                                val res = UpdateManager.downloadAndInstallApk(
-                                    context, rel.apkUrl, rel.apkName ?: "LocalReel.apk"
-                                ) { p -> downloadProgress = p }
+                                val res = UpdateManager.downloadAndInstallApk(context, rel.apkUrl, rel.apkName ?: "LocalReel.apk") { downloadProgress = it }
                                 downloadProgress = -1f
                                 res.onFailure { statusText = "Install error: ${it.message}" }
                             }
@@ -168,11 +131,7 @@ fun SettingsUpdateScreen(
                         Icon(Icons.Rounded.CloudDownload, null, tint = ReelColors.Background, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(8.dp))
                         val sizeStr = if (rel.apkSizeBytes > 0L) " (${Formatters.formatSize(rel.apkSizeBytes)})" else ""
-                        Text(
-                            text = if (hasUpdate) "Download & Install ${rel.tagName}$sizeStr" else "Reinstall ${rel.tagName}$sizeStr",
-                            color = ReelColors.Background,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Text(if (hasUpdate) "Download & Install ${rel.tagName}$sizeStr" else "Reinstall ${rel.tagName}$sizeStr", color = ReelColors.Background, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -197,11 +156,7 @@ fun SettingsUpdateScreen(
             }
         }
 
-        // Player & Scanner Preferences Card
-        Column(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ReelColors.Surface).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ReelColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Playback & Library Defaults", color = ReelColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             SettingSwitch("Background Play Default", "Keep audio playing when closing app or turning off screen.", backgroundPlay, prefs::setBackgroundPlay)
             SettingSwitch("Edge Brightness & Volume Swipes", "Drag outer left edge for brightness, outer right edge for volume & boost.", edgeGestures, prefs::setEdgeGestures)
@@ -210,12 +165,8 @@ fun SettingsUpdateScreen(
             SettingSwitch("Recognize .nomedia", "Skip folders containing a .nomedia marker file.", respectNomedia) { prefs.setRespectNomedia(it); onRescan() }
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = onManageFolders, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)) {
-                    Text("Manage Folders", color = ReelColors.TextPrimary)
-                }
-                Button(onClick = onRescan, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)) {
-                    Text("Rescan Now", color = ReelColors.Accent)
-                }
+                Button(onClick = onManageFolders, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)) { Text("Manage Folders", color = ReelColors.TextPrimary) }
+                Button(onClick = onRescan, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)) { Text("Rescan Now", color = ReelColors.Accent) }
             }
         }
     }

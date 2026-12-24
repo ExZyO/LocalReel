@@ -16,7 +16,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
+import com.localreel.app.core.model.AudioRouteState
 import com.localreel.app.core.model.BookmarkItem
+import com.localreel.app.core.model.ChapterItem
 import com.localreel.app.core.model.SortOption
 import com.localreel.app.core.model.VideoItem
 import com.localreel.app.core.ui.DeleteConfirmDialog
@@ -26,6 +28,7 @@ import com.localreel.app.core.ui.SortPickerSheet
 import com.localreel.app.core.util.StorageAccess
 import com.localreel.app.data.prefs.AppPrefs
 import com.localreel.app.feature.dsp.EqualizerScreen
+import com.localreel.app.feature.export.ClipExportSheet
 import kotlin.math.roundToInt
 
 enum class OrientationMode { AUTO, PORTRAIT, LANDSCAPE, LOCKED }
@@ -79,9 +82,7 @@ fun readEdgeInitialLevel(context: Context, audioManager: AudioManager, kind: Edg
     EdgeAdjustKind.BRIGHTNESS -> {
         val lp = StorageAccess.findActivity(context)?.window?.attributes
         if (lp != null && lp.screenBrightness >= 0f) lp.screenBrightness
-        else runCatching {
-            Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f
-        }.getOrDefault(0.5f)
+        else runCatching { Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f }.getOrDefault(0.5f)
     }
     EdgeAdjustKind.VOLUME -> {
         val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
@@ -90,21 +91,13 @@ fun readEdgeInitialLevel(context: Context, audioManager: AudioManager, kind: Edg
 }
 
 fun applyEdgeLevelWithBoost(
-    context: Context,
-    audioManager: AudioManager,
-    kind: EdgeAdjustKind,
-    currentBase: Float,
-    currentBoost: Int,
-    delta: Float
+    context: Context, audioManager: AudioManager, kind: EdgeAdjustKind,
+    currentBase: Float, currentBoost: Int, delta: Float
 ): Pair<Float, Int> {
     if (kind == EdgeAdjustKind.BRIGHTNESS) {
         val next = (currentBase + delta).coerceIn(0.02f, 1f)
         val window = StorageAccess.findActivity(context)?.window
-        if (window != null) {
-            val lp = window.attributes
-            lp.screenBrightness = next
-            window.attributes = lp
-        }
+        if (window != null) { val lp = window.attributes; lp.screenBrightness = next; window.attributes = lp }
         return next to currentBoost
     }
     val combined = (currentBase + currentBoost / 100f + delta).coerceIn(0f, 2f)
@@ -118,33 +111,17 @@ fun applyEdgeLevelWithBoost(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeedModalsHost(
-    prefs: AppPrefs,
-    playerPool: ReelPlayerPool,
-    activeVideo: VideoItem?,
-    activePlayer: ExoPlayer?,
-    activeSort: SortOption,
-    sortDesc: Boolean,
-    playbackSpeed: Float,
-    sleepMinutesLeft: Int?,
-    positionMs: Long,
-    bookmarks: List<BookmarkItem>,
-    showSort: Boolean,
-    showTracks: Boolean,
-    showSpeed: Boolean,
-    showEq: Boolean,
-    showSleep: Boolean,
-    showBookmarks: Boolean,
-    showInfo: Boolean,
-    renameTarget: VideoItem?,
-    deleteTarget: VideoItem?,
-    onSelectSort: (SortOption, Boolean) -> Unit,
-    onSelectSpeed: (Float) -> Unit,
-    onSelectSleep: (Int?) -> Unit,
-    onAddBookmark: () -> Unit,
-    onJumpBookmark: (Long) -> Unit,
-    onDeleteBookmark: (Long) -> Unit,
-    onConfirmRename: (VideoItem, String) -> Unit,
-    onConfirmDelete: (VideoItem) -> Unit,
+    prefs: AppPrefs, routeState: AudioRouteState, playerPool: ReelPlayerPool,
+    activeVideo: VideoItem?, activePlayer: ExoPlayer?, activeSort: SortOption, sortDesc: Boolean,
+    playbackSpeed: Float, sleepMinutesLeft: Int?, positionMs: Long, durationMs: Long,
+    bookmarks: List<BookmarkItem>, chapters: List<ChapterItem>,
+    showSort: Boolean, showTracks: Boolean, showSpeed: Boolean, showEq: Boolean,
+    showSleep: Boolean, showBookmarks: Boolean, showChapters: Boolean, showTrim: Boolean, showInfo: Boolean,
+    renameTarget: VideoItem?, deleteTarget: VideoItem?,
+    onSelectSort: (SortOption, Boolean) -> Unit, onSelectSpeed: (Float) -> Unit,
+    onSelectSleep: (Int?) -> Unit, onAddBookmark: () -> Unit,
+    onJumpTime: (Long) -> Unit, onDeleteBookmark: (Long) -> Unit,
+    onConfirmRename: (VideoItem, String) -> Unit, onConfirmDelete: (VideoItem) -> Unit,
     onDismissAll: () -> Unit
 ) {
     if (showSort) SortPickerSheet(activeSort, sortDesc, onSelectSort, onDismissAll)
@@ -158,12 +135,12 @@ fun FeedModalsHost(
         )
     }
     if (showSpeed) SpeedSelectorSheet(playbackSpeed, onSelectSpeed, onDismissAll)
-    if (showEq) ModalBottomSheet(onDismissRequest = onDismissAll, containerColor = ReelColors.Background) { EqualizerScreen(prefs) }
+    if (showEq) ModalBottomSheet(onDismissRequest = onDismissAll, containerColor = ReelColors.Background) { EqualizerScreen(prefs, routeState) }
     if (showSleep) SleepTimerSheet(sleepMinutesLeft, onSelectSleep, onDismissAll)
-    if (showBookmarks && activeVideo != null) {
-        BookmarksSheet(positionMs, bookmarks, onAddBookmark, onJumpBookmark, onDeleteBookmark, onDismissAll)
-    }
+    if (showBookmarks && activeVideo != null) BookmarksSheet(positionMs, bookmarks, onAddBookmark, onJumpTime, onDeleteBookmark, onDismissAll)
+    if (showChapters && chapters.isNotEmpty()) ChaptersSheet(chapters, positionMs, onJumpTime, onDismissAll)
+    if (showTrim && activeVideo != null) ClipExportSheet(activeVideo, positionMs, durationMs, onDismissAll)
     if (showInfo && activeVideo != null) MediaInfoSheet(activeVideo, playerPool.extractMediaInfo(activePlayer), onDismissAll)
     renameTarget?.let { t -> RenameItemDialog("Rename file", t.name, onDismiss = onDismissAll) { n -> onConfirmRename(t, n) } }
-    deleteTarget?.let { t -> DeleteConfirmDialog(1, t.name, onDismiss = onDismissAll) { onConfirmDelete(t) } }
+    deleteTarget?.let { t -> DeleteConfirmDialog(1, t.name, permanent = false, onDismiss = onDismissAll) { onConfirmDelete(t) } }
 }

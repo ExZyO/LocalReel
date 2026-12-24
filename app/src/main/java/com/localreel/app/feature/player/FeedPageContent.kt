@@ -29,7 +29,8 @@ fun FeedPageContent(
     onEdgeStart: (EdgeAdjustKind) -> Unit,
     onEdgeDelta: (EdgeAdjustKind, Float) -> Unit,
     onEdgeEnd: () -> Unit,
-    onSubtitleCue: (String) -> Unit
+    onSubtitleCue: (String) -> Unit,
+    onVideoDimensions: (Int, Int) -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -37,25 +38,15 @@ fun FeedPageContent(
             .background(Color.Black)
             .pointerInput(edgeGesturesEnabled, isTouchLocked) {
                 detectFeedGestures(
-                    edgeGesturesEnabled = edgeGesturesEnabled,
-                    isTouchLocked = isTouchLocked,
-                    onSetHidden = onSetUiHidden,
-                    onHorizontalScrubStart = onScrubStart,
-                    onHorizontalScrubDelta = onScrubDelta,
-                    onHorizontalScrubEnd = onScrubEnd,
-                    onEdgeAdjustStart = onEdgeStart,
-                    onEdgeAdjustDelta = onEdgeDelta,
-                    onEdgeAdjustEnd = onEdgeEnd
+                    edgeGesturesEnabled, isTouchLocked, onSetUiHidden,
+                    onScrubStart, onScrubDelta, onScrubEnd,
+                    onEdgeStart, onEdgeDelta, onEdgeEnd
                 )
             }
             .pointerInput(item.path, isTouchLocked) {
                 detectTapGestures(
                     onTap = { onTapTogglePlay() },
-                    onDoubleTap = { offset ->
-                        if (!isTouchLocked) {
-                            onDoubleTapSeek(if (offset.x < size.width / 2f) -10 else 10)
-                        }
-                    }
+                    onDoubleTap = { offset -> if (!isTouchLocked) onDoubleTapSeek(if (offset.x < size.width / 2f) -10 else 10) }
                 )
             }
     ) {
@@ -66,6 +57,7 @@ fun FeedPageContent(
             aspectMode = aspectMode,
             mirrored = mirrored,
             onSubtitleCue = onSubtitleCue,
+            onVideoDimensions = onVideoDimensions,
             modifier = Modifier.fillMaxSize()
         )
     }

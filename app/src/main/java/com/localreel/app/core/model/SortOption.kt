@@ -27,6 +27,13 @@ enum class AspectMode(val label: String) {
     STRETCH("Stretch")
 }
 
+enum class AudioRouteType(val label: String) {
+    SPEAKER("Phone Speaker"),
+    BLUETOOTH("Bluetooth"),
+    WIRED("Wired Headphones"),
+    USB_DAC("USB DAC")
+}
+
 enum class LibraryCategory(val label: String) {
     FOLDERS("Folders"),
     ALL_VIDEOS("All Videos"),
@@ -34,7 +41,9 @@ enum class LibraryCategory(val label: String) {
     RECENTLY_ADDED("Recently Added"),
     MOST_PLAYED("Most Played"),
     BOOKMARKS("Bookmarks"),
-    LONG_VIDEOS("Long Videos (>5m)")
+    LONG_VIDEOS("Long Videos (>5m)"),
+    PRIVATE_VAULT("Private Vault"),
+    TRASH_BIN("Trash Bin (7-Day)")
 }
 
 enum class MainTab { LIBRARY, EQUALIZER, SEARCH, SETTINGS }

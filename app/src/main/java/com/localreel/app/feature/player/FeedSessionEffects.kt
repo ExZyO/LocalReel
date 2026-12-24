@@ -49,13 +49,14 @@ fun FeedLifecycleSync(
     app: LocalReelApp,
     activeVideo: VideoItem?,
     backgroundPlay: Boolean,
+    isInPipMode: Boolean,
     onResumePool: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
-    DisposableEffect(lifecycleOwner, backgroundPlay) {
+    DisposableEffect(lifecycleOwner, backgroundPlay, isInPipMode) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
@@ -63,10 +64,10 @@ fun FeedLifecycleSync(
                         val pos = app.playerPool.getBoundPlayer(v.path)?.currentPosition ?: 0L
                         scope.launch { app.repository.saveProgress(v.path, pos) }
                     }
-                    if (!backgroundPlay) app.playerPool.pauseAll()
-                    else BackgroundPlaybackService.startOrUpdate(context)
+                    if (!backgroundPlay && !isInPipMode) app.playerPool.pauseAll()
+                    else if (backgroundPlay) BackgroundPlaybackService.startOrUpdate(context)
                 }
-                Lifecycle.Event.ON_STOP -> if (!backgroundPlay) app.playerPool.releaseAll()
+                Lifecycle.Event.ON_STOP -> if (!backgroundPlay && !isInPipMode) app.playerPool.releaseAll()
                 Lifecycle.Event.ON_START -> {
                     app.playerPool.reopenIfNeeded()
                     onResumePool()
@@ -77,7 +78,7 @@ fun FeedLifecycleSync(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            if (!backgroundPlay) app.playerPool.releaseAll()
+            if (!backgroundPlay && !isInPipMode) app.playerPool.releaseAll()
         }
     }
 }
@@ -86,6 +87,8 @@ fun FeedLifecycleSync(
 fun FeedProgressLoop(
     app: LocalReelApp,
     activePath: String?,
+    baseSpeed: Float,
+    skipSilenceEnabled: Boolean,
     isScrubbing: Boolean,
     loopEnabled: Boolean,
     abPointA: Long?,
@@ -94,12 +97,14 @@ fun FeedProgressLoop(
     poolEpoch: Int,
     onPosition: (Long) -> Unit,
     onDuration: (Long) -> Unit,
+    onSkippingSilence: (Boolean) -> Unit,
     onSleepTriggered: () -> Unit,
     onAutoNext: () -> Unit
 ) {
-    LaunchedEffect(activePath, loopEnabled, abPointA, abPointB, sleepEndAtMs, poolEpoch) {
+    LaunchedEffect(activePath, baseSpeed, skipSilenceEnabled, loopEnabled, abPointA, abPointB, sleepEndAtMs, poolEpoch) {
         val path = activePath ?: return@LaunchedEffect
         var tick = 0
+        var lastSkipState = false
         while (isActive) {
             val player = app.playerPool.getBoundPlayer(path)
             if (player != null) {
@@ -107,20 +112,21 @@ fun FeedProgressLoop(
                 if (!isScrubbing) onPosition(pos)
                 val dur = player.duration
                 if (dur > 0L) onDuration(dur)
-                if (abPointA != null && abPointB != null && abPointB > abPointA + 300L && pos >= abPointB) {
-                    player.seekTo(abPointA)
+
+                // Smart Auto-Skip Silence speed boost
+                val shouldSkip = skipSilenceEnabled && player.playWhenReady && app.playerPool.isActiveSilent(path)
+                if (shouldSkip != lastSkipState) {
+                    lastSkipState = shouldSkip
+                    onSkippingSilence(shouldSkip)
+                    app.playerPool.setSpeedImmediate(path, if (shouldSkip) maxOf(2.5f, baseSpeed) else baseSpeed)
                 }
-                if (sleepEndAtMs != null && System.currentTimeMillis() >= sleepEndAtMs) {
-                    onSleepTriggered()
-                }
-                if (!loopEnabled && player.playbackState == Player.STATE_ENDED) {
-                    onAutoNext()
-                }
-                if (++tick % 15 == 0 && pos > 1000L) {
-                    app.repository.saveProgress(path, pos)
-                }
+
+                if (abPointA != null && abPointB != null && abPointB > abPointA + 300L && pos >= abPointB) player.seekTo(abPointA)
+                if (sleepEndAtMs != null && System.currentTimeMillis() >= sleepEndAtMs) onSleepTriggered()
+                if (!loopEnabled && player.playbackState == Player.STATE_ENDED) onAutoNext()
+                if (++tick % 20 == 0 && pos > 1000L) app.repository.saveProgress(path, pos)
             }
-            delay(180L)
+            delay(120L)
         }
     }
 }
@@ -128,48 +134,24 @@ fun FeedProgressLoop(
 @Composable
 fun TouchUnlockBadge(onUnlock: () -> Unit, modifier: Modifier = Modifier) {
     Box(
-        modifier = modifier
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(16.dp)
-            .size(44.dp)
-            .clip(CircleShape)
-            .background(Color(0x99000000))
-            .clickable(onClick = onUnlock),
+        modifier = modifier.windowInsetsPadding(WindowInsets.statusBars).padding(16.dp)
+            .size(44.dp).clip(CircleShape).background(Color(0x99000000)).clickable(onClick = onUnlock),
         contentAlignment = Alignment.Center
-    ) {
-        Icon(Icons.Rounded.LockOpen, "Unlock screen", tint = ReelColors.Accent)
-    }
+    ) { Icon(Icons.Rounded.LockOpen, "Unlock screen", tint = ReelColors.Accent) }
 }
 
 @Composable
-fun ResumePlaybackBanner(
-    resumeMs: Long?,
-    visible: Boolean,
-    onStartOver: () -> Unit,
-    modifier: Modifier = Modifier
-) {
+fun ResumePlaybackBanner(resumeMs: Long?, visible: Boolean, onStartOver: () -> Unit, modifier: Modifier = Modifier) {
     AnimatedVisibility(
-        visible = visible && resumeMs != null,
-        enter = fadeIn(),
-        exit = fadeOut(),
+        visible = visible && resumeMs != null, enter = fadeIn(), exit = fadeOut(),
         modifier = modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 112.dp)
     ) {
         Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xD8141824))
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xD8141824)).padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("Resumed from ${Formatters.formatDuration(resumeMs ?: 0L)}", color = Color.White, fontSize = 12.5.sp)
-            Text(
-                text = "START OVER",
-                color = ReelColors.Accent,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable(onClick = onStartOver)
-            )
+            Text("START OVER", color = ReelColors.Accent, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onStartOver))
         }
     }
 }

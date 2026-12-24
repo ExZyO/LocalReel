@@ -45,8 +45,7 @@ interface VideoDao {
 
     @Transaction
     suspend fun replaceRenamed(oldPath: String, updated: VideoEntity) {
-        deleteByPath(oldPath)
-        upsert(updated)
+        deleteByPath(oldPath); upsert(updated)
     }
 
     @Transaction

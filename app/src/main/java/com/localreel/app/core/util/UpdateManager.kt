@@ -20,17 +20,12 @@ object UpdateManager {
     suspend fun fetchLatestRelease(repoSlug: String): Result<GitHubReleaseInfo> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanRepo = repoSlug.trim().removePrefix("https://github.com/").trim('/')
-            val body = httpGet("https://api.github.com/repos/$cleanRepo/releases/latest")
-            val json = JSONObject(body)
+            val json = JSONObject(httpGet("https://api.github.com/repos/$cleanRepo/releases/latest"))
             val assets = json.optJSONArray("assets")
             val preferredAbis = Build.SUPPORTED_ABIS.toList()
 
-            var bestUrl: String? = null
-            var bestName: String? = null
-            var bestSize = 0L
-            var universalUrl: String? = null
-            var universalName: String? = null
-            var universalSize = 0L
+            var bestUrl: String? = null; var bestName: String? = null; var bestSize = 0L
+            var uniUrl: String? = null; var uniName: String? = null; var uniSize = 0L
 
             if (assets != null) {
                 for (i in 0 until assets.length()) {
@@ -39,9 +34,7 @@ object UpdateManager {
                     if (!name.endsWith(".apk", ignoreCase = true)) continue
                     val url = a.optString("browser_download_url")
                     val size = a.optLong("size", 0L)
-                    if (name.contains("universal", ignoreCase = true)) {
-                        universalUrl = url; universalName = name; universalSize = size
-                    }
+                    if (name.contains("universal", ignoreCase = true)) { uniUrl = url; uniName = name; uniSize = size }
                     if (bestUrl == null && preferredAbis.any { abi -> name.contains(abi, ignoreCase = true) }) {
                         bestUrl = url; bestName = name; bestSize = size
                     }
@@ -53,9 +46,9 @@ object UpdateManager {
                 title = json.optString("name", json.optString("tag_name", "Release")),
                 body = json.optString("body", ""),
                 publishedAt = json.optString("published_at", "").take(16).replace("T", " "),
-                apkUrl = bestUrl ?: universalUrl,
-                apkName = bestName ?: universalName,
-                apkSizeBytes = if (bestUrl != null) bestSize else universalSize
+                apkUrl = bestUrl ?: uniUrl,
+                apkName = bestName ?: uniName,
+                apkSizeBytes = if (bestUrl != null) bestSize else uniSize
             )
         }
     }
@@ -63,8 +56,8 @@ object UpdateManager {
     suspend fun fetchRecentBuilds(repoSlug: String): Result<List<GitHubRunInfo>> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanRepo = repoSlug.trim().removePrefix("https://github.com/").trim('/')
-            val body = httpGet("https://api.github.com/repos/$cleanRepo/actions/runs?per_page=4")
-            val runs = JSONObject(body).optJSONArray("workflow_runs") ?: return@runCatching emptyList()
+            val runs = JSONObject(httpGet("https://api.github.com/repos/$cleanRepo/actions/runs?per_page=4"))
+                .optJSONArray("workflow_runs") ?: return@runCatching emptyList()
             buildList {
                 for (i in 0 until runs.length()) {
                     val r = runs.getJSONObject(i)
@@ -89,10 +82,8 @@ object UpdateManager {
         if (remote.isEmpty() || remote == local) return false
         val rParts = remote.split(".", "-b").mapNotNull { it.toIntOrNull() }
         val lParts = local.split(".", "-b").mapNotNull { it.toIntOrNull() }
-        val maxLen = maxOf(rParts.size, lParts.size)
-        for (i in 0 until maxLen) {
-            val rv = rParts.getOrElse(i) { 0 }
-            val lv = lParts.getOrElse(i) { 0 }
+        for (i in 0 until maxOf(rParts.size, lParts.size)) {
+            val rv = rParts.getOrElse(i) { 0 }; val lv = lParts.getOrElse(i) { 0 }
             if (rv != lv) return rv > lv
         }
         return remote != local
@@ -110,9 +101,7 @@ object UpdateManager {
             val targetFile = File(updatesDir, apkName.ifBlank { "LocalReel-update.apk" })
 
             val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                instanceFollowRedirects = true
+                connectTimeout = 15_000; readTimeout = 30_000; instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "LocalReel-Android")
             }
             conn.connect()
@@ -124,10 +113,8 @@ object UpdateManager {
                 FileOutputStream(targetFile).use { out ->
                     val buf = ByteArray(16 * 1024)
                     while (true) {
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        out.write(buf, 0, n)
-                        read += n
+                        val n = input.read(buf); if (n <= 0) break
+                        out.write(buf, 0, n); read += n
                         onProgress((read.toFloat() / total.toFloat()).coerceIn(0f, 1f))
                     }
                 }
@@ -139,10 +126,8 @@ object UpdateManager {
 
     private fun launchApkInstaller(context: Context, apkFile: File) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-            val permIntent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                android.net.Uri.parse("package:${context.packageName}")
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val permIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:${context.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(permIntent)
             return
         }
@@ -156,17 +141,13 @@ object UpdateManager {
 
     private fun httpGet(urlStr: String): String {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10_000
-            readTimeout = 12_000
+            connectTimeout = 10_000; readTimeout = 12_000
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", "LocalReel-Android")
         }
         try {
-            val code = conn.responseCode
-            check(code in 200..299) { "GitHub API returned HTTP $code" }
+            check(conn.responseCode in 200..299) { "GitHub API returned HTTP ${conn.responseCode}" }
             return conn.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            conn.disconnect()
-        }
+        } finally { conn.disconnect() }
     }
 }

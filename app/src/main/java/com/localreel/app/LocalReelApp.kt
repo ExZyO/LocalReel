@@ -10,28 +10,35 @@ import coil3.memory.MemoryCache
 import coil3.video.VideoFrameDecoder
 import com.localreel.app.core.model.FeedLaunchRequest
 import com.localreel.app.core.model.VideoItem
+import com.localreel.app.core.util.AudioOutputMonitor
 import com.localreel.app.data.db.LocalReelDatabase
 import com.localreel.app.data.prefs.AppPrefs
+import com.localreel.app.data.scanner.TrashVaultRepository
 import com.localreel.app.data.scanner.VideoRepository
 import com.localreel.app.data.scanner.VideoScanner
 import com.localreel.app.feature.player.BackgroundPlaybackService
 import com.localreel.app.feature.player.ReelPlayerPool
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.io.File
 
 class LocalReelApp : Application(), SingletonImageLoader.Factory {
 
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     val prefs: AppPrefs by lazy { AppPrefs(this) }
+    val audioOutputMonitor: AudioOutputMonitor by lazy { AudioOutputMonitor(this) }
     val database: LocalReelDatabase by lazy { LocalReelDatabase.get(this) }
     val repository: VideoRepository by lazy {
-        VideoRepository(
-            context = this,
-            dao = database.videoDao(),
-            bookmarkDao = database.bookmarkDao(),
-            scanner = VideoScanner(database.videoDao())
-        )
+        VideoRepository(this, database.videoDao(), database.bookmarkDao(), VideoScanner(database.videoDao()))
+    }
+    val trashVault: TrashVaultRepository by lazy {
+        TrashVaultRepository(this, database.videoDao(), database.bookmarkDao(), database.trashDao(), database.vaultDao())
     }
     val playerPool: ReelPlayerPool by lazy { ReelPlayerPool(this) }
 
@@ -43,6 +50,15 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
 
     private val _isActivePlaying = MutableStateFlow(false)
     val isActivePlaying: StateFlow<Boolean> = _isActivePlaying.asStateFlow()
+
+    override fun onCreate() {
+        super.onCreate()
+        appScope.launch {
+            audioOutputMonitor.routeState.collect { state ->
+                prefs.onAudioRouteChanged(state.route)
+            }
+        }
+    }
 
     fun updateActiveSession(request: FeedLaunchRequest, video: VideoItem?, playing: Boolean) {
         _activeSession.value = request
@@ -84,16 +100,9 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
         BackgroundPlaybackService.stop(this)
     }
 
-    override fun newImageLoader(context: PlatformContext): ImageLoader {
-        return ImageLoader.Builder(context)
-            .components { add(VideoFrameDecoder.Factory()) }
-            .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.18).build() }
-            .diskCache {
-                DiskCache.Builder()
-                    .directory(File(context.cacheDir, "video_thumbs"))
-                    .maxSizeBytes(150L * 1024L * 1024L)
-                    .build()
-            }
-            .build()
-    }
+    override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
+        .components { add(VideoFrameDecoder.Factory()) }
+        .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.18).build() }
+        .diskCache { DiskCache.Builder().directory(File(context.cacheDir, "video_thumbs")).maxSizeBytes(150L * 1024L * 1024L).build() }
+        .build()
 }

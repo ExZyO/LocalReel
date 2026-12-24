@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -45,6 +46,7 @@ fun FloatingActionPill(
     onOpenSearch: () -> Unit,
     onToggleSelect: () -> Unit,
     onSelectAll: () -> Unit,
+    onVaultSelected: () -> Unit,
     onDeleteSelected: () -> Unit,
     onOpenViewOptions: () -> Unit,
     onOpenCustomOrder: () -> Unit,
@@ -56,39 +58,30 @@ fun FloatingActionPill(
 
     Surface(modifier = modifier, color = ReelColors.PillSurface, shape = RoundedCornerShape(28.dp), shadowElevation = 10.dp) {
         if (selectionMode) {
-            Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                IconButton(onClick = onToggleSelect) { Icon(Icons.Rounded.Close, "Exit select", tint = ReelColors.TextPrimary) }
-                Text("$selectedCount selected", color = ReelColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp))
+            Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                IconButton(onClick = onToggleSelect) { Icon(Icons.Rounded.Close, "Exit", tint = ReelColors.TextPrimary) }
+                Text("$selectedCount", color = ReelColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
                 IconButton(onClick = onSelectAll) { Icon(Icons.Rounded.SelectAll, "Select all", tint = ReelColors.TextPrimary) }
+                IconButton(onClick = onVaultSelected, enabled = selectedCount > 0) {
+                    Icon(Icons.Rounded.Lock, "Lock in Vault", tint = if (selectedCount > 0) ReelColors.Accent else ReelColors.TextSecondary)
+                }
                 IconButton(onClick = onDeleteSelected, enabled = selectedCount > 0) {
-                    Icon(Icons.Rounded.Delete, "Delete selected", tint = if (selectedCount > 0) ReelColors.Danger else ReelColors.TextSecondary)
+                    Icon(Icons.Rounded.Delete, "Move to Trash", tint = if (selectedCount > 0) ReelColors.Danger else ReelColors.TextSecondary)
                 }
             }
         } else {
             Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                IconButton(onClick = onShufflePlay, enabled = hasVideos) {
-                    Icon(Icons.Rounded.Shuffle, "Shuffle feed", tint = if (hasVideos) ReelColors.TextPrimary else ReelColors.TextSecondary)
-                }
-                IconButton(onClick = onPlayFeed, enabled = hasVideos) {
-                    Icon(Icons.Rounded.PlayArrow, "Play feed", tint = if (hasVideos) ReelColors.Accent else ReelColors.TextSecondary, modifier = Modifier.size(28.dp))
-                }
+                IconButton(onClick = onShufflePlay, enabled = hasVideos) { Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (hasVideos) ReelColors.TextPrimary else ReelColors.TextSecondary) }
+                IconButton(onClick = onPlayFeed, enabled = hasVideos) { Icon(Icons.Rounded.PlayArrow, "Play", tint = if (hasVideos) ReelColors.Accent else ReelColors.TextSecondary, modifier = Modifier.size(28.dp)) }
                 IconButton(onClick = onOpenSearch) { Icon(Icons.Rounded.Search, "Search", tint = ReelColors.TextPrimary) }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(ReelColors.SurfaceElevated)
-                        .clickable(enabled = hasVideos, onClick = onToggleSelect)
-                        .padding(horizontal = 11.dp, vertical = 6.dp)
-                ) {
+                Box(modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(ReelColors.SurfaceElevated).clickable(enabled = hasVideos, onClick = onToggleSelect).padding(horizontal = 11.dp, vertical = 6.dp)) {
                     Text("Select", color = if (hasVideos) ReelColors.TextPrimary else ReelColors.TextSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                 }
                 Box {
                     IconButton(onClick = { overflowOpen = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = ReelColors.TextPrimary) }
                     DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }, containerColor = ReelColors.SurfaceElevated) {
                         DropdownMenuItem(text = { Text("View & Sort Options", color = ReelColors.TextPrimary) }, onClick = { overflowOpen = false; onOpenViewOptions() })
-                        if (hasVideos) {
-                            DropdownMenuItem(text = { Text("Edit Custom Order", color = ReelColors.TextPrimary) }, onClick = { overflowOpen = false; onOpenCustomOrder() })
-                        }
+                        if (hasVideos) DropdownMenuItem(text = { Text("Edit Custom Order", color = ReelColors.TextPrimary) }, onClick = { overflowOpen = false; onOpenCustomOrder() })
                         DropdownMenuItem(text = { Text("Manage Scanned Folders", color = ReelColors.TextPrimary) }, onClick = { overflowOpen = false; onManageFolders() })
                         DropdownMenuItem(text = { Text("Rescan Storage", color = ReelColors.TextPrimary) }, onClick = { overflowOpen = false; onRescan() })
                     }

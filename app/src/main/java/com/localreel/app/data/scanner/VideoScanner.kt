@@ -37,12 +37,12 @@ class VideoScanner(private val dao: VideoDao) {
 
                 rootFile.walkTopDown()
                     .onEnter { dir ->
-                        if (!showHidden && dir.name.startsWith(".") && dir.absolutePath != rootPath) {
+                        val n = dir.name
+                        if (n == TrashVaultRepository.TRASH_DIR_NAME || n == TrashVaultRepository.VAULT_DIR_NAME) {
                             return@onEnter false
                         }
-                        if (respectNomedia && dir.absolutePath != rootPath && File(dir, ".nomedia").exists()) {
-                            return@onEnter false
-                        }
+                        if (!showHidden && n.startsWith(".") && dir.absolutePath != rootPath) return@onEnter false
+                        if (respectNomedia && dir.absolutePath != rootPath && File(dir, ".nomedia").exists()) return@onEnter false
                         true
                     }
                     .forEach { file ->

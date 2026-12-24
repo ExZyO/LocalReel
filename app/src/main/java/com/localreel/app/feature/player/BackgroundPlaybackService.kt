@@ -40,33 +40,17 @@ class BackgroundPlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val app = application as LocalReelApp
         when (intent?.action) {
-            ACTION_PLAY_PAUSE -> {
-                app.toggleActivePlayPause()
-                updateNotification()
-            }
-            ACTION_NEXT -> {
-                app.skipActiveQueue(1)
-                updateNotification()
-            }
-            ACTION_PREV -> {
-                app.skipActiveQueue(-1)
-                updateNotification()
-            }
-            ACTION_STOP -> {
-                app.stopBackgroundPlayback()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-                return START_NOT_STICKY
-            }
+            ACTION_PLAY_PAUSE -> { app.toggleActivePlayPause(); updateNotification() }
+            ACTION_NEXT -> { app.skipActiveQueue(1); updateNotification() }
+            ACTION_PREV -> { app.skipActiveQueue(-1); updateNotification() }
+            ACTION_STOP -> { app.stopBackgroundPlayback(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY }
             else -> updateNotification()
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
-        mediaSession?.isActive = false
-        mediaSession?.release()
-        mediaSession = null
+        mediaSession?.isActive = false; mediaSession?.release(); mediaSession = null
         super.onDestroy()
     }
 
@@ -79,24 +63,11 @@ class BackgroundPlaybackService : Service() {
         val title = video?.displayName ?: "LocalReel"
         val subtitle = video?.parentName ?: "Background playback"
 
-        mediaSession?.setMetadata(
-            MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, title)
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, subtitle)
-                .build()
-        )
+        mediaSession?.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title).putString(MediaMetadata.METADATA_KEY_ARTIST, subtitle).build())
         mediaSession?.setPlaybackState(
             PlaybackState.Builder()
-                .setActions(
-                    PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
-                        PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SKIP_TO_NEXT or
-                        PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_STOP
-                )
-                .setState(
-                    if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
-                    PlaybackState.PLAYBACK_POSITION_UNKNOWN,
-                    1f
-                )
+                .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_STOP)
+                .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f)
                 .build()
         )
 
@@ -107,61 +78,31 @@ class BackgroundPlaybackService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val prevAction = Notification.Action.Builder(
-            android.R.drawable.ic_media_previous, "Previous", serviceActionIntent(ACTION_PREV, 1)
-        ).build()
-        val playPauseAction = Notification.Action.Builder(
-            if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-            if (playing) "Pause" else "Play",
-            serviceActionIntent(ACTION_PLAY_PAUSE, 2)
-        ).build()
-        val nextAction = Notification.Action.Builder(
-            android.R.drawable.ic_media_next, "Next", serviceActionIntent(ACTION_NEXT, 3)
-        ).build()
-        val stopAction = Notification.Action.Builder(
-            android.R.drawable.ic_menu_close_clear_cancel, "Stop", serviceActionIntent(ACTION_STOP, 4)
-        ).build()
-
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle(title)
-            .setContentText(subtitle)
-            .setContentIntent(openIntent)
-            .setOngoing(playing)
-            .addAction(prevAction)
-            .addAction(playPauseAction)
-            .addAction(nextAction)
-            .addAction(stopAction)
-            .setStyle(
-                Notification.MediaStyle()
-                    .setMediaSession(mediaSession?.sessionToken)
-                    .setShowActionsInCompactView(0, 1, 2)
-            )
+            .setContentTitle(title).setContentText(subtitle)
+            .setContentIntent(openIntent).setOngoing(playing)
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_previous, "Prev", serviceActionIntent(ACTION_PREV, 1)).build())
+            .addAction(Notification.Action.Builder(if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play, if (playing) "Pause" else "Play", serviceActionIntent(ACTION_PLAY_PAUSE, 2)).build())
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_next, "Next", serviceActionIntent(ACTION_NEXT, 3)).build())
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Stop", serviceActionIntent(ACTION_STOP, 4)).build())
+            .setStyle(Notification.MediaStyle().setMediaSession(mediaSession?.sessionToken).setShowActionsInCompactView(0, 1, 2))
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
+        } else startForeground(NOTIFICATION_ID, notification)
     }
 
-    private fun serviceActionIntent(action: String, code: Int): PendingIntent =
-        PendingIntent.getService(
-            this, code,
-            Intent(this, BackgroundPlaybackService::class.java).setAction(action),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+    private fun serviceActionIntent(action: String, code: Int): PendingIntent = PendingIntent.getService(
+        this, code, Intent(this, BackgroundPlaybackService::class.java).setAction(action),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
 
     private fun ensureChannel() {
         val mgr = getSystemService(NotificationManager::class.java) ?: return
         if (mgr.getNotificationChannel(CHANNEL_ID) == null) {
-            mgr.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Background Playback", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Controls for LocalReel background media playback"
-                    setShowBadge(false)
-                }
-            )
+            mgr.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Background Playback", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
         }
     }
 
@@ -176,14 +117,8 @@ class BackgroundPlaybackService : Service() {
         const val ACTION_STOP = "com.localreel.app.action.STOP"
 
         fun startOrUpdate(context: Context) {
-            runCatching {
-                ContextCompat.startForegroundService(
-                    context,
-                    Intent(context, BackgroundPlaybackService::class.java).setAction(ACTION_UPDATE)
-                )
-            }
+            runCatching { ContextCompat.startForegroundService(context, Intent(context, BackgroundPlaybackService::class.java).setAction(ACTION_UPDATE)) }
         }
-
         fun stop(context: Context) {
             runCatching { context.stopService(Intent(context, BackgroundPlaybackService::class.java)) }
         }

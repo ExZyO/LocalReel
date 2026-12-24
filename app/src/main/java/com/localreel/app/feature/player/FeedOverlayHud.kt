@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -30,14 +29,19 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -76,54 +80,25 @@ import java.util.Locale
 
 @Composable
 fun FeedOverlayHud(
-    video: VideoItem,
-    index: Int,
-    totalCount: Int,
-    sortOption: SortOption,
-    isPaused: Boolean,
-    playbackSpeed: Float,
-    isMuted: Boolean,
-    loopEnabled: Boolean,
-    aspectMode: AspectMode,
-    backgroundPlay: Boolean,
-    mirrored: Boolean,
-    nightMode: Boolean,
-    preferSw: Boolean,
-    orientationLocked: Boolean,
-    abLabel: String?,
-    sleepMinutesLeft: Int?,
-    positionMs: Long,
-    durationMs: Long,
-    isScrubbing: Boolean,
-    onBack: () -> Unit,
-    onOpenSort: () -> Unit,
-    onToggleBackgroundPlay: () -> Unit,
-    onOpenSpeed: () -> Unit,
-    onOpenEq: () -> Unit,
-    onToggleLoop: () -> Unit,
-    onToggleMute: () -> Unit,
-    onToggleNightMode: () -> Unit,
-    onToggleMirror: () -> Unit,
-    onCycleAbRepeat: () -> Unit,
-    onOpenSleepTimer: () -> Unit,
-    onOpenBookmarks: () -> Unit,
-    onToggleDecoder: () -> Unit,
-    onHideUi: () -> Unit,
-    onLockTouch: () -> Unit,
-    onRotateScreen: () -> Unit,
-    onToggleLockRotation: () -> Unit,
-    onCycleAspect: () -> Unit,
-    onTogglePlayPause: () -> Unit,
-    onStepFrame: (Int) -> Unit,
-    onPrevNext: (Int) -> Unit,
-    onRename: () -> Unit,
-    onDelete: () -> Unit,
-    onOpenTracks: () -> Unit,
-    onOpenInfo: () -> Unit,
-    onShare: () -> Unit,
-    onScrubStart: (Float) -> Unit,
-    onScrubMove: (Float) -> Unit,
-    onScrubEnd: () -> Unit,
+    video: VideoItem, index: Int, totalCount: Int, sortOption: SortOption,
+    isPaused: Boolean, playbackSpeed: Float, isMuted: Boolean, loopEnabled: Boolean,
+    aspectMode: AspectMode, backgroundPlay: Boolean, mirrored: Boolean, nightMode: Boolean,
+    skipSilence: Boolean, preferSw: Boolean, orientationLocked: Boolean, fromVault: Boolean,
+    abLabel: String?, sleepMinutesLeft: Int?, currentChapterTitle: String?,
+    chapterCount: Int, chapterFractions: List<Float>, waveformBars: FloatArray?,
+    positionMs: Long, durationMs: Long, isScrubbing: Boolean,
+    onBack: () -> Unit, onOpenSort: () -> Unit, onEnterPip: () -> Unit,
+    onToggleBackgroundPlay: () -> Unit, onOpenSpeed: () -> Unit, onOpenEq: () -> Unit,
+    onToggleLoop: () -> Unit, onToggleMute: () -> Unit, onToggleNightMode: () -> Unit,
+    onToggleSkipSilence: () -> Unit, onToggleMirror: () -> Unit, onCycleAbRepeat: () -> Unit,
+    onOpenSleepTimer: () -> Unit, onOpenBookmarks: () -> Unit, onOpenChapters: () -> Unit,
+    onOpenTrimExport: () -> Unit, onScreenshot: () -> Unit, onToggleDecoder: () -> Unit,
+    onHideUi: () -> Unit, onLockTouch: () -> Unit, onRotateScreen: () -> Unit,
+    onToggleLockRotation: () -> Unit, onCycleAspect: () -> Unit, onTogglePlayPause: () -> Unit,
+    onStepFrame: (Int) -> Unit, onPrevNext: (Int) -> Unit, onLockInVault: () -> Unit,
+    onRename: () -> Unit, onDelete: () -> Unit, onOpenTracks: () -> Unit,
+    onOpenInfo: () -> Unit, onShare: () -> Unit,
+    onScrubStart: (Float) -> Unit, onScrubMove: (Float) -> Unit, onScrubEnd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -131,12 +106,11 @@ fun FeedOverlayHud(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isLandscape = maxWidth > maxHeight
 
-        // Top bar + MX scrollable quick-action strip
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .background(Brush.verticalGradient(listOf(Color(0xC0000000), Color.Transparent)))
+                .background(Brush.verticalGradient(listOf(Color(0xC8000000), Color.Transparent)))
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(horizontal = 6.dp, vertical = 4.dp)
@@ -145,40 +119,44 @@ fun FeedOverlayHud(
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White) }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(video.displayName, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${index + 1}/$totalCount • ${video.parentName}", color = Color(0xCCFFFFFF), fontSize = 11.sp, maxLines = 1)
+                    val chPart = currentChapterTitle?.let { " • $it" }.orEmpty()
+                    Text("${index + 1}/$totalCount • ${video.parentName}$chPart", color = Color(0xCCFFFFFF), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Text(
                     text = if (preferSw) "SW" else "HW+",
                     color = if (preferSw) ReelColors.AccentAmber else Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0x70000000))
-                        .clickable(onClick = onToggleDecoder)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                    fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0x70000000)).clickable(onClick = onToggleDecoder).padding(horizontal = 8.dp, vertical = 4.dp)
                 )
+                IconButton(onClick = onEnterPip) { Icon(Icons.Rounded.PictureInPictureAlt, "PiP", tint = Color.White, modifier = Modifier.size(20.dp)) }
                 IconButton(onClick = onOpenSort) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort", tint = Color.White) }
                 Box {
                     IconButton(onClick = { menuOpen = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = Color.White) }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = ReelColors.SurfaceElevated) {
                         DropdownMenuItem(text = { Text("Audio & Subtitles", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onOpenTracks() })
+                        DropdownMenuItem(text = { Text("Trim / GIF / Frame Grab", color = ReelColors.Accent) }, onClick = { menuOpen = false; onOpenTrimExport() })
+                        if (!fromVault) DropdownMenuItem(text = { Text("Lock in Private Vault", color = ReelColors.Accent) }, onClick = { menuOpen = false; onLockInVault() })
                         DropdownMenuItem(text = { Text("Media Info", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onOpenInfo() })
                         DropdownMenuItem(text = { Text("Share", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onShare() })
-                        DropdownMenuItem(text = { Text("Rename", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onRename() })
-                        DropdownMenuItem(text = { Text("Delete", color = ReelColors.Danger) }, onClick = { menuOpen = false; onDelete() })
+                        if (!fromVault) {
+                            DropdownMenuItem(text = { Text("Rename", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onRename() })
+                            DropdownMenuItem(text = { Text("Move to Trash", color = ReelColors.Danger) }, onClick = { menuOpen = false; onDelete() })
+                        }
                     }
                 }
             }
 
-            // MX Player style horizontal scrollable quick pill bar
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 QuickChip(Icons.Rounded.Headphones, "BG Play", backgroundPlay, onToggleBackgroundPlay)
                 QuickChip(Icons.Rounded.Speed, String.format(Locale.US, "%.2gx", playbackSpeed), playbackSpeed != 1f, onOpenSpeed)
+                QuickChip(Icons.Rounded.GraphicEq, "Skip Sil.", skipSilence, onToggleSkipSilence)
                 QuickChip(Icons.Rounded.Equalizer, "EQ/DSP", false, onOpenEq)
+                QuickChip(Icons.Rounded.ContentCut, "Trim/GIF", false, onOpenTrimExport)
+                QuickChip(Icons.Rounded.CameraAlt, "Snap", false, onScreenshot)
+                if (chapterCount > 0) QuickChip(Icons.AutoMirrored.Rounded.List, "Ch ($chapterCount)", false, onOpenChapters)
                 QuickChip(if (loopEnabled) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, if (loopEnabled) "Loop" else "Next", loopEnabled, onToggleLoop)
                 QuickChip(Icons.Rounded.Bookmark, "Bookmark", false, onOpenBookmarks)
                 QuickChip(Icons.Rounded.Repeat, abLabel ?: "A-B", abLabel != null, onCycleAbRepeat)
@@ -191,12 +169,11 @@ fun FeedOverlayHud(
             }
         }
 
-        // Bottom control bar (adapts cleanly for Portrait & Landscape)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD8000000))))
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xDC000000))))
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(horizontal = if (isLandscape) 18.dp else 12.dp, vertical = 8.dp)
@@ -205,16 +182,17 @@ fun FeedOverlayHud(
             val fraction = (positionMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(Formatters.formatDuration(positionMs).ifEmpty { "0:00" }, color = Color.White, fontSize = 11.5.sp)
-                ReelScrubberBar(fraction, isScrubbing, onScrubStart, onScrubMove, onScrubEnd, Modifier.weight(1f).padding(horizontal = 10.dp))
+                ReelScrubberBar(
+                    fraction, isScrubbing, onScrubStart, onScrubMove, onScrubEnd,
+                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                    chapterFractions = chapterFractions,
+                    waveformBars = waveformBars
+                )
                 Text(Formatters.formatDuration(durationMs).ifEmpty { video.durationLabel.ifEmpty { "0:00" } }, color = Color(0xCCFFFFFF), fontSize = 11.5.sp)
             }
 
             Spacer(Modifier.height(2.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onLockTouch) { Icon(Icons.Rounded.Lock, "Lock touch", tint = Color.White, modifier = Modifier.size(21.dp)) }
                     IconButton(onClick = onRotateScreen) { Icon(Icons.Rounded.ScreenRotation, "Rotate", tint = Color.White, modifier = Modifier.size(21.dp)) }
@@ -222,31 +200,23 @@ fun FeedOverlayHud(
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (isPaused) {
-                        Text(
-                            "-1f", color = ReelColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0x80000000)).clickable { onStepFrame(-1) }.padding(horizontal = 8.dp, vertical = 5.dp)
-                        )
+                        Text("-1f", color = ReelColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0x80000000)).clickable { onStepFrame(-1) }.padding(horizontal = 8.dp, vertical = 5.dp))
                     }
                     IconButton(onClick = { onPrevNext(-1) }) { Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(28.dp)) }
-                    IconButton(onClick = onTogglePlayPause) {
-                        Icon(if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, "Play/Pause", tint = Color.White, modifier = Modifier.size(34.dp))
-                    }
+                    IconButton(onClick = onTogglePlayPause) { Icon(if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, "Play/Pause", tint = Color.White, modifier = Modifier.size(34.dp)) }
                     IconButton(onClick = { onPrevNext(1) }) { Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(28.dp)) }
                     if (isPaused) {
-                        Text(
-                            "+1f", color = ReelColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0x80000000)).clickable { onStepFrame(1) }.padding(horizontal = 8.dp, vertical = 5.dp)
-                        )
+                        Text("+1f", color = ReelColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0x80000000)).clickable { onStepFrame(1) }.padding(horizontal = 8.dp, vertical = 5.dp))
                     }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onCycleAspect) {
-                        Icon(Icons.Rounded.AspectRatio, aspectMode.label, tint = if (aspectMode != AspectMode.FIT) ReelColors.Accent else Color.White, modifier = Modifier.size(21.dp))
-                    }
-                    if (!isLandscape) {
+                    IconButton(onClick = onCycleAspect) { Icon(Icons.Rounded.AspectRatio, aspectMode.label, tint = if (aspectMode != AspectMode.FIT) ReelColors.Accent else Color.White, modifier = Modifier.size(21.dp)) }
+                    if (!isLandscape && !fromVault) {
                         IconButton(onClick = onRename) { Icon(Icons.Rounded.Edit, "Rename", tint = Color.White, modifier = Modifier.size(19.dp)) }
-                        IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, "Delete", tint = ReelColors.Danger, modifier = Modifier.size(19.dp)) }
+                        IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, "Trash", tint = ReelColors.Danger, modifier = Modifier.size(19.dp)) }
                     }
                 }
             }
@@ -257,15 +227,11 @@ fun FeedOverlayHud(
 @Composable
 private fun QuickChip(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
     Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (active) ReelColors.Accent.copy(alpha = 0.28f) else Color(0x70000000))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (active) ReelColors.Accent.copy(alpha = 0.28f) else Color(0x70000000))
+            .clickable(onClick = onClick).padding(horizontal = 9.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Icon(icon, label, tint = if (active) ReelColors.Accent else Color.White, modifier = Modifier.size(15.dp))
-        Text(label, color = if (active) ReelColors.Accent else Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+        Icon(icon, label, tint = if (active) ReelColors.Accent else Color.White, modifier = Modifier.size(14.dp))
+        Text(label, color = if (active) ReelColors.Accent else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
 }

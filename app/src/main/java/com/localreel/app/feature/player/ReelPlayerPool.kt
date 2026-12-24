@@ -87,6 +87,15 @@ class ReelPlayerPool(private val context: Context) {
 
     fun getBoundPlayer(path: String): ExoPlayer? = boundPlayers[path]
 
+    fun isActiveSilent(path: String): Boolean {
+        val player = boundPlayers[path] ?: return false
+        return processors[player]?.isCurrentlySilent == true
+    }
+
+    fun setSpeedImmediate(path: String, speed: Float) {
+        boundPlayers[path]?.setPlaybackSpeed(speed.coerceIn(0.25f, 4f))
+    }
+
     @OptIn(UnstableApi::class)
     fun seekPrecision(path: String, targetMs: Long, exactFrame: Boolean) {
         val player = boundPlayers[path] ?: return
@@ -166,8 +175,7 @@ class ReelPlayerPool(private val context: Context) {
 
     @OptIn(UnstableApi::class)
     fun extractMediaInfo(player: ExoPlayer?): MediaTechInfo {
-        val v = player?.videoFormat
-        val a = player?.audioFormat
+        val v = player?.videoFormat; val a = player?.audioFormat
         val res = if (v != null && v.width > 0 && v.height > 0) "${v.width} × ${v.height}" else "—"
         val fps = if (v != null && v.frameRate > 0f) String.format(Locale.US, "%.2f fps", v.frameRate) else "—"
         val vCodec = v?.codecs ?: v?.sampleMimeType?.substringAfter("/")?.uppercase(Locale.ROOT) ?: "—"
@@ -185,10 +193,7 @@ class ReelPlayerPool(private val context: Context) {
     }
 
     private fun recycle(player: ExoPlayer) {
-        player.playWhenReady = false
-        player.clearVideoSurface()
-        player.stop()
-        player.clearMediaItems()
+        player.playWhenReady = false; player.clearVideoSurface(); player.stop(); player.clearMediaItems()
         processors[player]?.resetEnvelope()
         idlePlayers.addLast(player)
     }
@@ -203,9 +208,7 @@ class ReelPlayerPool(private val context: Context) {
 
         val renderersFactory = object : NextRenderersFactory(context.applicationContext) {
             override fun buildAudioSink(
-                context: Context,
-                enableFloatOutput: Boolean,
-                enableAudioOutputPlaybackParams: Boolean
+                context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean
             ): AudioSink = DefaultAudioSink.Builder(context)
                 .setEnableFloatOutput(enableFloatOutput)
                 .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
@@ -222,9 +225,7 @@ class ReelPlayerPool(private val context: Context) {
             .build()
 
         val audioAttrs = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-            .build()
+            .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
 
         val player = ExoPlayer.Builder(context.applicationContext, renderersFactory)
             .setLoadControl(loadControl)
@@ -238,7 +239,5 @@ class ReelPlayerPool(private val context: Context) {
         return player
     }
 
-    companion object {
-        const val MAX_PLAYERS = 3
-    }
+    companion object { const val MAX_PLAYERS = 3 }
 }

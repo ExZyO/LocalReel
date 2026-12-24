@@ -2,6 +2,7 @@ package com.localreel.app.data.prefs
 
 import android.content.Context
 import com.localreel.app.core.model.AspectMode
+import com.localreel.app.core.model.AudioRouteType
 import com.localreel.app.core.model.BrowserViewMode
 import com.localreel.app.core.model.DspSettings
 import com.localreel.app.core.model.LayoutMode
@@ -13,6 +14,8 @@ import kotlinx.coroutines.flow.asStateFlow
 class AppPrefs(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences("localreel_prefs", Context.MODE_PRIVATE)
+
+    private var activeRoute: AudioRouteType = AudioRouteType.SPEAKER
 
     private val _rootFolders = MutableStateFlow(readRoots())
     val rootFolders: StateFlow<Set<String>> = _rootFolders.asStateFlow()
@@ -56,11 +59,33 @@ class AppPrefs(context: Context) {
     private val _preferSoftwareDecoder = MutableStateFlow(prefs.getBoolean(KEY_SW_DECODER, false))
     val preferSoftwareDecoder: StateFlow<Boolean> = _preferSoftwareDecoder.asStateFlow()
 
-    private val _dspSettings = MutableStateFlow(readDspSettings())
+    private val _perDeviceProfiles = MutableStateFlow(prefs.getBoolean(KEY_PER_DEVICE_DSP, true))
+    val perDeviceProfiles: StateFlow<Boolean> = _perDeviceProfiles.asStateFlow()
+
+    private val _dspSettings = MutableStateFlow(readDspForPrefix(dspPrefix(activeRoute)))
     val dspSettings: StateFlow<DspSettings> = _dspSettings.asStateFlow()
 
     private val _githubRepo = MutableStateFlow(prefs.getString(KEY_REPO, "ExZyO/LocalReel") ?: "ExZyO/LocalReel")
     val githubRepo: StateFlow<String> = _githubRepo.asStateFlow()
+
+    fun onAudioRouteChanged(route: AudioRouteType) {
+        activeRoute = route
+        if (_perDeviceProfiles.value) {
+            _dspSettings.value = readDspForPrefix(dspPrefix(route))
+        }
+    }
+
+    fun setPerDeviceProfiles(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PER_DEVICE_DSP, enabled).apply()
+        _perDeviceProfiles.value = enabled
+        _dspSettings.value = readDspForPrefix(dspPrefix(activeRoute))
+    }
+
+    fun updateDsp(transform: (DspSettings) -> DspSettings) {
+        val next = transform(_dspSettings.value)
+        _dspSettings.value = next
+        writeDspForPrefix(dspPrefix(activeRoute), next)
+    }
 
     fun addRootFolder(path: String) {
         val next = _rootFolders.value + path
@@ -81,26 +106,10 @@ class AppPrefs(context: Context) {
         _rootFolders.value = next
     }
 
-    fun setSortOption(option: SortOption) {
-        prefs.edit().putString(KEY_SORT, option.name).apply()
-        _sortOption.value = option
-    }
-
-    fun setSortDescending(desc: Boolean) {
-        prefs.edit().putBoolean(KEY_SORT_DESC, desc).apply()
-        _sortDescending.value = desc
-    }
-
-    fun setViewMode(mode: BrowserViewMode) {
-        prefs.edit().putString(KEY_VIEW_MODE, mode.name).apply()
-        _viewMode.value = mode
-    }
-
-    fun setLayoutMode(mode: LayoutMode) {
-        prefs.edit().putString(KEY_LAYOUT_MODE, mode.name).apply()
-        _layoutMode.value = mode
-    }
-
+    fun setSortOption(option: SortOption) { prefs.edit().putString(KEY_SORT, option.name).apply(); _sortOption.value = option }
+    fun setSortDescending(desc: Boolean) { prefs.edit().putBoolean(KEY_SORT_DESC, desc).apply(); _sortDescending.value = desc }
+    fun setViewMode(mode: BrowserViewMode) { prefs.edit().putString(KEY_VIEW_MODE, mode.name).apply(); _viewMode.value = mode }
+    fun setLayoutMode(mode: LayoutMode) { prefs.edit().putString(KEY_LAYOUT_MODE, mode.name).apply(); _layoutMode.value = mode }
     fun setShowFileExt(enabled: Boolean) { prefs.edit().putBoolean(KEY_SHOW_EXT, enabled).apply(); _showFileExt.value = enabled }
     fun setShowDurationBadge(enabled: Boolean) { prefs.edit().putBoolean(KEY_SHOW_DUR, enabled).apply(); _showDurationBadge.value = enabled }
     fun setShowHiddenFiles(enabled: Boolean) { prefs.edit().putBoolean(KEY_SHOW_HIDDEN, enabled).apply(); _showHiddenFiles.value = enabled }
@@ -116,52 +125,49 @@ class AppPrefs(context: Context) {
         _githubRepo.value = clean
     }
 
-    fun updateDsp(transform: (DspSettings) -> DspSettings) {
-        val next = transform(_dspSettings.value)
-        _dspSettings.value = next
-        prefs.edit()
-            .putBoolean(KEY_EQ_ON, next.eqEnabled)
-            .putString(KEY_EQ_PRESET, next.presetName)
-            .putString(KEY_EQ_BANDS, next.bandsDb.joinToString(","))
-            .putFloat(KEY_BASS, next.bassBoost)
-            .putFloat(KEY_TREBLE, next.trebleBoost)
-            .putFloat(KEY_STEREO, next.stereoExpand)
-            .putInt(KEY_VOLUME_BOOST, next.volumeBoost.coerceIn(0, 100))
-            .putBoolean(KEY_AUTO_LEVEL, next.autoLevel)
-            .putBoolean(KEY_NIGHT_MODE, next.nightMode)
-            .apply()
-    }
-
     fun getLastOpenedDir(): String? = prefs.getString(KEY_LAST_DIR, null)
     fun setLastOpenedDir(path: String?) {
         prefs.edit().apply { if (path == null) remove(KEY_LAST_DIR) else putString(KEY_LAST_DIR, path) }.apply()
     }
 
-    private fun readRoots(): Set<String> = prefs.getStringSet(KEY_ROOTS, emptySet())?.toSet().orEmpty()
+    private fun dspPrefix(route: AudioRouteType): String =
+        if (_perDeviceProfiles.value) "dsp_${route.name}_" else "dsp_GLOBAL_"
 
-    private fun readDspSettings(): DspSettings {
-        val rawBands = prefs.getString(KEY_EQ_BANDS, null)
-            ?.split(",")
-            ?.mapNotNull { it.toFloatOrNull() }
-            ?.takeIf { it.size == 10 }
+    private fun readDspForPrefix(p: String): DspSettings {
+        val rawBands = prefs.getString("${p}bands", null)?.split(",")?.mapNotNull { it.toFloatOrNull() }?.takeIf { it.size == 10 }
             ?: List(10) { 0f }
         return DspSettings(
-            eqEnabled = prefs.getBoolean(KEY_EQ_ON, false),
-            presetName = prefs.getString(KEY_EQ_PRESET, "Flat") ?: "Flat",
+            eqEnabled = prefs.getBoolean("${p}eq_on", false),
+            presetName = prefs.getString("${p}preset", "Flat") ?: "Flat",
             bandsDb = rawBands,
-            bassBoost = prefs.getFloat(KEY_BASS, 0f).coerceIn(0f, 1f),
-            trebleBoost = prefs.getFloat(KEY_TREBLE, 0f).coerceIn(0f, 1f),
-            stereoExpand = prefs.getFloat(KEY_STEREO, 0f).coerceIn(0f, 1f),
-            volumeBoost = prefs.getInt(KEY_VOLUME_BOOST, 0).coerceIn(0, 100),
-            autoLevel = prefs.getBoolean(KEY_AUTO_LEVEL, false),
-            nightMode = prefs.getBoolean(KEY_NIGHT_MODE, false)
+            bassBoost = prefs.getFloat("${p}bass", 0f).coerceIn(0f, 1f),
+            trebleBoost = prefs.getFloat("${p}treble", 0f).coerceIn(0f, 1f),
+            stereoExpand = prefs.getFloat("${p}stereo", 0f).coerceIn(0f, 1f),
+            volumeBoost = prefs.getInt("${p}boost", 0).coerceIn(0, 100),
+            autoLevel = prefs.getBoolean("${p}agc", false),
+            nightMode = prefs.getBoolean("${p}night", false),
+            skipSilence = prefs.getBoolean("${p}skip_silence", false)
         )
     }
 
-    private inline fun <reified T : Enum<T>> readEnum(key: String, default: T): T {
-        val saved = prefs.getString(key, default.name)
-        return enumValues<T>().firstOrNull { it.name == saved } ?: default
+    private fun writeDspForPrefix(p: String, s: DspSettings) {
+        prefs.edit()
+            .putBoolean("${p}eq_on", s.eqEnabled)
+            .putString("${p}preset", s.presetName)
+            .putString("${p}bands", s.bandsDb.joinToString(","))
+            .putFloat("${p}bass", s.bassBoost)
+            .putFloat("${p}treble", s.trebleBoost)
+            .putFloat("${p}stereo", s.stereoExpand)
+            .putInt("${p}boost", s.volumeBoost.coerceIn(0, 100))
+            .putBoolean("${p}agc", s.autoLevel)
+            .putBoolean("${p}night", s.nightMode)
+            .putBoolean("${p}skip_silence", s.skipSilence)
+            .apply()
     }
+
+    private fun readRoots(): Set<String> = prefs.getStringSet(KEY_ROOTS, emptySet())?.toSet().orEmpty()
+    private inline fun <reified T : Enum<T>> readEnum(key: String, default: T): T =
+        enumValues<T>().firstOrNull { it.name == prefs.getString(key, default.name) } ?: default
 
     private companion object {
         const val KEY_ROOTS = "root_folders"
@@ -178,15 +184,7 @@ class AppPrefs(context: Context) {
         const val KEY_EDGE_GESTURES = "edge_gestures"
         const val KEY_BG_PLAY = "bg_play"
         const val KEY_SW_DECODER = "sw_decoder"
-        const val KEY_EQ_ON = "eq_enabled"
-        const val KEY_EQ_PRESET = "eq_preset"
-        const val KEY_EQ_BANDS = "eq_bands"
-        const val KEY_BASS = "eq_bass"
-        const val KEY_TREBLE = "eq_treble"
-        const val KEY_STEREO = "eq_stereo"
-        const val KEY_VOLUME_BOOST = "volume_boost"
-        const val KEY_AUTO_LEVEL = "auto_level"
-        const val KEY_NIGHT_MODE = "night_mode"
+        const val KEY_PER_DEVICE_DSP = "per_device_dsp"
         const val KEY_REPO = "github_repo"
         const val KEY_LAST_DIR = "last_opened_dir"
     }

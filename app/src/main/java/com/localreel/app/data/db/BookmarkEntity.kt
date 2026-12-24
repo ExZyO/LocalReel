@@ -4,10 +4,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(
-    tableName = "bookmarks",
-    indices = [Index(value = ["videoPath"])]
-)
+@Entity(tableName = "bookmarks", indices = [Index(value = ["videoPath"])])
 data class BookmarkEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val videoPath: String,

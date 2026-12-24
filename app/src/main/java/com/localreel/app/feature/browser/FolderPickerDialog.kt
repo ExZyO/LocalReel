@@ -44,12 +44,7 @@ import kotlinx.collections.immutable.ImmutableSet
 import java.io.File
 
 @Composable
-fun ManageFoldersDialog(
-    roots: ImmutableSet<String>,
-    onAddNewClick: () -> Unit,
-    onRemoveRoot: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
+fun ManageFoldersDialog(roots: ImmutableSet<String>, onAddNewClick: () -> Unit, onRemoveRoot: (String) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ReelColors.SurfaceElevated,
@@ -91,7 +86,6 @@ fun StorageFolderPickerDialog(repository: VideoRepository, onSelectFolder: (Stri
     val storageRoot = remember { StorageAccess.rootStoragePath() }
     var browsingDir by remember { mutableStateOf(storageRoot) }
     var subDirs by remember { mutableStateOf<List<StorageDirItem>>(emptyList()) }
-
     LaunchedEffect(browsingDir) { subDirs = repository.listSubdirectories(browsingDir) }
 
     AlertDialog(
@@ -120,10 +114,7 @@ fun StorageFolderPickerDialog(repository: VideoRepository, onSelectFolder: (Stri
                 } else {
                     LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         items(subDirs, key = { it.path }) { item ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clickable { browsingDir = item.path }.padding(vertical = 10.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                            Row(modifier = Modifier.fillMaxWidth().clickable { browsingDir = item.path }.padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Rounded.Folder, null, tint = ReelColors.Accent, modifier = Modifier.size(22.dp))
                                 Spacer(Modifier.width(12.dp))
                                 Text(item.name, color = ReelColors.TextPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -134,9 +125,7 @@ fun StorageFolderPickerDialog(repository: VideoRepository, onSelectFolder: (Stri
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = { onSelectFolder(browsingDir) }) { Text("Scan This Folder", color = ReelColors.Accent, fontWeight = FontWeight.SemiBold) }
-        },
+        confirmButton = { TextButton(onClick = { onSelectFolder(browsingDir) }) { Text("Scan This Folder", color = ReelColors.Accent, fontWeight = FontWeight.SemiBold) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = ReelColors.TextSecondary) } }
     )
 }

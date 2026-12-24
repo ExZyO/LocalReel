@@ -55,9 +55,7 @@ object Formatters {
         val sign = if (deltaMs >= 0L) "+" else "-"
         val absMs = kotlin.math.abs(deltaMs)
         val sec = absMs / 1000L
-        val m = sec / 60L
-        val s = sec % 60L
-        return String.format(Locale.US, "%s%02d:%02d", sign, m, s)
+        return String.format(Locale.US, "%s%02d:%02d", sign, sec / 60L, sec % 60L)
     }
 
     fun formatSize(bytes: Long): String {

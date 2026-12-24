@@ -42,40 +42,21 @@ import com.localreel.app.core.util.Formatters
 import kotlinx.collections.immutable.ImmutableList
 
 @Composable
-fun RenameItemDialog(
-    title: String,
-    currentName: String,
-    isFolder: Boolean = false,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit
-) {
+fun RenameItemDialog(title: String, currentName: String, isFolder: Boolean = false, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var text by remember(currentName, isFolder) {
         mutableStateOf(if (isFolder) currentName else Formatters.stripExtension(currentName))
     }
-
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ReelColors.SurfaceElevated,
         title = { Text(title, color = ReelColors.TextPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    singleLine = true,
-                    label = { Text(if (isFolder) "Folder name" else "File name") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (!isFolder) {
-                    Text("Extension is preserved automatically if omitted.", color = ReelColors.TextSecondary, fontSize = 12.sp)
-                }
+                OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, label = { Text(if (isFolder) "Folder name" else "File name") }, modifier = Modifier.fillMaxWidth())
+                if (!isFolder) Text("Extension is preserved automatically if omitted.", color = ReelColors.TextSecondary, fontSize = 12.sp)
             }
         },
-        confirmButton = {
-            TextButton(onClick = { if (text.isNotBlank()) onConfirm(text.trim()) }, enabled = text.isNotBlank()) {
-                Text("Rename", color = ReelColors.Accent)
-            }
-        },
+        confirmButton = { TextButton(onClick = { if (text.isNotBlank()) onConfirm(text.trim()) }, enabled = text.isNotBlank()) { Text("Rename", color = ReelColors.Accent) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = ReelColors.TextSecondary) } }
     )
 }
@@ -85,22 +66,28 @@ fun DeleteConfirmDialog(
     count: Int,
     singleName: String? = null,
     isFolder: Boolean = false,
+    permanent: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
+    val title = if (permanent || isFolder) "Delete permanently?" else "Move to Trash Bin?"
     val body = when {
-        isFolder && singleName != null -> "Permanently delete folder \"$singleName\" and all files inside it from device storage?"
-        count == 1 && singleName != null -> "Permanently delete \"$singleName\" from device storage?"
-        else -> "Permanently delete $count selected files from device storage?"
+        isFolder && singleName != null -> "Permanently delete folder \"$singleName\" and all files inside it?"
+        permanent && count == 1 && singleName != null -> "Permanently erase \"$singleName\"? This cannot be undone."
+        permanent -> "Permanently erase $count files from Trash? This cannot be undone."
+        count == 1 && singleName != null -> "Move \"$singleName\" to Trash Bin? It will be kept for 7 days with instant Undo."
+        else -> "Move $count selected files to Trash Bin? They will be kept for 7 days."
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ReelColors.SurfaceElevated,
-        title = { Text("Delete permanently?", color = ReelColors.TextPrimary) },
+        title = { Text(title, color = ReelColors.TextPrimary) },
         text = { Text(body, color = ReelColors.TextSecondary) },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text("Delete", color = ReelColors.Danger, fontWeight = FontWeight.SemiBold) }
+            TextButton(onClick = onConfirm) {
+                Text(if (permanent || isFolder) "Delete" else "Move to Trash", color = ReelColors.Danger, fontWeight = FontWeight.SemiBold)
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = ReelColors.TextSecondary) } }
     )
@@ -108,12 +95,7 @@ fun DeleteConfirmDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SortPickerSheet(
-    current: SortOption,
-    descending: Boolean,
-    onSelect: (SortOption, Boolean) -> Unit,
-    onDismiss: () -> Unit
-) {
+fun SortPickerSheet(current: SortOption, descending: Boolean, onSelect: (SortOption, Boolean) -> Unit, onDismiss: () -> Unit) {
     var desc by remember(descending) { mutableStateOf(descending) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).padding(bottom = 24.dp)) {
@@ -124,17 +106,8 @@ fun SortPickerSheet(
             }
             SortOption.entries.forEach { option ->
                 val selected = option == current
-                Row(
-                    modifier = Modifier.fillMaxWidth().clickable { onSelect(option, desc); onDismiss() }.padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = option.label,
-                        color = if (selected) ReelColors.Accent else ReelColors.TextPrimary,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        fontSize = 15.sp,
-                        modifier = Modifier.weight(1f)
-                    )
+                Row(modifier = Modifier.fillMaxWidth().clickable { onSelect(option, desc); onDismiss() }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(option.label, color = if (selected) ReelColors.Accent else ReelColors.TextPrimary, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, fontSize = 15.sp, modifier = Modifier.weight(1f))
                     if (selected) Icon(Icons.Rounded.Check, null, tint = ReelColors.Accent)
                 }
             }
@@ -155,24 +128,14 @@ fun CustomOrderDialog(videos: ImmutableList<VideoItem>, onDismiss: () -> Unit, o
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("${index + 1}.", color = ReelColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.width(26.dp))
                         Text(item.displayName, color = ReelColors.TextPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { if (index > 0) editable.add(0, editable.removeAt(index)) }, enabled = index > 0) {
-                            Icon(Icons.Rounded.VerticalAlignTop, "Move to top", tint = ReelColors.TextSecondary)
-                        }
-                        IconButton(onClick = { if (index > 0) editable.add(index - 1, editable.removeAt(index)) }, enabled = index > 0) {
-                            Icon(Icons.Rounded.ArrowUpward, "Move up", tint = ReelColors.TextPrimary)
-                        }
-                        IconButton(onClick = { if (index < editable.lastIndex) editable.add(index + 1, editable.removeAt(index)) }, enabled = index < editable.lastIndex) {
-                            Icon(Icons.Rounded.ArrowDownward, "Move down", tint = ReelColors.TextPrimary)
-                        }
+                        IconButton(onClick = { if (index > 0) editable.add(0, editable.removeAt(index)) }, enabled = index > 0) { Icon(Icons.Rounded.VerticalAlignTop, "Top", tint = ReelColors.TextSecondary) }
+                        IconButton(onClick = { if (index > 0) editable.add(index - 1, editable.removeAt(index)) }, enabled = index > 0) { Icon(Icons.Rounded.ArrowUpward, "Up", tint = ReelColors.TextPrimary) }
+                        IconButton(onClick = { if (index < editable.lastIndex) editable.add(index + 1, editable.removeAt(index)) }, enabled = index < editable.lastIndex) { Icon(Icons.Rounded.ArrowDownward, "Down", tint = ReelColors.TextPrimary) }
                     }
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = { onSave(editable.map { it.path }) }) {
-                Text("Save Order", color = ReelColors.Accent, fontWeight = FontWeight.SemiBold)
-            }
-        },
+        confirmButton = { TextButton(onClick = { onSave(editable.map { it.path }) }) { Text("Save Order", color = ReelColors.Accent, fontWeight = FontWeight.SemiBold) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = ReelColors.TextSecondary) } }
     )
 }

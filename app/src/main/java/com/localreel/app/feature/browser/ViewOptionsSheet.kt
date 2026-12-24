@@ -50,11 +50,7 @@ fun ViewOptionsSheet(
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text("View & Sort Options", color = ReelColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)

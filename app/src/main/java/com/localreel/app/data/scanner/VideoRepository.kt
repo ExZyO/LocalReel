@@ -29,9 +29,7 @@ class VideoRepository(
     private val scanner: VideoScanner
 ) {
     val allVideosFlow: Flow<List<VideoEntity>> = dao.observeAll()
-    val allBookmarksFlow: Flow<List<BookmarkItem>> = bookmarkDao.observeAll().map { list ->
-        list.map { it.toUiModel() }
-    }
+    val allBookmarksFlow: Flow<List<BookmarkItem>> = bookmarkDao.observeAll().map { list -> list.map { it.toUiModel() } }
 
     fun observeBookmarksForVideo(path: String): Flow<List<BookmarkItem>> =
         bookmarkDao.observeForVideo(path).map { list -> list.map { it.toUiModel() } }
@@ -63,15 +61,7 @@ class VideoRepository(
 
     suspend fun addBookmark(videoPath: String, videoName: String, positionMs: Long, note: String = "") =
         withContext(Dispatchers.IO) {
-            bookmarkDao.insert(
-                BookmarkEntity(
-                    videoPath = videoPath,
-                    videoName = videoName,
-                    positionMs = positionMs.coerceAtLeast(0L),
-                    note = note.trim(),
-                    createdAt = System.currentTimeMillis()
-                )
-            )
+            bookmarkDao.insert(BookmarkEntity(videoPath = videoPath, videoName = videoName, positionMs = positionMs.coerceAtLeast(0L), note = note.trim(), createdAt = System.currentTimeMillis()))
         }
 
     suspend fun deleteBookmark(id: Long) = withContext(Dispatchers.IO) { bookmarkDao.deleteById(id) }
@@ -81,20 +71,14 @@ class VideoRepository(
             runCatching {
                 val clean = requestedName.trim().replace(Regex("[/\\\\:*?\"<>|]"), "")
                 require(clean.isNotEmpty()) { "Filename cannot be empty" }
-
                 val oldFile = File(oldPath)
                 require(oldFile.exists()) { "File no longer exists" }
 
                 val oldExt = oldFile.extension
                 val finalName = if (clean.contains('.') || oldExt.isEmpty()) clean else "$clean.$oldExt"
                 val newFile = File(oldFile.parentFile, finalName)
-                require(newFile.absolutePath == oldFile.absolutePath || !newFile.exists()) {
-                    "A file named \"$finalName\" already exists"
-                }
-
-                if (newFile.absolutePath != oldFile.absolutePath) {
-                    check(oldFile.renameTo(newFile)) { "Could not rename file on storage" }
-                }
+                require(newFile.absolutePath == oldFile.absolutePath || !newFile.exists()) { "A file named \"$finalName\" already exists" }
+                if (newFile.absolutePath != oldFile.absolutePath) check(oldFile.renameTo(newFile)) { "Could not rename file" }
 
                 val existing = dao.getByPath(oldPath)
                 val updated = VideoEntity(
@@ -117,52 +101,27 @@ class VideoRepository(
             }
         }
 
-    suspend fun deleteVideos(paths: Collection<String>): Int = withContext(Dispatchers.IO) {
-        val deleted = ArrayList<String>(paths.size)
-        for (path in paths) {
-            val file = File(path)
-            if (!file.exists() || file.delete()) deleted += path
-        }
-        if (deleted.isNotEmpty()) {
-            deleted.chunked(450).forEach {
-                dao.deleteByPaths(it)
-                bookmarkDao.deleteByVideoPaths(it)
-            }
-            StorageAccess.syncMediaStore(context, deleted)
-        }
-        deleted.size
-    }
-
     suspend fun renameFolder(oldDirPath: String, requestedName: String): Result<String> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val clean = requestedName.trim().replace(Regex("[/\\\\:*?\"<>|]"), "")
                 require(clean.isNotEmpty()) { "Folder name cannot be empty" }
-
                 val oldDir = File(oldDirPath)
                 require(oldDir.exists() && oldDir.isDirectory) { "Folder no longer exists" }
                 val newDir = File(oldDir.parentFile, clean)
-                require(newDir.absolutePath == oldDir.absolutePath || !newDir.exists()) {
-                    "A folder named \"$clean\" already exists"
-                }
-
-                if (newDir.absolutePath != oldDir.absolutePath) {
-                    check(oldDir.renameTo(newDir)) { "Could not rename folder on storage" }
-                }
+                require(newDir.absolutePath == oldDir.absolutePath || !newDir.exists()) { "A folder named \"$clean\" already exists" }
+                if (newDir.absolutePath != oldDir.absolutePath) check(oldDir.renameTo(newDir)) { "Could not rename folder" }
 
                 val newDirPath = newDir.absolutePath
                 val prefix = "$oldDirPath${File.separator}"
                 val affected = dao.getAllSnapshot().filter { it.path.startsWith(prefix) }
                 if (affected.isNotEmpty()) {
                     val oldPaths = affected.map { it.path }
-                    val updated = affected.map { entity ->
-                        val nextPath = newDirPath + entity.path.removePrefix(oldDirPath)
-                        val nextParent = if (entity.parentPath == oldDirPath) newDirPath
-                        else newDirPath + entity.parentPath.removePrefix(oldDirPath)
-                        val nextRoot = if (entity.rootPath == oldDirPath) newDirPath
-                        else if (entity.rootPath.startsWith(prefix)) newDirPath + entity.rootPath.removePrefix(oldDirPath)
-                        else entity.rootPath
-                        entity.copy(path = nextPath, parentPath = nextParent, rootPath = nextRoot)
+                    val updated = affected.map { e ->
+                        val nextPath = newDirPath + e.path.removePrefix(oldDirPath)
+                        val nextParent = if (e.parentPath == oldDirPath) newDirPath else newDirPath + e.parentPath.removePrefix(oldDirPath)
+                        val nextRoot = if (e.rootPath == oldDirPath) newDirPath else if (e.rootPath.startsWith(prefix)) newDirPath + e.rootPath.removePrefix(oldDirPath) else e.rootPath
+                        e.copy(path = nextPath, parentPath = nextParent, rootPath = nextRoot)
                     }
                     dao.replaceBatch(oldPaths, updated)
                     StorageAccess.syncMediaStore(context, oldPaths + updated.map { it.path })
@@ -176,7 +135,6 @@ class VideoRepository(
             val dir = File(dirPath)
             val prefix = "$dirPath${File.separator}"
             val affectedPaths = dao.getAllSnapshot().filter { it.path.startsWith(prefix) }.map { it.path }
-
             if (dir.exists()) check(dir.deleteRecursively()) { "Could not delete folder completely" }
             if (affectedPaths.isNotEmpty()) {
                 affectedPaths.chunked(450).forEach {
@@ -194,50 +152,26 @@ class VideoRepository(
     }
 
     suspend fun buildSnapshot(
-        allEntities: List<VideoEntity>,
-        roots: Set<String>,
-        category: LibraryCategory,
-        currentDir: String?,
-        viewMode: BrowserViewMode,
-        sortOption: SortOption,
-        descending: Boolean,
-        searchQuery: String,
-        shuffleSeed: Long,
-        bookmarkedPaths: Set<String>
+        allEntities: List<VideoEntity>, roots: Set<String>, category: LibraryCategory,
+        currentDir: String?, viewMode: BrowserViewMode, sortOption: SortOption,
+        descending: Boolean, searchQuery: String, shuffleSeed: Long, bookmarkedPaths: Set<String>
     ): BrowserSnapshot = withContext(Dispatchers.Default) {
-        VideoQueryHelper.buildSnapshot(
-            allEntities, roots, category, currentDir, viewMode,
-            sortOption, descending, searchQuery, shuffleSeed, bookmarkedPaths
-        )
+        VideoQueryHelper.buildSnapshot(allEntities, roots, category, currentDir, viewMode, sortOption, descending, searchQuery, shuffleSeed, bookmarkedPaths)
     }
 
     suspend fun buildPlaybackQueue(
-        allEntities: List<VideoEntity>,
-        category: LibraryCategory,
-        currentDir: String?,
-        viewMode: BrowserViewMode,
-        sortOption: SortOption,
-        descending: Boolean,
-        searchQuery: String,
-        shuffleSeed: Long,
-        bookmarkedPaths: Set<String>
+        allEntities: List<VideoEntity>, category: LibraryCategory, currentDir: String?,
+        viewMode: BrowserViewMode, sortOption: SortOption, descending: Boolean,
+        searchQuery: String, shuffleSeed: Long, bookmarkedPaths: Set<String>
     ): List<VideoItem> = withContext(Dispatchers.Default) {
-        VideoQueryHelper.buildPlaybackQueue(
-            allEntities, category, currentDir, viewMode,
-            sortOption, descending, searchQuery, shuffleSeed, bookmarkedPaths
-        )
+        VideoQueryHelper.buildPlaybackQueue(allEntities, category, currentDir, viewMode, sortOption, descending, searchQuery, shuffleSeed, bookmarkedPaths)
     }
 
     fun sortVideoItems(items: List<VideoItem>, sortOption: SortOption, descending: Boolean, shuffleSeed: Long): List<VideoItem> =
         VideoQueryHelper.sortVideoItems(items, sortOption, descending, shuffleSeed)
 
     private fun BookmarkEntity.toUiModel() = BookmarkItem(
-        id = id,
-        videoPath = videoPath,
-        videoName = Formatters.stripExtension(videoName),
-        positionMs = positionMs,
-        positionLabel = Formatters.formatDuration(positionMs).ifEmpty { "0:00" },
-        note = note,
-        createdAt = createdAt
+        id, videoPath, Formatters.stripExtension(videoName), positionMs,
+        Formatters.formatDuration(positionMs).ifEmpty { "0:00" }, note, createdAt
     )
 }

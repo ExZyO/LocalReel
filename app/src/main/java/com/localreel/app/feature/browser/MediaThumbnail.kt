@@ -47,20 +47,11 @@ fun VideoThumbImage(
 @Composable
 fun WaveformPlaceholder(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
+        val w = size.width; val h = size.height
         val path = Path().apply {
-            moveTo(w * 0.14f, h * 0.62f)
-            lineTo(w * 0.30f, h * 0.34f)
-            lineTo(w * 0.44f, h * 0.66f)
-            lineTo(w * 0.60f, h * 0.30f)
-            lineTo(w * 0.74f, h * 0.62f)
-            lineTo(w * 0.86f, h * 0.44f)
+            moveTo(w * 0.14f, h * 0.62f); lineTo(w * 0.30f, h * 0.34f); lineTo(w * 0.44f, h * 0.66f)
+            lineTo(w * 0.60f, h * 0.30f); lineTo(w * 0.74f, h * 0.62f); lineTo(w * 0.86f, h * 0.44f)
         }
-        drawPath(
-            path = path,
-            color = ReelColors.PlaceholderWave,
-            style = Stroke(width = w * 0.055f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
+        drawPath(path, ReelColors.PlaceholderWave, style = Stroke(w * 0.055f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }

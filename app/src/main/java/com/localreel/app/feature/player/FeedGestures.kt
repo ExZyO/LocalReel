@@ -12,14 +12,6 @@ import kotlin.math.sign
 
 enum class EdgeAdjustKind { BRIGHTNESS, VOLUME }
 
-/**
- * MX Player + TikTok unified gesture recognizer:
- * - Two-finger spread (>1.15x) hides UI; two-finger pinch (<0.85x) unhides UI (TikTok Clear Display).
- * - Horizontal drag (or hold-then-slide) anywhere scrubs video smoothly:
- *     * Slow movement or sliding finger DOWN switches into exact FRAME-BY-FRAME precision (1/8x sensitivity + SeekParameters.EXACT).
- *     * Fast/wide movement accelerates smoothly to scrub minutes ahead or back without lifting your finger.
- * - Vertical drag strictly on outer 40.dp left/right strips adjusts brightness / volume (+ >100% boost).
- */
 suspend fun PointerInputScope.detectFeedGestures(
     edgeGesturesEnabled: Boolean,
     isTouchLocked: Boolean,
@@ -53,23 +45,14 @@ suspend fun PointerInputScope.detectFeedGestures(
             }
         } else null
 
-        var zoom = 1f
-        var totalDx = 0f
-        var totalDy = 0f
-        var multiTouchUsed = false
-        var uiActionFired = false
-        var activeEdge: EdgeAdjustKind? = null
-        var scrubbing = false
-        var startedWithHold = false
+        var zoom = 1f; var totalDx = 0f; var totalDy = 0f
+        var multiTouchUsed = false; var uiActionFired = false
+        var activeEdge: EdgeAdjustKind? = null; var scrubbing = false; var startedWithHold = false
 
         do {
             val event = awaitPointerEvent()
             val pressedCount = event.changes.count { it.pressed }
-
-            if (uiActionFired) {
-                event.changes.forEach { it.consume() }
-                continue
-            }
+            if (uiActionFired) { event.changes.forEach { it.consume() }; continue }
 
             if (pressedCount >= 2 && activeEdge == null && !scrubbing) {
                 multiTouchUsed = true
@@ -80,17 +63,13 @@ suspend fun PointerInputScope.detectFeedGestures(
             } else if (!multiTouchUsed && pressedCount == 1) {
                 val change = event.changes.first()
                 val delta = change.positionChange()
-                totalDx += delta.x
-                totalDy += delta.y
+                totalDx += delta.x; totalDy += delta.y
 
                 if (scrubbing) {
                     val fineMode = startedWithHold || totalDy > fineDropPx
                     val normDx = delta.x / size.width.coerceAtLeast(1).toFloat()
-                    val deltaMs = if (fineMode) {
-                        // Frame-by-frame precision (~6 seconds across full width, ~33ms per subtle move)
-                        (normDx * 6_000f).toLong()
-                    } else {
-                        // Non-linear smooth scrub: slow = frame-accurate, fast/wide = jump minutes
+                    val deltaMs = if (fineMode) (normDx * 6_000f).toLong()
+                    else {
                         val speedBoost = (abs(delta.x) / 14f).coerceIn(0.6f, 4.5f).pow(1.35f)
                         (sign(delta.x) * abs(normDx) * 75_000f * speedBoost).toLong()
                     }
@@ -103,14 +82,11 @@ suspend fun PointerInputScope.detectFeedGestures(
                 } else if (!change.isConsumed && inVerticalSafeBand) {
                     val heldBeforeMove = (change.uptimeMillis - downTime) > 260L
                     if (edgeCandidate != null && abs(totalDy) > scrubSlopPx && abs(totalDy) > abs(totalDx) * 1.4f) {
-                        activeEdge = edgeCandidate
-                        onEdgeAdjustStart(edgeCandidate)
-                        val sensitivity = (size.height * 0.52f).coerceAtLeast(220f)
-                        onEdgeAdjustDelta(edgeCandidate, -delta.y / sensitivity)
+                        activeEdge = edgeCandidate; onEdgeAdjustStart(edgeCandidate)
+                        onEdgeAdjustDelta(edgeCandidate, -delta.y / (size.height * 0.52f).coerceAtLeast(220f))
                         change.consume()
                     } else if (abs(totalDx) > scrubSlopPx && abs(totalDx) > abs(totalDy) * 1.4f) {
-                        scrubbing = true
-                        startedWithHold = heldBeforeMove
+                        scrubbing = true; startedWithHold = heldBeforeMove
                         onHorizontalScrubStart(startedWithHold)
                         change.consume()
                     }

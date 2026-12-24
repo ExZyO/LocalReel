@@ -22,10 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.localreel.app.core.ui.ReelColors
 
-private val ALPHABET = listOf(
-    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
-    'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', '#'
-)
+private val ALPHABET = listOf('A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','#')
 
 @Composable
 fun AlphabetFastScroller(activeChar: Char?, onSelectChar: (Char) -> Unit, modifier: Modifier = Modifier) {
@@ -33,26 +30,15 @@ fun AlphabetFastScroller(activeChar: Char?, onSelectChar: (Char) -> Unit, modifi
     fun charForY(y: Float): Char = ALPHABET[((y / heightPx.coerceAtLeast(1)).coerceIn(0f, 0.999f) * ALPHABET.size).toInt()]
 
     Column(
-        modifier = modifier
-            .width(24.dp)
-            .fillMaxHeight()
-            .padding(vertical = 8.dp)
-            .onSizeChanged { heightPx = it.height }
+        modifier = modifier.width(24.dp).fillMaxHeight().padding(vertical = 8.dp).onSizeChanged { heightPx = it.height }
             .pointerInput(Unit) { detectTapGestures { offset -> onSelectChar(charForY(offset.y)) } }
-            .pointerInput(Unit) {
-                detectVerticalDragGestures { change, _ -> change.consume(); onSelectChar(charForY(change.position.y)) }
-            },
+            .pointerInput(Unit) { detectVerticalDragGestures { change, _ -> change.consume(); onSelectChar(charForY(change.position.y)) } },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly
     ) {
         ALPHABET.forEach { letter ->
-            val highlighted = letter == activeChar
-            Text(
-                text = letter.toString(),
-                color = if (highlighted) ReelColors.Accent else ReelColors.TextSecondary.copy(alpha = 0.72f),
-                fontSize = if (highlighted) 11.sp else 9.5.sp,
-                fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium
-            )
+            val hl = letter == activeChar
+            Text(letter.toString(), color = if (hl) ReelColors.Accent else ReelColors.TextSecondary.copy(alpha = 0.72f), fontSize = if (hl) 11.sp else 9.5.sp, fontWeight = if (hl) FontWeight.Bold else FontWeight.Medium)
         }
     }
 }
