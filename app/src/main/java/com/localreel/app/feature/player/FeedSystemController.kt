@@ -151,7 +151,7 @@ fun FeedModalsHost(
             }
         }
         ReelSheet(onDismissRequest = onDismissAll, containerColor = ReelColors.Background) {
-            EqualizerScreen(prefs, routeState, onRequestImportFile = { eqImporter.launch(arrayOf("*/*")) }, onNotify = onNotify)
+            EqualizerScreen(prefs, routeState, onRequestImportFile = { eqImporter.launch(arrayOf("*/*")) }, onNotify = onNotify, activeTrackPath = activeVideo?.path, trackEqStore = app.trackEq)
         }
     }
     if (modal == FeedModal.SLEEP) SleepTimerSheet(sleepMinutesLeft, onSelectSleep, onDismissAll)

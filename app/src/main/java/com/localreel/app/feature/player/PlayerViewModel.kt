@@ -10,6 +10,7 @@ import com.localreel.app.core.model.ChapterItem
 import com.localreel.app.core.model.FeedLaunchRequest
 import com.localreel.app.core.model.SortOption
 import com.localreel.app.core.model.VideoItem
+import com.localreel.app.feature.media.SponsorSegment
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,12 +46,15 @@ data class PlayerUiState(
     val scrubbingPosMs: Long? = null,
     val scrubFineMode: Boolean = false,
     val chapters: List<ChapterItem> = emptyList(),
+    val sponsorSegments: List<SponsorSegment> = emptyList(),
     val waveformBars: FloatArray? = null,
     val previewBitmap: ImageBitmap? = null,
     val activeModal: FeedModal = FeedModal.NONE,
     val renameTarget: VideoItem? = null,
     val deleteTarget: VideoItem? = null,
-    val poolEpoch: Int = 0
+    val poolEpoch: Int = 0,
+    val showStatsHud: Boolean = false,
+    val showFrameTools: Boolean = false
 ) {
     val effectiveSpeed: Float get() = holdSpeed ?: playbackSpeed
     val abLabel: String? get() = when { abPointA != null && abPointB != null -> "A-B ON"; abPointA != null -> "Set B"; else -> null }
@@ -101,7 +105,7 @@ class PlayerViewModel : ViewModel() {
     fun update(block: (PlayerUiState) -> PlayerUiState) { _state.update(block) }
 
     fun resetForNewClip() {
-        _state.update { it.copy(isPaused = false, holdSpeed = null, subtitleText = "", scrubbingPosMs = null, scrubFineMode = false, abPointA = null, abPointB = null, isSkippingSilence = false, previewBitmap = null) }
+        _state.update { it.copy(isPaused = false, holdSpeed = null, subtitleText = "", scrubbingPosMs = null, scrubFineMode = false, abPointA = null, abPointB = null, isSkippingSilence = false, previewBitmap = null, sponsorSegments = emptyList(), showFrameTools = false) }
     }
 
     fun togglePlayPause() {

@@ -40,7 +40,10 @@ fun FeedPageContent(
     onEdgeDelta: (EdgeAdjustKind, Float) -> Unit,
     onEdgeEnd: () -> Unit,
     onSubtitleCue: (String) -> Unit,
-    onVideoDimensions: (Int, Int) -> Unit
+    onVideoDimensions: (Int, Int) -> Unit,
+    assHandler: io.github.peerless2012.ass.media.AssHandler? = null,
+    videoWidth: Int = 16,
+    videoHeight: Int = 9
 ) {
     var lastConsumedGestureMs by remember { mutableLongStateOf(0L) }
     val latestPagerScrolling by rememberUpdatedState(isPagerScrolling)
@@ -106,5 +109,6 @@ fun FeedPageContent(
             onVideoDimensions = onVideoDimensions,
             modifier = Modifier.fillMaxSize()
         )
+        AssSubtitleOverlay(assHandler = assHandler, aspectMode = aspectMode, videoWidth = videoWidth, videoHeight = videoHeight)
     }
 }

@@ -77,6 +77,10 @@ fun VerticalFeedScreen(
     val aspectMode by prefs.aspectMode.collectAsStateWithLifecycle(); val rulesMap by app.playbackRules.rules.collectAsStateWithLifecycle()
     val edgeGestures by prefs.edgeGestures.collectAsStateWithLifecycle(); val edgeLandscapeOnly by prefs.edgeLandscapeOnly.collectAsStateWithLifecycle()
     val backgroundPlay by prefs.backgroundPlay.collectAsStateWithLifecycle(); val preferSw by prefs.preferSoftwareDecoder.collectAsStateWithLifecycle()
+    val sponsorBlockEnabled by prefs.sponsorBlockEnabled.collectAsStateWithLifecycle()
+    val libassEnabled by prefs.libassSubtitles.collectAsStateWithLifecycle()
+    val trackEqAssignments by app.trackEq.assignments.collectAsStateWithLifecycle()
+    val castState by app.castController.state.collectAsStateWithLifecycle()
     val dspSettings by prefs.dspSettings.collectAsStateWithLifecycle(); val routeState by app.audioOutputMonitor.routeState.collectAsStateWithLifecycle()
     val subSize by prefs.subtitleSizeSp.collectAsStateWithLifecycle(); val subBox by prefs.subtitleBox.collectAsStateWithLifecycle()
     val externalSkipToken by app.externalSkipToken.collectAsStateWithLifecycle(); val externalPlayToken by app.externalPlayToggleToken.collectAsStateWithLifecycle()
@@ -87,6 +91,19 @@ fun VerticalFeedScreen(
     val activeVideo = queue.getOrNull(currentIndex); val activePlayer = activeVideo?.let { playerPool.getBoundPlayer(it.path) }
     val videoBookmarks by remember(activeVideo?.path) { activeVideo?.path?.let { repository.observeBookmarksForVideo(it) } ?: flowOf(emptyList()) }.collectAsStateWithLifecycle(emptyList())
 
+    var embeddedLyrics by remember(activeVideo?.path) { androidx.compose.runtime.mutableStateOf<com.localreel.app.feature.media.LyricsDocument?>(null) }
+    DisposableEffect(playerPool) { playerPool.onActiveEmbeddedLyrics = { embeddedLyrics = it }; onDispose { playerPool.onActiveEmbeddedLyrics = null } }
+    var capturingShot by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var pendingStepPosMs by remember(activeVideo?.path) { androidx.compose.runtime.mutableStateOf<Long?>(null) }
+    val effectiveDsp = remember(dspSettings, activeVideo?.path, trackEqAssignments) { app.resolveDspForPath(activeVideo?.path) }
+    DisposableEffect(app.castController, activeVideo?.path, positionMs) {
+        app.castController.ensureInitialized()
+        app.castController.onCastConnected = { playerPool.pauseAll(); activeVideo?.let { v -> app.castController.castVideo(v, positionMs) } }
+        app.castController.onCastStopped = { lastPos -> activeVideo?.let { v -> playerPool.seekPrecision(v.path, lastPos, exactFrame = false); positionMs = lastPos }; vm.update { it.copy(isPaused = false) } }
+        app.castController.onCastTrackEnded = { if (currentIndex + 1 in queue.indices) scope.launch { pagerState.animateScrollToPage(currentIndex + 1) } }
+        onDispose { }
+    }
+    LaunchedEffect(activeVideo?.path, castState.isCastingActive) { if (castState.isCastingActive) activeVideo?.let { app.castController.castVideo(it, 0L) } }
     val activeStableKey = activeVideo?.path?.let { vm.stableKeyFor(it) }
     val activeRule = remember(activeVideo?.path, request.sourceCategory, request.sourcePlaylistId, globalStartBegin, rulesMap) {
         activeVideo?.let { app.playbackRules.resolveEffective(it.path, request.sourceCategory, globalStartBegin, request.sourcePlaylistId) }
@@ -102,6 +119,29 @@ fun VerticalFeedScreen(
         }
     }
 
+    fun stepActiveFrame(deltaFrames: Int) {
+        val v = activeVideo ?: return
+        val player = playerPool.getBoundPlayer(v.path) ?: return
+        player.playWhenReady = false
+        vm.update { it.copy(isPaused = true) }
+        val fps = player.videoFormat?.frameRate ?: -1f
+        val basePos = pendingStepPosMs ?: player.currentPosition.coerceAtLeast(0L)
+        val target = FrameStepCalculator.computeTargetMs(basePos, durationMs, fps, deltaFrames)
+        pendingStepPosMs = target
+        positionMs = target
+        playerPool.seekPrecision(v.path, target, exactFrame = true)
+    }
+    fun captureActiveScreenshot() {
+        val v = activeVideo ?: return
+        if (capturingShot) return
+        scope.launch {
+            capturingShot = true
+            FrameScreenshotEngine.captureAndSave(context, v.path, v.displayName, positionMs, ui.videoWidth, ui.videoHeight)
+                .onSuccess { shot -> snackbarHost.showSnackbar("Saved PNG (${shot.width}×${shot.height}) to Pictures/LocalReel") }
+                .onFailure { err -> snackbarHost.showSnackbar(err.message ?: "Screenshot failed") }
+            capturingShot = false
+        }
+    }
     fun closeFeedCleanly() { if (!backgroundPlay) playerPool.pauseAll(); onClose() }
 
     DisposableEffect(request.fromVault) {
@@ -117,7 +157,9 @@ fun VerticalFeedScreen(
         onChaptersLoaded = { ch -> vm.update { it.copy(chapters = ch) } },
         onWaveformLoaded = { wf -> vm.update { it.copy(waveformBars = wf) } },
         onResumeBanner = { ms -> vm.update { it.copy(resumeBannerMs = ms) } },
-        onPreviewBitmap = { bmp -> vm.update { it.copy(previewBitmap = bmp) } }
+        onPreviewBitmap = { bmp -> vm.update { it.copy(previewBitmap = bmp) } },
+        sponsorBlockEnabled = sponsorBlockEnabled,
+        onSponsorSegmentsLoaded = { segs -> vm.update { it.copy(sponsorSegments = segs) } }
     )
     FeedProgressLoop(
         app, activeVideo?.path, ui.playbackSpeed, ui.holdSpeed != null, dspSettings.skipSilence, ui.scrubbingPosMs != null,
@@ -126,7 +168,17 @@ fun VerticalFeedScreen(
         onSkippingSilence = { sk -> vm.update { it.copy(isSkippingSilence = sk) } },
         onExternalPlayStateChange = { playing -> if (isInPipMode && playing == ui.isPaused) vm.update { it.copy(isPaused = !playing) } },
         onSleepTriggered = { vm.update { it.copy(isPaused = true, sleepEndAtMs = null) } },
-        onAutoNext = { if (currentIndex + 1 < queue.size) scope.launch { pagerState.animateScrollToPage(currentIndex + 1) } }
+        onAutoNext = { if (currentIndex + 1 < queue.size) scope.launch { pagerState.animateScrollToPage(currentIndex + 1) } },
+        sponsorSegments = ui.sponsorSegments,
+        onSponsorSkipped = { seg ->
+            scope.launch {
+                val res = snackbarHost.showSnackbar("Skipped ${seg.label}", actionLabel = "UNDO", duration = androidx.compose.material3.SnackbarDuration.Short)
+                if (res == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                    activeVideo?.let { playerPool.seekPrecision(it.path, seg.startMs, false) }
+                    positionMs = seg.startMs
+                }
+            }
+        }
     )
 
     val waitingExternalSkip = externalSkipToken != handledSkipToken
@@ -138,13 +190,14 @@ fun VerticalFeedScreen(
 
     val windowPaths = remember(currentIndex, queue.size, activeVideo?.path, ui.poolEpoch) { buildWindowPaths(queue, currentIndex) }
     val modalPaused = ui.deleteTarget != null
-    LaunchedEffect(windowPaths, activeVideo?.path, currentIndex, ui.isPaused, modalPaused, backgroundPlay, loopEnabled, ui.effectiveSpeed, ui.isMuted, dspSettings, preferSw, ui.videoWidth, ui.videoHeight, ui.poolEpoch, waitingExternalSkip) {
+    LaunchedEffect(windowPaths, activeVideo?.path, currentIndex, ui.isPaused, modalPaused, backgroundPlay, loopEnabled, ui.effectiveSpeed, ui.isMuted, effectiveDsp, preferSw, libassEnabled, ui.videoWidth, ui.videoHeight, ui.poolEpoch, waitingExternalSkip) {
         if (waitingExternalSkip) return@LaunchedEffect
         app.activePlaybackSpeed = ui.effectiveSpeed
         app.updateActiveSession(request.copy(videos = queue.toList().toImmutableList(), startIndex = currentIndex), activeVideo, !ui.isPaused)
         onUpdatePipState(!ui.isPaused && activeVideo != null, ui.videoWidth, ui.videoHeight)
         if (backgroundPlay) BackgroundPlaybackService.startOrUpdate(context) else BackgroundPlaybackService.stop(context)
-        playerPool.syncWindow(windowPaths, activeVideo?.path, !ui.isPaused && !modalPaused, loopEnabled, ui.effectiveSpeed, ui.isMuted, dspSettings, preferSw)
+        if (!ui.isPaused) pendingStepPosMs = null
+        playerPool.syncWindow(windowPaths, activeVideo?.path, !ui.isPaused && !modalPaused, loopEnabled, ui.effectiveSpeed, ui.isMuted, effectiveDsp, preferSw, useLibass = libassEnabled)
     }
 
     if (queue.isEmpty()) { LaunchedEffect(Unit) { onClose() }; return }
@@ -184,7 +237,8 @@ fun VerticalFeedScreen(
                 },
                 onEdgeEnd = { vm.update { it.copy(edgeHudKind = null) } },
                 onSubtitleCue = { cue -> if (page == currentIndex) vm.update { it.copy(subtitleText = cue) } },
-                onVideoDimensions = { w, h -> if (page == currentIndex) vm.update { it.copy(videoWidth = w, videoHeight = h) } }
+                onVideoDimensions = { w, h -> if (page == currentIndex) vm.update { it.copy(videoWidth = w, videoHeight = h) } },
+                assHandler = playerPool.getAssHandler(item.path), videoWidth = ui.videoWidth, videoHeight = ui.videoHeight
             )
             }
         }
@@ -225,6 +279,7 @@ fun VerticalFeedScreen(
                         onOpenTracks = { vm.update { it.copy(activeModal = FeedModal.TRACKS) } },
                         onRateVideo = { stars -> vm.updateRatingInQueue(current.path, stars); scope.launch { repository.setRating(current.path, stars) }; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                         onOpenInfo = { vm.update { it.copy(activeModal = FeedModal.INFO) } }, onShare = { StorageAccess.shareFile(context, current.path) },
+                        onOpenLyrics = { vm.update { it.copy(activeModal = FeedModal.LYRICS) } }, onToggleStatsHud = { vm.update { it.copy(showStatsHud = !it.showStatsHud) } }, onToggleFrameTools = { vm.update { it.copy(showFrameTools = !it.showFrameTools) } }, onCaptureScreenshot = { captureActiveScreenshot() },
                         onScrubStart = { f -> vm.update { it.copy(scrubbingPosMs = (f * durationMs.coerceAtLeast(1L)).toLong()) } },
                         onScrubMove = { f -> val p = (f * durationMs.coerceAtLeast(1L)).toLong(); vm.update { it.copy(scrubbingPosMs = p) }; playerPool.seekPrecision(current.path, p, exactFrame = ui.scrubFineMode) },
                         onScrubFineModeChanged = { fine -> vm.update { it.copy(scrubFineMode = fine) }; if (fine) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
@@ -235,10 +290,17 @@ fun VerticalFeedScreen(
 
             ResumePlaybackBanner(ui.resumeBannerMs, !ui.isTouchLocked, { val s = activeRule?.clipStartMs ?: 0L; activeVideo?.let { playerPool.seekPrecision(it.path, s, false) }; positionMs = s; vm.update { it.copy(resumeBannerMs = null) } }, Modifier.align(Alignment.BottomCenter))
             GestureFeedbackLayer(ui.isPaused, ui.pauseBurstVisible, ui.holdSpeed, ui.isSkippingSilence, ui.seekFeedbackSec, ui.scrubbingPosMs, ui.scrubFineMode, ui.previewBitmap, scrubChapterTitle, ui.edgeHudKind, ui.edgeHudValue, dspSettings.volumeBoost, durationMs, ui.subtitleText, subSize, subBox, ui.uiHidden)
+            com.localreel.app.feature.cast.CastRouteActionButton(modifier = Modifier.align(Alignment.TopEnd).padding(top = 96.dp, end = 8.dp))
+            if (castState.isCastingActive) com.localreel.app.feature.cast.CastActiveOverlay(castState = castState, activeVideo = activeVideo, onTogglePlayPause = { app.castController.togglePlayPause() }, onSeekBy = { app.castController.seekBy(it) }, onSeekToFraction = { app.castController.seekToFraction(it) }, onStopCasting = { app.castController.stopCasting() }, onPrev = { scope.launch { if (currentIndex > 0) pagerState.animateScrollToPage(currentIndex - 1) } }, onNext = { scope.launch { if (currentIndex + 1 in queue.indices) pagerState.animateScrollToPage(currentIndex + 1) } }, modifier = Modifier.align(Alignment.Center))
+            PlaybackStatsHud(visible = ui.showStatsHud, activePath = activeVideo?.path, playerPool = playerPool, preferSwDecoder = preferSw, routeState = routeState, dsp = effectiveDsp, libassEnabled = libassEnabled, poolEpoch = ui.poolEpoch, onDismiss = { vm.update { it.copy(showStatsHud = false) } }, modifier = Modifier.align(Alignment.TopStart))
+            FrameStepControlsBar(visible = ui.showFrameTools, positionMs = positionMs, frameRate = activePlayer?.videoFormat?.frameRate ?: -1f, capturingScreenshot = capturingShot, onStepBack = { stepActiveFrame(-1) }, onStepForward = { stepActiveFrame(1) }, onCaptureScreenshot = { captureActiveScreenshot() }, onClose = { vm.update { it.copy(showFrameTools = false) } }, modifier = Modifier.align(Alignment.BottomCenter))
             SnackbarHost(snackbarHost, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 110.dp))
         }
     }
 
+    if (ui.activeModal == FeedModal.LYRICS && activeVideo != null) {
+        LyricsSheet(mediaPath = activeVideo.path, trackTitle = activeVideo.displayName, durationMs = durationMs, positionMs = positionMs, embeddedLyrics = embeddedLyrics, onSeekTo = { playerPool.seekPrecision(activeVideo.path, it, false); positionMs = it }, onDismiss = { vm.dismissModals() })
+    }
     FeedModalsHost(
         prefs, routeState, playerPool, activeVideo, activePlayer, ui.activeSort, ui.sortDesc, ui.playbackSpeed, ui.sleepMinutesLeft, positionMs, durationMs, videoBookmarks, ui.chapters, ui.activeModal, ui.renameTarget, ui.deleteTarget,
         onSelectSort = { ns, nd -> prefs.setSortOption(ns); prefs.setSortDescending(nd); vm.replaceQueue(repository.sortVideoItems(queue.toList(), ns, nd, System.currentTimeMillis()), ns, nd); scope.launch { pagerState.scrollToPage(0) } },

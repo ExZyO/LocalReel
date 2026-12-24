@@ -19,7 +19,7 @@ import com.localreel.app.feature.media.ScrubPreviewEngine
 import com.localreel.app.feature.media.WaveformExtractor
 import kotlinx.coroutines.delay
 
-enum class FeedModal { NONE, SORT, TRACKS, SPEED, EQ, SLEEP, BOOKMARKS, CHAPTERS, TRIM, INFO, RULE, PLAYLIST }
+enum class FeedModal { NONE, SORT, TRACKS, SPEED, EQ, SLEEP, BOOKMARKS, CHAPTERS, TRIM, INFO, RULE, PLAYLIST, LYRICS }
 
 @Composable
 fun FeedMediaMetadataEffects(
@@ -33,7 +33,9 @@ fun FeedMediaMetadataEffects(
     onChaptersLoaded: (List<ChapterItem>) -> Unit,
     onWaveformLoaded: (FloatArray?) -> Unit,
     onResumeBanner: (Long?) -> Unit,
-    onPreviewBitmap: (ImageBitmap?) -> Unit
+    onPreviewBitmap: (ImageBitmap?) -> Unit,
+    sponsorBlockEnabled: Boolean = true,
+    onSponsorSegmentsLoaded: (List<com.localreel.app.feature.media.SponsorSegment>) -> Unit = {}
 ) {
     val previewEngine = remember(app) { ScrubPreviewEngine(app) }
     DisposableEffect(Unit) { onDispose { previewEngine.release() } }
@@ -44,9 +46,21 @@ fun FeedMediaMetadataEffects(
         onResetClipUi()
         onPreviewBitmap(null)
         val v = activeVideo ?: return@LaunchedEffect
-        onChaptersLoaded(ChapterExtractor.extractChapters(v.path))
-        onWaveformLoaded(if (Formatters.isAudioOnly(v.path)) WaveformExtractor.extractWaveform(v.path) else null)
-        if (!request.fromVault && !v.path.startsWith("content://") && !com.localreel.app.feature.media.YouTubeStreamEngine.isYouTubePath(v.path)) app.repository.recordPlayStart(v.path)
+        val isYt = com.localreel.app.feature.media.YouTubeStreamEngine.isYouTubePath(v.path)
+        onSponsorSegmentsLoaded(emptyList())
+        if (isYt) {
+            onChaptersLoaded(com.localreel.app.feature.media.YouTubeStreamEngine.getCachedChapters(v.path))
+            val vid = com.localreel.app.feature.media.YouTubeStreamEngine.extractVideoId(v.path)
+            if (sponsorBlockEnabled && vid != null) {
+                onSponsorSegmentsLoaded(com.localreel.app.feature.media.SponsorBlockClient.fetchSegments(vid))
+            }
+            val refreshedCh = com.localreel.app.feature.media.YouTubeStreamEngine.getCachedChapters(v.path)
+            if (refreshedCh.isNotEmpty()) onChaptersLoaded(refreshedCh)
+        } else {
+            onChaptersLoaded(if (com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(v.path)) emptyList() else ChapterExtractor.extractChapters(v.path))
+        }
+        onWaveformLoaded(if (Formatters.isAudioOnly(v.path) && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(v.path)) WaveformExtractor.extractWaveform(v.path) else null)
+        if (!request.fromVault && !v.path.startsWith("content://") && !com.localreel.app.feature.media.YouTubeStreamEngine.isYouTubePath(v.path) && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(v.path)) app.repository.recordPlayStart(v.path)
         val rule = app.playbackRules.resolveEffective(v.path, request.sourceCategory, app.prefs.startFromBeginning.value, request.sourcePlaylistId)
         val startBound = rule.clipStartMs ?: 0L
         val endBound = rule.clipEndMs
@@ -64,6 +78,17 @@ fun FeedMediaMetadataEffects(
                 onResumeBanner(savedResume); delay(4_000L); onResumeBanner(null)
             } else onResumeBanner(null)
         } else onResumeBanner(null)
+    }
+
+    LaunchedEffect(activeVideo?.path) {
+        val path = activeVideo?.path ?: return@LaunchedEffect
+        if (!com.localreel.app.feature.media.YouTubeStreamEngine.isYouTubePath(path)) return@LaunchedEffect
+        com.localreel.app.feature.media.YouTubeStreamEngine.resolvedPaths.collect { resolvedPath ->
+            if (resolvedPath == path) {
+                val ch = com.localreel.app.feature.media.YouTubeStreamEngine.getCachedChapters(path)
+                if (ch.isNotEmpty()) onChaptersLoaded(ch)
+            }
+        }
     }
 
     LaunchedEffect(activeVideo?.path, scrubTargetMs) {
@@ -95,7 +120,7 @@ suspend fun renameClipInQueue(
         onRenamedInPlace(target.path, updated.path)
         app.playerPool.remapPath(target.path, updated.path)
         app.playbackRules.remapVideoPath(target.path, updated.path)
-        app.playlists.remapVideoPath(target.path, updated.path)
+        app.playlists.remapVideoPath(target.path, updated.path); app.trackEq.remapPath(target.path, updated.path)
         val idx = queue.indexOfFirst { it.path == target.path }
         if (idx >= 0) queue[idx] = updated
         return
@@ -107,7 +132,7 @@ suspend fun renameClipInQueue(
         .onSuccess { updated ->
             onRenamedInPlace(target.path, updated.path)
             app.playbackRules.remapVideoPath(target.path, updated.path)
-        app.playlists.remapVideoPath(target.path, updated.path)
+        app.playlists.remapVideoPath(target.path, updated.path); app.trackEq.remapPath(target.path, updated.path)
             val idx = queue.indexOfFirst { it.path == target.path }
             if (idx >= 0) queue[idx] = updated
             onBumpPool()

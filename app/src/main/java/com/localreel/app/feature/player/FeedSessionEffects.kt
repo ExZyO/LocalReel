@@ -75,7 +75,7 @@ fun FeedLifecycleSync(
                     app.isFeedForeground = false
                     app.syncBackgroundRuleMonitor()
                     latestVideo?.let { v ->
-                        if (!v.path.startsWith("content://")) {
+                        if (!v.path.startsWith("content://") && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(v.path)) {
                             val pos = app.playerPool.getBoundPlayer(v.path)?.currentPosition ?: 0L
                             scope.launch { app.repository.saveProgress(v.path, pos) }
                         }
@@ -124,8 +124,12 @@ fun FeedProgressLoop(
     onSkippingSilence: (Boolean) -> Unit,
     onExternalPlayStateChange: (Boolean) -> Unit,
     onSleepTriggered: () -> Unit,
-    onAutoNext: () -> Unit
+    onAutoNext: () -> Unit,
+    sponsorSegments: List<com.localreel.app.feature.media.SponsorSegment> = emptyList(),
+    onSponsorSkipped: (com.localreel.app.feature.media.SponsorSegment) -> Unit = {}
 ) {
+    val latestSegments by rememberUpdatedState(sponsorSegments)
+    val skippedUuids = androidx.compose.runtime.remember(activePath) { HashSet<String>() }
     LaunchedEffect(activePath, baseSpeed, holdSpeedActive, skipSilenceEnabled, loopEnabled, abPointA, abPointB, clipStartMs, clipEndMs, sleepEndAtMs, poolEpoch) {
         val path = activePath ?: return@LaunchedEffect
         var tick = 0
@@ -158,6 +162,10 @@ fun FeedProgressLoop(
                         }
                     }
 
+                    if (!isScrubbing && player.playWhenReady && latestSegments.isNotEmpty()) {
+                        val hit = com.localreel.app.feature.media.SponsorBlockClient.findActiveSegment(latestSegments, pos, skippedUuids)
+                        if (hit != null) { skippedUuids.add(hit.uuid); player.seekTo(hit.endMs); onSponsorSkipped(hit) }
+                    }
                     val hasAb = abPointA != null && abPointB != null && abPointB > abPointA + 300L
                     if (abPointA != null && abPointB != null && abPointB > abPointA + 300L) {
                         if (pos >= abPointB) player.seekTo(abPointA)
@@ -171,7 +179,7 @@ fun FeedProgressLoop(
                     }
                     if (sleepEndAtMs != null && System.currentTimeMillis() >= sleepEndAtMs) onSleepTriggered()
                     if (!loopEnabled && player.playbackState == Player.STATE_ENDED) onAutoNext()
-                    if (++tick % 20 == 0 && pos > 1000L && !path.startsWith("content://")) app.repository.saveProgress(path, pos)
+                    if (++tick % 20 == 0 && pos > 1000L && !path.startsWith("content://") && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(path)) app.repository.saveProgress(path, pos)
                 }
                 delay(120L)
             }

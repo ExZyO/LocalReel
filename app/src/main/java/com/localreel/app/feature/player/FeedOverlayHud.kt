@@ -105,6 +105,7 @@ fun FeedOverlayHud(
     onStepFrame: (Int) -> Unit, onPrevNext: (Int) -> Unit, onLockInVault: () -> Unit,
     onRename: () -> Unit, onDelete: () -> Unit, onOpenRule: () -> Unit, onAddToPlaylist: () -> Unit, onOpenTracks: () -> Unit,
     onRateVideo: (Int) -> Unit, onOpenInfo: () -> Unit, onShare: () -> Unit,
+    onOpenLyrics: () -> Unit = {}, onToggleStatsHud: () -> Unit = {}, onToggleFrameTools: () -> Unit = {}, onCaptureScreenshot: () -> Unit = {},
     onScrubStart: (Float) -> Unit, onScrubMove: (Float) -> Unit, onScrubFineModeChanged: (Boolean) -> Unit, onScrubEnd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -180,6 +181,9 @@ fun FeedOverlayHud(
                 QuickChip(Icons.Rounded.Speed, String.format(Locale.US, "%.2gx", playbackSpeed), playbackSpeed != 1f, onOpenSpeed)
                 QuickChip(Icons.Rounded.GraphicEq, "Skip Sil.", skipSilence, onToggleSkipSilence)
                 QuickChip(Icons.Rounded.Equalizer, "EQ/DSP", false, onOpenEq)
+                QuickChip(Icons.Rounded.CameraAlt, "Lyrics", false, onOpenLyrics)
+                QuickChip(Icons.Rounded.CameraAlt, "Stats", false, onToggleStatsHud)
+                QuickChip(Icons.Rounded.CameraAlt, "Frame", false, onToggleFrameTools)
                 QuickChip(Icons.Rounded.ContentCut, "Trim/GIF", false, onOpenTrimExport)
                 QuickChip(Icons.Rounded.CameraAlt, "Snap", false, onScreenshot)
                 if (chapterCount > 0) QuickChip(Icons.AutoMirrored.Rounded.List, "Ch ($chapterCount)", false, onOpenChapters)

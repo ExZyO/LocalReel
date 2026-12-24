@@ -152,7 +152,9 @@ fun TextureVideoSurface(
                 },
                 update = { tv ->
                     textureViewRef = tv
-                }
+                    FrameCaptureRegistry.register(posterPath, tv)
+                },
+                onRelease = { tv -> FrameCaptureRegistry.unregister(posterPath, tv) }
             )
         }
 

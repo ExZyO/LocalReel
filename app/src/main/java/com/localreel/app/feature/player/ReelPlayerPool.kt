@@ -28,6 +28,7 @@ import com.localreel.app.core.model.MediaTechInfo
 import com.localreel.app.core.model.TrackChoice
 import com.localreel.app.feature.media.YouTubeStreamEngine
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
+import io.github.peerless2012.ass.media.AssHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,7 +37,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 @OptIn(UnstableApi::class)
-class ReelPlayerPool(private val context: Context) {
+class ReelPlayerPool(private val context: Context, private val networkServers: com.localreel.app.feature.network.NetworkServerStore? = null) {
 
     private val boundPlayers = mutableStateMapOf<String, ExoPlayer>()
     private val idlePlayers = ArrayDeque<ExoPlayer>(MAX_PLAYERS)
@@ -44,7 +45,8 @@ class ReelPlayerPool(private val context: Context) {
     private val poolScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val resolveJobs = HashMap<String, Job>(MAX_PLAYERS)
     private val retriedPaths = HashSet<String>(4)
-    private val mediaSourceFactory by lazy { DefaultMediaSourceFactory(VaultAwareDataSourceFactory(context.applicationContext)) }
+    private val vaultDataSourceFactory by lazy { val v = VaultAwareDataSourceFactory(context.applicationContext); networkServers?.let { com.localreel.app.feature.network.NetworkAwareDataSourceFactory(it, v) } ?: v }
+    private val assHandlers = HashMap<ExoPlayer, AssHandler>(MAX_PLAYERS); private var libassEnabled: Boolean = true
     private var preferSoftware: Boolean = false
     private var released = false
     private var activeListenerPlayer: ExoPlayer? = null
@@ -55,6 +57,7 @@ class ReelPlayerPool(private val context: Context) {
     var onActivePlaybackEnded: (() -> Unit)? = null
     var onActiveStateEvent: (() -> Unit)? = null
     var onStreamError: ((String) -> Unit)? = null
+    var onActiveEmbeddedLyrics: ((com.localreel.app.feature.media.LyricsDocument) -> Unit)? = null
 
     private val activePlayerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -63,7 +66,7 @@ class ReelPlayerPool(private val context: Context) {
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) { onActiveStateEvent?.invoke() }
         override fun onTracksChanged(tracks: Tracks) { activeListenerPlayer?.let { rgTracker.onTracks(it, tracks, processors[it], activeDsp, activeMuted) } }
-        override fun onMetadata(metadata: Metadata) { activeListenerPlayer?.let { rgTracker.onMetadata(it, metadata, processors[it], activeDsp, activeMuted) } }
+        override fun onMetadata(metadata: Metadata) { activeListenerPlayer?.let { rgTracker.onMetadata(it, metadata, processors[it], activeDsp, activeMuted) }; com.localreel.app.feature.media.LyricsEngine.extractFromMetadata(metadata)?.let { onActiveEmbeddedLyrics?.invoke(it) } }
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { onActiveStateEvent?.invoke() }
         override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) { onActiveStateEvent?.invoke() }
         override fun onPositionDiscontinuity(oldPos: Player.PositionInfo, newPos: Player.PositionInfo, reason: Int) { onActiveStateEvent?.invoke() }
@@ -83,11 +86,11 @@ class ReelPlayerPool(private val context: Context) {
     fun syncWindow(
         windowPaths: Set<String>, activePath: String?, shouldPlayActive: Boolean,
         loopEnabled: Boolean, playbackSpeed: Float, isMuted: Boolean,
-        dspSettings: DspSettings, preferSwDecoder: Boolean
+        dspSettings: DspSettings, preferSwDecoder: Boolean, useLibass: Boolean = true
     ) {
         if (released) return
-        if (preferSwDecoder != preferSoftware) {
-            preferSoftware = preferSwDecoder
+        if (preferSwDecoder != preferSoftware || useLibass != libassEnabled) {
+            preferSoftware = preferSwDecoder; libassEnabled = useLibass
             val savedPos = activePath?.let { boundPlayers[it]?.currentPosition } ?: 0L
             releaseAll(); released = false
             if (activePath != null) {
@@ -129,6 +132,7 @@ class ReelPlayerPool(private val context: Context) {
     }
 
     fun getBoundPlayer(path: String): ExoPlayer? = boundPlayers[path]
+    fun getAssHandler(path: String): AssHandler? = boundPlayers[path]?.let { assHandlers[it] }
     fun applyActiveDsp(dsp: DspSettings) {
         activeDsp = dsp
         activeBoundPath?.let { boundPlayers[it] }?.let { p ->
@@ -184,7 +188,7 @@ class ReelPlayerPool(private val context: Context) {
         attachActiveListener(null)
         boundPlayers.values.forEach { runCatching { it.release() } }; boundPlayers.clear()
         while (idlePlayers.isNotEmpty()) runCatching { idlePlayers.removeFirst().release() }
-        processors.clear(); rgTracker.clear()
+        processors.clear(); rgTracker.clear(); assHandlers.clear()
     }
 
     fun reopenIfNeeded() { released = false }
@@ -197,7 +201,7 @@ class ReelPlayerPool(private val context: Context) {
         val pos = player.currentPosition.coerceAtLeast(0L); val wasPlaying = player.playWhenReady
         val mime = when { label.endsWith(".vtt", true) -> MimeTypes.TEXT_VTT; label.endsWith(".ass", true) || label.endsWith(".ssa", true) -> MimeTypes.TEXT_SSA; else -> MimeTypes.APPLICATION_SUBRIP }
         val subCfg = MediaItem.SubtitleConfiguration.Builder(subUri).setMimeType(mime).setLabel(label).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
-        val uri = if (path.startsWith("content://")) Uri.parse(path) else Uri.fromFile(File(path))
+        val uri = if (path.startsWith("content://") || com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(path)) Uri.parse(path) else Uri.fromFile(File(path))
         player.setMediaItem(MediaItem.Builder().setUri(uri).setSubtitleConfigurations(listOf(subCfg)).build(), pos)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
         player.prepare(); player.playWhenReady = wasPlaying
@@ -237,9 +241,10 @@ class ReelPlayerPool(private val context: Context) {
         val loadControl = DefaultLoadControl.Builder().setBufferDurationsMs(1_500, 8_000, 250, 500).setPrioritizeTimeOverSizeThresholds(true).build()
         val audioAttrs = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
 
+        val wiring = AssSubtitleEngine.createWiring(vaultDataSourceFactory, renderersFactory, libassEnabled)
         return runCatching {
-            ExoPlayer.Builder(context.applicationContext, renderersFactory)
-                .setMediaSourceFactory(mediaSourceFactory).setLoadControl(loadControl)
+            ExoPlayer.Builder(context.applicationContext, wiring.renderersFactory)
+                .setMediaSourceFactory(wiring.mediaSourceFactory).setLoadControl(loadControl)
                 .setAudioAttributes(audioAttrs, true).setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL)
                 .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
                 .experimentalSetDynamicSchedulingEnabled(true).build()
@@ -248,11 +253,12 @@ class ReelPlayerPool(private val context: Context) {
                 override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
                     DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams).setAudioProcessors(arrayOf(dspProcessor)).build()
             }.setEnableDecoderFallback(true)
-            ExoPlayer.Builder(context.applicationContext, fallbackFactory)
-                .setMediaSourceFactory(mediaSourceFactory).setLoadControl(loadControl)
+            val fbWiring = AssSubtitleEngine.createWiring(vaultDataSourceFactory, fallbackFactory, libassEnabled)
+            ExoPlayer.Builder(context.applicationContext, fbWiring.renderersFactory)
+                .setMediaSourceFactory(fbWiring.mediaSourceFactory).setLoadControl(loadControl)
                 .setAudioAttributes(audioAttrs, true).setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL)
-                .build()
-        }.also { processors[it] = dspProcessor }
+                .build().also { p -> fbWiring.handler?.let { h -> AssSubtitleEngine.attachToPlayer(h, p); assHandlers[p] = h } }
+        }.also { p -> processors[p] = dspProcessor; if (p !in assHandlers) wiring.handler?.let { h -> AssSubtitleEngine.attachToPlayer(h, p); assHandlers[p] = h } }
     }
 
     @OptIn(UnstableApi::class)
@@ -296,7 +302,7 @@ class ReelPlayerPool(private val context: Context) {
     }
 
     private fun toMediaItem(path: String): MediaItem =
-        MediaItem.fromUri(if (path.startsWith("content://") || path.startsWith("http://") || path.startsWith("https://")) Uri.parse(path) else Uri.fromFile(File(path)))
+        MediaItem.fromUri(if (path.startsWith("content://") || path.startsWith("http://") || path.startsWith("https://") || com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(path)) Uri.parse(path) else Uri.fromFile(File(path)))
 
     companion object { const val MAX_PLAYERS = 3 }
 }
