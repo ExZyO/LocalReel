@@ -124,7 +124,7 @@ fun LiquidGlassNavBar(
     val glassShape = RoundedCornerShape(30.dp)
     val lensShape = RoundedCornerShape(24.dp)
     val outerPadPx = with(density) { 5.dp.toPx() }
-    val blurRadiusPx = with(density) { 26.dp.toPx() }
+    val blurRadiusPx = with(density) { 14.dp.toPx() }
     val innerWidthPx = (barWidthPx - outerPadPx * 2f).coerceAtLeast(1f)
     val slotWidthPx = innerWidthPx / NAV_TABS.size
     val slotWidthDp = with(density) { slotWidthPx.toDp() }

@@ -154,7 +154,7 @@ fun BrowserScreen(
     ) { _ ->
         Box(modifier = Modifier.fillMaxSize().background(ReelColors.Background).windowInsetsPadding(WindowInsets.statusBars)) {
             val blurEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            val maxStripPx = with(LocalDensity.current) { 180.dp.toPx() }
+            val maxStripPx = with(LocalDensity.current) { 140.dp.toPx() }
             Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { coords ->
                 if (blurEnabled && coords.size.height > 0) {
                     val sh = minOf(coords.size.height.toFloat(), maxStripPx).toInt().coerceAtLeast(1)
@@ -162,7 +162,7 @@ fun BrowserScreen(
                 }
             }.drawWithContent {
                 drawContent()
-                if (blurEnabled && size.width > 0f && size.height > 0f) {
+                if (blurEnabled && !gridState.isScrollInProgress && !listState.isScrollInProgress && size.width > 0f && size.height > 0f) {
                     val sh = minOf(size.height, maxStripPx).toInt().coerceAtLeast(1); val topOff = (size.height - sh).coerceAtLeast(0f)
                     backdropLayer.record(size = IntSize(size.width.toInt().coerceAtLeast(1), sh)) { translate(top = -topOff) { this@drawWithContent.drawContent() } }
                 }
