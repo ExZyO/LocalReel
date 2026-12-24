@@ -29,14 +29,16 @@ object ReelTransitions {
     const val MAX_CORNER_DP = 32f
 }
 
-fun Modifier.reelPagerTransform(offsetFraction: Float): Modifier = graphicsLayer {
-    val o = abs(offsetFraction).coerceIn(0f, 1f)
+// Offset read inside graphicsLayer (draw phase), not composition, so
+// pager scrolling does not recompose the page every frame. No clip/shape:
+// clipping a full-screen TextureView each frame is the expensive part.
+fun Modifier.reelPagerTransform(offsetFraction: () -> Float): Modifier = graphicsLayer {
+    val off = offsetFraction()
+    val o = abs(off).coerceIn(0f, 1f)
     val s = 1f - o * (1f - ReelTransitions.MIN_SCALE)
     scaleX = s; scaleY = s
-    translationX = offsetFraction * 180f
+    translationX = off * 180f
     alpha = (1f - o * 0.85f).coerceIn(0.15f, 1f)
-    clip = o > 0.001f
-    shape = RoundedCornerShape((o * ReelTransitions.MAX_CORNER_DP).dp)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
