@@ -68,6 +68,7 @@ fun FeedLifecycleSync(
             val inPipNow = latestPip || (StorageAccess.findActivity(context)?.isInPictureInPictureMode == true)
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
+                    app.playerPool.setVideoTrackEnabled(true)
                     app.isFeedForeground = !inPipNow
                     app.syncBackgroundRuleMonitor()
                 }
@@ -81,7 +82,7 @@ fun FeedLifecycleSync(
                         }
                     }
                     if (!latestBg && !inPipNow) app.playerPool.pauseAll()
-                    else if (latestBg) BackgroundPlaybackService.startOrUpdate(context)
+                    else if (latestBg && !inPipNow) { app.playerPool.setVideoTrackEnabled(false); BackgroundPlaybackService.startOrUpdate(context) }
                 }
                 Lifecycle.Event.ON_STOP -> {
                     app.isFeedForeground = false; app.syncBackgroundRuleMonitor()
@@ -179,7 +180,7 @@ fun FeedProgressLoop(
                     }
                     if (sleepEndAtMs != null && System.currentTimeMillis() >= sleepEndAtMs) onSleepTriggered()
                     if (!loopEnabled && player.playbackState == Player.STATE_ENDED) onAutoNext()
-                    if (++tick % 20 == 0 && pos > 1000L && !path.startsWith("content://") && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(path)) app.repository.saveProgress(path, pos)
+                    if (++tick % 125 == 0 && pos > 1000L && !path.startsWith("content://") && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(path)) app.repository.saveProgress(path, pos)
                 }
                 delay(120L)
             }
