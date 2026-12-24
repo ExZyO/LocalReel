@@ -8,6 +8,7 @@ import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.disk.directory
 import coil3.memory.MemoryCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.video.VideoFrameDecoder
 import com.localreel.app.core.model.FeedLaunchRequest
 import com.localreel.app.core.model.GitHubReleaseInfo
@@ -261,7 +262,10 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
-        .components { add(VideoFrameDecoder.Factory()) }
+        .components {
+            add(OkHttpNetworkFetcherFactory())
+            add(VideoFrameDecoder.Factory())
+        }
         .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.18).build() }
         .diskCache { DiskCache.Builder().directory(File(context.cacheDir, "video_thumbs")).maxSizeBytes(150L * 1024L * 1024L).build() }
         .build()

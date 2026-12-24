@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLDecoder
 import java.util.concurrent.ConcurrentHashMap
 
 data class ResolvedYouTubeStream(
@@ -89,6 +90,7 @@ object YouTubeStreamEngine {
                 val clients = listOf(
                     ClientProfile("ANDROID_VR", "1.61.48", "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip", "Quest 3"),
                     ClientProfile("IOS", "20.10.4", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)", "iPhone16,2"),
+                    ClientProfile("TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", WEB_UA, "SmartTV"),
                     ClientProfile("ANDROID", "20.10.38", "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip", "Pixel 8")
                 )
 
@@ -129,19 +131,24 @@ object YouTubeStreamEngine {
         val adaptive = sd.optJSONArray("adaptiveFormats") ?: JSONArray()
         val muxed = sd.optJSONArray("formats") ?: JSONArray()
 
-        var bestAudioUrl: String? = null; var bestAudioBitrate = -1
-        var bestVideoUrl: String? = null; var bestVideoHeight = -1
+        var bestAudioUrl: String? = null; var bestAudioScore = -1
+        var bestVideoUrl: String? = null; var bestVideoScore = -1
 
         for (i in 0 until adaptive.length()) {
             val f = adaptive.optJSONObject(i) ?: continue
-            val url = f.optString("url").takeIf { it.isNotBlank() } ?: continue
+            val url = extractFormatUrl(f) ?: continue
             val mime = f.optString("mimeType")
             if (mime.startsWith("audio/")) {
-                val br = f.optInt("bitrate", 0)
-                if (br > bestAudioBitrate) { bestAudioBitrate = br; bestAudioUrl = url }
+                val codecBonus = if (mime.contains("opus", true) || mime.contains("mp4a", true)) 50_000 else 0
+                val score = f.optInt("bitrate", 0) + codecBonus
+                if (score > bestAudioScore) { bestAudioScore = score; bestAudioUrl = url }
             } else if (mime.startsWith("video/")) {
                 val h = f.optInt("height", 0)
-                if (h in 144..1080 && h > bestVideoHeight) { bestVideoHeight = h; bestVideoUrl = url }
+                if (h in 144..1080) {
+                    val hwBonus = when { mime.contains("avc1", true) -> 200; mime.contains("vp9", true) -> 150; else -> 0 }
+                    val score = h * 10 + hwBonus
+                    if (score > bestVideoScore) { bestVideoScore = score; bestVideoUrl = url }
+                }
             }
         }
 
@@ -161,7 +168,7 @@ object YouTubeStreamEngine {
         var bestMuxUrl: String? = null; var bestMuxH = -1
         for (i in 0 until muxed.length()) {
             val f = muxed.optJSONObject(i) ?: continue
-            val url = f.optString("url").takeIf { it.isNotBlank() } ?: continue
+            val url = extractFormatUrl(f) ?: continue
             val h = f.optInt("height", 0)
             if (h >= bestMuxH) { bestMuxH = h; bestMuxUrl = url }
         }
@@ -260,6 +267,22 @@ object YouTubeStreamEngine {
             check(conn.responseCode in 200..299) { "YouTube API HTTP ${conn.responseCode}" }
             return JSONObject(text)
         } finally { conn.disconnect() }
+    }
+
+    private fun extractFormatUrl(fmt: JSONObject): String? {
+        fmt.optString("url").takeIf { it.isNotBlank() }?.let { return it }
+        val cipher = fmt.optString("signatureCipher").ifBlank { fmt.optString("cipher") }
+        if (cipher.isBlank()) return null
+        val params = cipher.split("&").mapNotNull { part ->
+            val eq = part.indexOf('='); if (eq <= 0) null
+            else part.substring(0, eq) to runCatching { URLDecoder.decode(part.substring(eq + 1), "UTF-8") }.getOrDefault("")
+        }.toMap()
+        val baseUrl = params["url"]?.takeIf { it.isNotBlank() } ?: return null
+        // Only accept unscrambled sig params (s= requires JS deciphering)
+        if (params.containsKey("s")) return null
+        val sig = params["sig"]
+        val sp = params["sp"].orEmpty().ifBlank { "signature" }
+        return if (!sig.isNullOrBlank()) "$baseUrl&$sp=$sig" else baseUrl
     }
 
     private data class ClientProfile(val name: String, val version: String, val userAgent: String, val deviceModel: String)

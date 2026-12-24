@@ -1,6 +1,8 @@
 package com.localreel.app.feature.player
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -59,6 +61,9 @@ class PlayerViewModel : ViewModel() {
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
+    val queue: SnapshotStateList<VideoItem> = mutableStateListOf()
+    private val keyAliases = HashMap<String, String>()
+    private var justRenamedPath: String? = null
     private var pauseBurstJob: Job? = null
     private var seekFeedbackJob: Job? = null
     private var lastRequestId: Int = 0
@@ -67,7 +72,28 @@ class PlayerViewModel : ViewModel() {
         val id = System.identityHashCode(request)
         if (id == lastRequestId) return
         lastRequestId = id
+        queue.clear(); queue.addAll(request.videos)
+        keyAliases.clear(); justRenamedPath = null
         _state.update { PlayerUiState(activeSort = request.sortOption, sortDesc = request.sortDescending, uiHidden = it.uiHidden) }
+    }
+
+    fun stableKeyFor(path: String): String = keyAliases[path] ?: path
+
+    fun registerInPlaceRename(oldPath: String, newPath: String) {
+        keyAliases[newPath] = keyAliases[oldPath] ?: oldPath
+        justRenamedPath = newPath
+    }
+
+    fun consumeRenamedPath(path: String): Boolean = (justRenamedPath == path).also { if (it) justRenamedPath = null }
+
+    fun updateRatingInQueue(path: String, stars: Int) {
+        val idx = queue.indexOfFirst { it.path == path }
+        if (idx >= 0) queue[idx] = queue[idx].copy(rating = stars)
+    }
+
+    fun replaceQueue(reordered: List<VideoItem>, sort: SortOption, desc: Boolean) {
+        queue.clear(); queue.addAll(reordered)
+        _state.update { it.copy(activeSort = sort, sortDesc = desc, poolEpoch = it.poolEpoch + 1) }
     }
 
     fun update(block: (PlayerUiState) -> PlayerUiState) { _state.update(block) }

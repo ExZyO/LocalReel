@@ -57,6 +57,9 @@ class ReelAudioProcessor : BaseAudioProcessor() {
         delayBuf.fill(0f); delayWritePos = 0
     }
 
+    override fun onFlush() { performResetOnAudioThread() }
+    override fun onReset() { performResetOnAudioThread(); delayBuf = FloatArray(0); delayBufFrames = 0 }
+
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         val enc = inputAudioFormat.encoding
         if (enc != C.ENCODING_PCM_FLOAT && enc != C.ENCODING_PCM_16BIT) return AudioProcessor.AudioFormat.NOT_SET

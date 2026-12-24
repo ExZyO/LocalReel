@@ -46,11 +46,10 @@ import java.net.URL
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * First-class Media3 MediaSessionService connected via MediaController:
- * - Wraps the active pooled ExoPlayer in QueueForwardingPlayer
- * - Pushes live artwork/metadata via Player.Listener.onMediaMetadataChanged (zero player-swap flicker)
+ * First-class Media3 MediaSessionService with live MediaController integration:
+ * - Accurate queue-boundary COMMAND_SEEK_TO_NEXT / COMMAND_SEEK_TO_PREVIOUS reporting
+ * - Zero-flicker Player.Listener metadata & command notifications
  * - Supports local, encrypted Vault (.lrv), embedded audio art, and YouTube thumbnails
- * - Exposes Loop On/Off + Stop CommandButtons on Android 13+/One UI media controls
  */
 @OptIn(UnstableApi::class)
 class BackgroundPlaybackService : MediaSessionService() {
@@ -144,10 +143,10 @@ class BackgroundPlaybackService : MediaSessionService() {
         val video = app.currentPlayingVideo.value
         if (video != null && video.path != cachedArtPath) {
             cachedArtPath = video.path; cachedArtBytes = null
-            activeForwarder?.notifyMetadataChanged()
+            activeForwarder?.notifySessionChanged()
             loadArtworkAsync(video.path, video.thumbKey)
         } else {
-            activeForwarder?.notifyMetadataChanged()
+            activeForwarder?.notifySessionChanged()
         }
         session.setCustomLayout(buildCustomButtons(app.prefs.loopVideo.value))
     }
@@ -198,7 +197,7 @@ class BackgroundPlaybackService : MediaSessionService() {
             }
             if (bytes != null && cachedArtPath == path) {
                 cachedArtBytes = bytes
-                activeForwarder?.notifyMetadataChanged()
+                activeForwarder?.notifySessionChanged()
             }
         }
     }
@@ -209,16 +208,32 @@ class BackgroundPlaybackService : MediaSessionService() {
         override fun addListener(listener: Player.Listener) { listeners.addIfAbsent(listener); super.addListener(listener) }
         override fun removeListener(listener: Player.Listener) { listeners.remove(listener); super.removeListener(listener) }
 
-        fun notifyMetadataChanged() {
-            val meta = mediaMetadata
-            listeners.forEach { runCatching { it.onMediaMetadataChanged(meta) } }
+        fun notifySessionChanged() {
+            val meta = mediaMetadata; val cmds = availableCommands
+            listeners.forEach {
+                runCatching { it.onMediaMetadataChanged(meta) }
+                runCatching { it.onAvailableCommandsChanged(cmds) }
+            }
+        }
+
+        override fun hasNextMediaItem(): Boolean {
+            val req = app.activeSession.value ?: return false
+            return req.startIndex < req.videos.lastIndex
+        }
+
+        override fun hasPreviousMediaItem(): Boolean {
+            val req = app.activeSession.value ?: return false
+            return req.startIndex > 0
         }
 
         override fun getAvailableCommands(): Player.Commands =
-            super.getAvailableCommands().buildUpon()
-                .add(Player.COMMAND_SEEK_TO_NEXT).add(Player.COMMAND_SEEK_TO_PREVIOUS)
-                .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM).add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-                .add(Player.COMMAND_GET_CURRENT_MEDIA_ITEM).add(Player.COMMAND_GET_METADATA).build()
+            super.getAvailableCommands().buildUpon().apply {
+                if (hasNextMediaItem()) { add(Player.COMMAND_SEEK_TO_NEXT); add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM) }
+                else { remove(Player.COMMAND_SEEK_TO_NEXT); remove(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM) }
+                if (hasPreviousMediaItem()) { add(Player.COMMAND_SEEK_TO_PREVIOUS); add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM) }
+                else { remove(Player.COMMAND_SEEK_TO_PREVIOUS); remove(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM) }
+                add(Player.COMMAND_GET_CURRENT_MEDIA_ITEM); add(Player.COMMAND_GET_METADATA)
+            }.build()
 
         override fun getMediaMetadata(): MediaMetadata {
             val v = app.currentPlayingVideo.value
@@ -229,12 +244,10 @@ class BackgroundPlaybackService : MediaSessionService() {
 
         override fun play() { app.toggleActivePlayPause(true) }
         override fun pause() { app.toggleActivePlayPause(false) }
-        override fun seekToNext() { app.skipActiveQueue(1) }
-        override fun seekToPrevious() { app.skipActiveQueue(-1) }
-        override fun seekToNextMediaItem() { app.skipActiveQueue(1) }
-        override fun seekToPreviousMediaItem() { app.skipActiveQueue(-1) }
-        override fun hasNextMediaItem(): Boolean = true
-        override fun hasPreviousMediaItem(): Boolean = true
+        override fun seekToNext() { if (hasNextMediaItem()) app.skipActiveQueue(1) }
+        override fun seekToPrevious() { if (hasPreviousMediaItem()) app.skipActiveQueue(-1) }
+        override fun seekToNextMediaItem() { seekToNext() }
+        override fun seekToPreviousMediaItem() { seekToPrevious() }
     }
 
     companion object {
@@ -246,6 +259,9 @@ class BackgroundPlaybackService : MediaSessionService() {
         private val CMD_TOGGLE_LOOP = SessionCommand(ACTION_TOGGLE_LOOP, Bundle.EMPTY)
         private val CMD_STOP = SessionCommand(ACTION_STOP, Bundle.EMPTY)
 
+        private fun connectedController(): MediaController? =
+            controllerFuture?.takeIf { it.isDone && !it.isCancelled }?.let { runCatching { it.get() }.getOrNull() }
+
         fun startOrUpdate(context: Context) {
             val appCtx = context.applicationContext
             if (controllerFuture == null) {
@@ -255,6 +271,20 @@ class BackgroundPlaybackService : MediaSessionService() {
             val running = activeInstance
             if (running != null) { running.syncSession(); return }
             runCatching { ContextCompat.startForegroundService(appCtx, Intent(appCtx, BackgroundPlaybackService::class.java)) }
+        }
+
+        fun dispatchPlayPause(app: LocalReelApp) {
+            val ctrl = connectedController()
+            if (ctrl != null) { if (ctrl.isPlaying) ctrl.pause() else ctrl.play() } else app.toggleActivePlayPause()
+        }
+
+        fun dispatchSkip(app: LocalReelApp, delta: Int) {
+            val ctrl = connectedController()
+            when {
+                ctrl != null && delta > 0 && ctrl.hasNextMediaItem() -> ctrl.seekToNext()
+                ctrl != null && delta < 0 && ctrl.hasPreviousMediaItem() -> ctrl.seekToPrevious()
+                else -> app.skipActiveQueue(delta)
+            }
         }
 
         fun syncIfRunning() { activeInstance?.syncSession() }

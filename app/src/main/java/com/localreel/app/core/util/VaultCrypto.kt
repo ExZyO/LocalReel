@@ -33,6 +33,10 @@ object VaultCrypto {
 
     @Volatile private var cachedKey: SecretKey? = null
 
+    fun clearCachedKey() {
+        synchronized(this) { cachedKey = null }
+    }
+
     fun getOrCreateMasterKey(context: Context): SecretKey {
         cachedKey?.let { return it }
         synchronized(this) {
@@ -60,7 +64,10 @@ object VaultCrypto {
                     .putString(KEY_WRAPPED_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
                     .apply()
             }
-            return SecretKeySpec(finalBytes, "AES").also { cachedKey = it }
+            val spec = SecretKeySpec(finalBytes, "AES")
+            finalBytes.fill(0)
+            cachedKey = spec
+            return spec
         }
     }
 

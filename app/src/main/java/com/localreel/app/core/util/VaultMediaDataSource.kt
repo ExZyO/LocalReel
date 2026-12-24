@@ -20,6 +20,7 @@ class VaultMediaDataSource(context: Context, file: File) : MediaDataSource() {
     private val key = VaultCrypto.getOrCreateMasterKey(context)
     private val cipher: Cipher = Cipher.getInstance("AES/CTR/NoPadding")
     private var scratch = ByteArray(64 * 1024)
+    private val zeroBlock = ByteArray(16)
     private var nextExpectedPos: Long = -1L
 
     init {
@@ -44,7 +45,7 @@ class VaultMediaDataSource(context: Context, file: File) : MediaDataSource() {
             val blockOffset = position / 16L
             val intraBlock = (position % 16L).toInt()
             cipher.init(Cipher.DECRYPT_MODE, key, IvParameterSpec(VaultCrypto.addCounterToIv(iv, blockOffset)))
-            if (intraBlock > 0) cipher.update(ByteArray(intraBlock))
+            if (intraBlock > 0) cipher.update(zeroBlock, 0, intraBlock)
         }
 
         val n = raf.read(scratch, 0, toRead)

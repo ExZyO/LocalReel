@@ -224,8 +224,8 @@ private fun LocalReelRoot(
                         if (commit && activeFeed != null) scope.launch { playerReveal.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) }
                         else closeFeedAnimated()
                     },
-                    onMiniPlayPause = { app.toggleActivePlayPause(); if (app.prefs.backgroundPlay.value) BackgroundPlaybackService.startOrUpdate(context) },
-                    onMiniSkip = { delta -> app.skipActiveQueue(delta); if (app.prefs.backgroundPlay.value) BackgroundPlaybackService.startOrUpdate(context) },
+                    onMiniPlayPause = { BackgroundPlaybackService.dispatchPlayPause(app); if (app.prefs.backgroundPlay.value) BackgroundPlaybackService.startOrUpdate(context) },
+                    onMiniSkip = { delta -> BackgroundPlaybackService.dispatchSkip(app, delta); if (app.prefs.backgroundPlay.value) BackgroundPlaybackService.startOrUpdate(context) },
                     onMiniDismiss = { app.stopBackgroundPlayback(); app.clearActiveSession() },
                     onLaunchFeed = { openFeedAnimated(it) }
                 )

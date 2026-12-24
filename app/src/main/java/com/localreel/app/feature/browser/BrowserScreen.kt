@@ -51,7 +51,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.unit.IntSize
+import com.localreel.app.core.util.VaultCrypto
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -117,25 +119,18 @@ fun BrowserScreen(
     var dragExitProgress by remember { mutableFloatStateOf(0f) }
     val animDragExit by animateFloatAsState(dragExitProgress, spring(stiffness = Spring.StiffnessMediumLow), label = "folderPullExit")
 
-    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch { PowerampImporter.importFromUri(context, uri, viewModel.prefs, app.database.videoDao(), app.database.bookmarkDao(), app.database.playbackRuleDao(), app.database.playlistDao()).onSuccess(viewModel::emitToast).onFailure { viewModel.emitToast("Import failed: ${it.message}") } }
-    }
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) scope.launch { PowerampImporter.importFromUri(context, uri, viewModel.prefs, app.database.videoDao(), app.database.bookmarkDao(), app.database.playbackRuleDao(), app.database.playlistDao()).onSuccess(viewModel::emitToast).onFailure { viewModel.emitToast("Import failed: ${it.message}") } } }
 
     DisposableEffect(lifecycleOwner) {
-        val obs = LifecycleEventObserver { _, ev -> if (ev == Lifecycle.Event.ON_STOP) { vaultUnlocked = false; VaultThumbCache.clear() } }
+        val obs = LifecycleEventObserver { _, ev -> if (ev == Lifecycle.Event.ON_STOP) { vaultUnlocked = false; VaultThumbCache.clear(); VaultCrypto.clearCachedKey() } }
         lifecycleOwner.lifecycle.addObserver(obs); onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
     LaunchedEffect(Unit) {
-        viewModel.toasts.collect { toast ->
-            val hasUndo = toast.undoTrashPaths.isNotEmpty()
-            if (snackbarHost.showSnackbar(toast.message, if (hasUndo) "UNDO" else null, duration = if (hasUndo) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed && hasUndo) viewModel.undoTrash(toast.undoTrashPaths)
-        }
+        viewModel.toasts.collect { t -> val u = t.undoTrashPaths.isNotEmpty(); if (snackbarHost.showSnackbar(t.message, if (u) "UNDO" else null, duration = if (u) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed && u) viewModel.undoTrash(t.undoTrashPaths) }
     }
     LaunchedEffect(state.snapshot.currentDir, state.snapshot.category, state.activePlaylistId, state.showLibraryHome) { gridState.scrollToItem(0); listState.scrollToItem(0) }
 
-    BackHandler(enabled = activeTab != MainTab.LIBRARY || !state.showLibraryHome || state.selectionMode || state.searchQuery.isNotEmpty()) {
-        if (activeTab != MainTab.LIBRARY) { if (activeTab == MainTab.SEARCH) viewModel.updateSearchQuery(""); activeTab = MainTab.LIBRARY } else viewModel.navigateUp()
-    }
+    BackHandler(enabled = activeTab != MainTab.LIBRARY || !state.showLibraryHome || state.selectionMode || state.searchQuery.isNotEmpty()) { if (activeTab != MainTab.LIBRARY) { if (activeTab == MainTab.SEARCH) viewModel.updateSearchQuery(""); activeTab = MainTab.LIBRARY } else viewModel.navigateUp() }
 
     val letterIndexMap = remember(state.snapshot.folders, state.snapshot.videos) {
         HashMap<Char, Int>(32).apply { state.snapshot.folders.forEachIndexed { i, f -> putIfAbsent(Formatters.indexBucket(f.name), i) }; val off = state.snapshot.folders.size; state.snapshot.videos.forEachIndexed { i, v -> putIfAbsent(Formatters.indexBucket(v.displayName), off + i) } }
@@ -151,8 +146,15 @@ fun BrowserScreen(
         snackbarHost = { SnackbarHost(snackbarHost, modifier = Modifier.padding(bottom = bottomDockHeight + 52.dp)) }
     ) { _ ->
         Box(modifier = Modifier.fillMaxSize().background(ReelColors.Background).windowInsetsPadding(WindowInsets.statusBars)) {
-            val blurEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { if (blurEnabled) backdropOrigin = it.positionInRoot() }.drawWithContent { if (blurEnabled && size.width > 0f && size.height > 0f) { backdropLayer.record { this@drawWithContent.drawContent() }; drawLayer(backdropLayer) } else drawContent() }) {
+            val blurEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S; var containerRootPos by remember { mutableStateOf(Offset.Zero) }
+            Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { if (blurEnabled) containerRootPos = it.positionInRoot() }.drawWithContent {
+                drawContent()
+                if (blurEnabled && size.width > 0f && size.height > 0f) {
+                    val stripH = minOf(size.height, 180.dp.toPx()).toInt().coerceAtLeast(1); val topOff = (size.height - stripH).coerceAtLeast(0f)
+                    backdropOrigin = Offset(containerRootPos.x, containerRootPos.y + topOff)
+                    backdropLayer.record(size = IntSize(size.width.toInt().coerceAtLeast(1), stripH)) { translate(top = -topOff) { this@drawWithContent.drawContent() } }
+                }
+            }) {
             AnimatedContent(
                 targetState = activeTab, label = "powerampTabMorph",
                 transitionSpec = { (fadeIn(tween(190)) + scaleIn(tween(210), initialScale = 0.94f)) togetherWith (fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 1.04f)) }
@@ -215,7 +217,7 @@ fun BrowserScreen(
                                     } else if (target.category == LibraryCategory.TRASH_BIN) {
                                         TrashBinView(state.trashItems, { viewModel.undoTrash(listOf(it.trashPath)) }, { item -> scope.launch { viewModel.trashVault.deleteFromTrashForever(listOf(item.trashPath)) } }, { scope.launch { viewModel.trashVault.emptyTrash() } })
                                     } else if (target.category == LibraryCategory.PRIVATE_VAULT) {
-                                        PrivateVaultView(vaultUnlocked, state.vaultItems, { VaultAuthHelper.authenticate(context, onSuccess = { vaultUnlocked = true }, onError = {}) }, { vaultUnlocked = false; VaultThumbCache.clear() }, { item -> viewModel.launchVaultItem(item, state.vaultItems, onLaunchFeed) }, { item -> scope.launch { viewModel.trashVault.unhideFromVault(item.vaultPath) } }, { item -> scope.launch { viewModel.trashVault.deleteFromVaultForever(item.vaultPath) } })
+                                        PrivateVaultView(vaultUnlocked, state.vaultItems, { VaultAuthHelper.authenticate(context, onSuccess = { vaultUnlocked = true }, onError = {}) }, { vaultUnlocked = false; VaultThumbCache.clear(); VaultCrypto.clearCachedKey() }, { item -> viewModel.launchVaultItem(item, state.vaultItems, onLaunchFeed) }, { item -> scope.launch { viewModel.trashVault.unhideFromVault(item.vaultPath) } }, { item -> scope.launch { viewModel.trashVault.deleteFromVaultForever(item.vaultPath) } })
                                     } else {
                                         BrowserMediaContent(
                                             state, nowPlayingVideo?.path, gridState, listState, bottomDockHeight,
