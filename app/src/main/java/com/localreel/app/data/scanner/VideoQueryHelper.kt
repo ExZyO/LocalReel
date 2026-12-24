@@ -28,6 +28,24 @@ object VideoQueryHelper {
         bookmarkedPaths: Set<String>
     ): BrowserSnapshot {
         val q = searchQuery.trim().lowercase(Locale.ROOT)
+        // Search is global ("Search all videos & audio…"): a non-blank query must
+        // ignore the current folder/category scope. Previously it was filtered
+        // inside currentDir (or the active category, e.g. Recently Added's
+        // take(120)), so the same file was found or not depending on where
+        // search was opened from / which folder was last visited.
+        if (q.isNotEmpty()) {
+            val tokens = q.split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val ordered = sortEntities(allEntities.filter { matchesSearch(it, tokens) }, sortOption, descending, shuffleSeed)
+            return BrowserSnapshot(
+                currentDir = currentDir,
+                category = category,
+                title = "Search",
+                breadcrumb = "Library > Search",
+                folders = emptyList<FolderItem>().toImmutableList(),
+                videos = ordered.map { it.toUiModel() }.toImmutableList(),
+                totalVideoCount = ordered.size
+            )
+        }
         if (category != LibraryCategory.FOLDERS) {
             val filtered = when (category) {
                 LibraryCategory.PLAYLISTS -> emptyList()
@@ -143,6 +161,15 @@ object VideoQueryHelper {
             thumbKey = "${path}_${lastModified}_${sizeBytes}",
             isNew = playCount == 0
         )
+    }
+
+    // Tokenised, order-independent match so "COTE S4", "S4 COTE", extra
+    // spaces, and separator differences (COTE_S4 / COTE-S4 / COTE.S4.mp4)
+    // all match the same file. Parent folder name is searchable too.
+    private fun matchesSearch(e: VideoEntity, tokens: List<String>): Boolean {
+        fun norm(s: String) = s.lowercase(Locale.ROOT).replace(Regex("[_\\-.]+"), " ")
+        val haystack = norm(e.name) + " " + norm(e.parentPath.substringAfterLast(File.separatorChar))
+        return tokens.all { norm(it).trim() in haystack }
     }
 
     private fun filterByScope(all: List<VideoEntity>, currentDir: String?, recursive: Boolean): List<VideoEntity> {
