@@ -1,5 +1,9 @@
 package com.localreel.app.feature.browser
 
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import com.localreel.app.core.ui.ReelTransitions
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -207,7 +211,7 @@ fun PowerampBottomDock(
                     Spacer(Modifier.width(10.dp))
                     AnimatedContent(
                         targetState = nowPlayingVideo,
-                        transitionSpec = { (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut()) },
+                        transitionSpec = { (slideInHorizontally(ReelTransitions.springSpec) { it / 3 } + fadeIn(ReelTransitions.springSpec) + scaleIn(ReelTransitions.springSpec, initialScale = 0.86f)) togetherWith (slideOutHorizontally(ReelTransitions.settleSpec) { -it / 3 } + fadeOut(ReelTransitions.settleSpec) + scaleOut(ReelTransitions.settleSpec, targetScale = 1.10f)) },
                         label = "miniTrackSlide",
                         modifier = Modifier.weight(1f)
                     ) { vid ->
