@@ -39,6 +39,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +60,14 @@ import com.localreel.app.core.util.UpdateManager
 import com.localreel.app.data.prefs.AppPrefs
 import com.localreel.app.data.scanner.PlaybackRuleStore
 import kotlinx.coroutines.launch
+
+private val GitHubIcon: ImageVector by lazy {
+    ImageVector.Builder(name = "GitHub", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+        path(fill = SolidColor(Color.Black)) {
+            addPathNodes(PathParser().parsePathString("M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 1.27.41.36.78 1.06 v3.17c0 .31.21.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z").toNodes())
+        }
+    }.build()
+}
 
 @Composable
 fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onManageFolders: () -> Unit, onRescan: () -> Unit, onImportPoweramp: () -> Unit = {}, onNotify: (String) -> Unit = {}, modifier: Modifier = Modifier, onTrashFiles: suspend (List<String>) -> Int = { 0 }) {
@@ -102,6 +115,14 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
     ) {
         Text("Settings & GitHub Updater", color = ReelColors.TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text("Installed version: v$installedVersion", color = ReelColors.TextSecondary, fontSize = 13.sp)
+        Button(onClick = {
+            val repo = repoDraft.trim().trim('/')
+            runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/$repo"))) }
+        }, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated), modifier = Modifier.fillMaxWidth()) {
+            Icon(GitHubIcon, contentDescription = "GitHub", tint = ReelColors.TextPrimary, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.size(8.dp))
+            Text("Open GitHub Repository", color = ReelColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+        }
 
         Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("In-App GitHub Updater", color = ReelColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
