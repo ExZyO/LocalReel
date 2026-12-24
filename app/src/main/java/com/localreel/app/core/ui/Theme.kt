@@ -50,7 +50,7 @@ fun FlatToggleChip(label: String, selected: Boolean, modifier: Modifier = Modifi
     Box(
         modifier = modifier.clip(shape)
             .background(if (selected) ReelColors.Accent.copy(alpha = 0.22f) else ReelColors.SurfaceElevated)
-            .border(1.dp, if (selected) ReelColors.Accent else ReelColors.Border, shape)
+            .border(1.dp, if (selected) ReelColors.Accent else Color.Transparent, shape)
             .clickable(onClick = onClick).padding(horizontal = 11.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
