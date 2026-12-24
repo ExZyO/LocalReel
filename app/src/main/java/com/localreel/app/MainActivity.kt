@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(BackgroundPlaybackService.EXTRA_OPEN_PLAYER, false)) openPlayerSignal++
         extractViewUri(intent)?.let { externalMediaUri = it }
     }
-    override fun onUserLeaveHint() { super.onUserLeaveHint(); if (pipPlaying && !inPipMode && !com.localreel.app.core.util.UpdateManager.suppressPip) enterPipNow(pipW, pipH) }
+    override fun onUserLeaveHint() { super.onUserLeaveHint(); if (pipPlaying && (application as LocalReelApp).prefs.backgroundPlay.value && !inPipMode && !com.localreel.app.core.util.UpdateManager.suppressPip) enterPipNow(pipW, pipH) }
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) { super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig); inPipMode = isInPictureInPictureMode }
 
     private fun extractViewUri(intent: Intent?): Uri? = if (intent?.action == Intent.ACTION_VIEW) intent.data else null
