@@ -19,7 +19,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
+import com.localreel.app.core.ui.ReelSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -96,7 +96,7 @@ fun DeleteConfirmDialog(
 @Composable
 fun SortPickerSheet(current: SortOption, descending: Boolean, onSelect: (SortOption, Boolean) -> Unit, onDismiss: () -> Unit) {
     var desc by remember(descending) { mutableStateOf(descending) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
+    ReelSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).padding(bottom = 24.dp)) {
             Text("Sort & Playback Order", color = ReelColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 10.dp)) {
