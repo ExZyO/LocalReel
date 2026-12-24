@@ -98,8 +98,8 @@ fun FeedLifecycleSync(
         onDispose {
             app.isFeedForeground = false
             lifecycleOwner.lifecycle.removeObserver(observer)
-            val inPipNow = latestPip || (StorageAccess.findActivity(context)?.isInPictureInPictureMode == true)
-            if (!latestBg && !inPipNow) app.playerPool.releaseAll()
+            // Exiting player to browser (app still foreground): keep playing in mini-player.
+            // Only ON_STOP/background rules pause or release.
         }
     }
 }
