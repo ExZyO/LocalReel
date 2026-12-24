@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-val baseVersionName = "3.2.0"
+val baseVersionName = "3.3.0"
 val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
 
 android {
@@ -19,10 +19,20 @@ android {
         applicationId = "com.localreel.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = ciRunNumber?.let { 320 + it } ?: 320
+        versionCode = ciRunNumber?.let { 330 + it } ?: 330
         versionName = if (ciRunNumber != null) "$baseVersionName-b$ciRunNumber" else baseVersionName
 
         vectorDrawables.useSupportLibrary = true
+    }
+
+    signingConfigs {
+        create("release") {
+            val envPath = System.getenv("SIGNING_STORE_FILE")
+            storeFile = if (!envPath.isNullOrBlank()) file(envPath) else file("localreel-release.jks")
+            storePassword = System.getenv("SIGNING_STORE_PASSWORD") ?: "***REMOVED***"
+            keyAlias = System.getenv("SIGNING_KEY_ALIAS") ?: "localreel"
+            keyPassword = System.getenv("SIGNING_KEY_PASSWORD") ?: "***REMOVED***"
+        }
     }
 
     splits {
@@ -40,7 +50,7 @@ android {
             isMinifyEnabled = false
         }
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

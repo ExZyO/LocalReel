@@ -17,6 +17,9 @@ import java.net.URL
 
 object UpdateManager {
 
+    @Volatile
+    private var pendingInstallApk: File? = null
+
     suspend fun fetchLatestRelease(repoSlug: String): Result<GitHubReleaseInfo> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanRepo = repoSlug.trim().removePrefix("https://github.com/").trim('/')
@@ -120,17 +123,39 @@ object UpdateManager {
                 }
             }
             conn.disconnect()
-            launchApkInstaller(context, targetFile)
+
+            withContext(Dispatchers.Main) {
+                launchApkInstaller(context, targetFile)
+            }
+        }
+    }
+
+    /**
+     * Called on Activity ON_RESUME: if the user just granted "Install unknown apps",
+     * immediately opens the downloaded APK installer without making them re-download.
+     */
+    fun resumePendingInstallIfReady(context: Context) {
+        val apk = pendingInstallApk ?: return
+        if (!apk.exists()) { pendingInstallApk = null; return }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()) {
+            pendingInstallApk = null
+            openSystemInstaller(context, apk)
         }
     }
 
     private fun launchApkInstaller(context: Context, apkFile: File) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            pendingInstallApk = apkFile
             val permIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:${context.packageName}"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(permIntent)
             return
         }
+        pendingInstallApk = null
+        openSystemInstaller(context, apkFile)
+    }
+
+    private fun openSystemInstaller(context: Context, apkFile: File) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")

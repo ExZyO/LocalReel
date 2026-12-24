@@ -9,7 +9,10 @@ import coil3.disk.directory
 import coil3.memory.MemoryCache
 import coil3.video.VideoFrameDecoder
 import com.localreel.app.core.model.FeedLaunchRequest
+import com.localreel.app.core.model.GitHubReleaseInfo
 import com.localreel.app.core.model.VideoItem
+import com.localreel.app.core.util.StorageAccess
+import com.localreel.app.core.util.UpdateManager
 import com.localreel.app.core.util.AudioOutputMonitor
 import com.localreel.app.data.db.LocalReelDatabase
 import com.localreel.app.data.prefs.AppPrefs
@@ -50,6 +53,23 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
 
     private val _isActivePlaying = MutableStateFlow(false)
     val isActivePlaying: StateFlow<Boolean> = _isActivePlaying.asStateFlow()
+
+    private val _availableUpdate = MutableStateFlow<GitHubReleaseInfo?>(null)
+    val availableUpdate: StateFlow<GitHubReleaseInfo?> = _availableUpdate.asStateFlow()
+    private var updateCheckedOnce = false
+
+    fun checkForUpdateSilently() {
+        if (updateCheckedOnce) return
+        updateCheckedOnce = true
+        appScope.launch {
+            val installed = StorageAccess.getInstalledVersion(this@LocalReelApp)
+            UpdateManager.fetchLatestRelease(prefs.githubRepo.value).onSuccess { rel ->
+                if (UpdateManager.isNewerTag(rel.tagName, installed)) {
+                    _availableUpdate.value = rel
+                }
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()

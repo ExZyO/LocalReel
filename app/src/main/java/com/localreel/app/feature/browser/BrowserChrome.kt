@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -90,7 +91,7 @@ fun BrowserTopBar(
 
 @Composable
 fun PowerampBottomDock(
-    activeTab: MainTab, nowPlayingVideo: VideoItem?, isPlayingNow: Boolean,
+    activeTab: MainTab, nowPlayingVideo: VideoItem?, isPlayingNow: Boolean, hasUpdateBadge: Boolean = false,
     onSelectTab: (MainTab) -> Unit, onMiniPlayerClick: () -> Unit,
     onMiniPlayPause: () -> Unit, onMiniSkip: (Int) -> Unit, onMiniDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -176,16 +177,21 @@ fun PowerampBottomDock(
             DockIcon(Icons.Rounded.GridView, "Library", activeTab == MainTab.LIBRARY) { onSelectTab(MainTab.LIBRARY) }
             DockIcon(Icons.Rounded.Equalizer, "EQ & DSP", activeTab == MainTab.EQUALIZER) { onSelectTab(MainTab.EQUALIZER) }
             DockIcon(Icons.Rounded.Search, "Search", activeTab == MainTab.SEARCH) { onSelectTab(MainTab.SEARCH) }
-            DockIcon(Icons.Rounded.Menu, "Settings", activeTab == MainTab.SETTINGS) { onSelectTab(MainTab.SETTINGS) }
+            DockIcon(Icons.Rounded.Menu, "Settings", activeTab == MainTab.SETTINGS, showDot = hasUpdateBadge) { onSelectTab(MainTab.SETTINGS) }
         }
     }
 }
 
 @Composable
-private fun DockIcon(icon: ImageVector, desc: String, selected: Boolean, onClick: () -> Unit) {
+private fun DockIcon(icon: ImageVector, desc: String, selected: Boolean, showDot: Boolean = false, onClick: () -> Unit) {
     val scale by animateFloatAsState(if (selected) 1.12f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "dockScale")
     IconButton(onClick = onClick, modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
-        Icon(icon, desc, tint = if (selected) ReelColors.Accent else ReelColors.TextSecondary, modifier = Modifier.size(24.dp))
+        Box {
+            Icon(icon, desc, tint = if (selected) ReelColors.Accent else ReelColors.TextSecondary, modifier = Modifier.size(24.dp))
+            if (showDot) {
+                Box(modifier = Modifier.align(Alignment.TopEnd).size(8.dp).background(ReelColors.AccentGreen, CircleShape))
+            }
+        }
     }
 }
 

@@ -56,7 +56,7 @@ fun FloatingActionPill(
 ) {
     var overflowOpen by remember { mutableStateOf(false) }
 
-    Surface(modifier = modifier, color = ReelColors.PillSurface, shape = RoundedCornerShape(28.dp), shadowElevation = 10.dp) {
+    Surface(modifier = modifier, color = ReelColors.SurfaceElevated.copy(alpha = 0.96f), shape = RoundedCornerShape(10.dp), shadowElevation = 8.dp) {
         if (selectionMode) {
             Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 IconButton(onClick = onToggleSelect) { Icon(Icons.Rounded.Close, "Exit", tint = ReelColors.TextPrimary) }
@@ -74,7 +74,7 @@ fun FloatingActionPill(
                 IconButton(onClick = onShufflePlay, enabled = hasVideos) { Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (hasVideos) ReelColors.TextPrimary else ReelColors.TextSecondary) }
                 IconButton(onClick = onPlayFeed, enabled = hasVideos) { Icon(Icons.Rounded.PlayArrow, "Play", tint = if (hasVideos) ReelColors.Accent else ReelColors.TextSecondary, modifier = Modifier.size(28.dp)) }
                 IconButton(onClick = onOpenSearch) { Icon(Icons.Rounded.Search, "Search", tint = ReelColors.TextPrimary) }
-                Box(modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(ReelColors.SurfaceElevated).clickable(enabled = hasVideos, onClick = onToggleSelect).padding(horizontal = 11.dp, vertical = 6.dp)) {
+                Box(modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = hasVideos, onClick = onToggleSelect).padding(horizontal = 10.dp, vertical = 6.dp)) {
                     Text("Select", color = if (hasVideos) ReelColors.TextPrimary else ReelColors.TextSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                 }
                 Box {

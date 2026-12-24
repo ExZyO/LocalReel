@@ -1,5 +1,6 @@
 package com.localreel.app.feature.player
 
+import android.os.SystemClock
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
@@ -15,14 +16,14 @@ val HOLD_SPEED_STEPS = floatArrayOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 
 private const val DEFAULT_HOLD_INDEX = 5 // 2.0x
 
 /**
- * Conflict-free gesture engine running on PointerEventPass.Initial so VerticalPager
- * never steals outer-edge Brightness/Volume drags or Hold-for-Speed slides:
- * - Outer Left 22% vertical drag -> Brightness
+ * Rock-solid gesture recognizer running on PointerEventPass.Initial:
+ * - Press & hold anywhere (>240ms) -> 2.0x speed immediately; slide thumb ← → while holding to change speed (0.5x..4.0x)
+ *   Checks SystemClock.uptimeMillis() BOTH on timeout AND on every 120/240Hz micro-jitter event.
+ * - Outer Left 22% vertical drag -> Brightness (before VerticalPager claims touchSlop)
  * - Outer Right 22% vertical drag -> Volume (+ 100%..200% boost)
  * - Center 56% vertical drag -> VerticalPager scroll (unconsumed)
- * - Hold anywhere (>280ms) -> 2.0x speed immediately; slide thumb left/right while holding to step 0.5x..4.0x
  * - Two-finger spread (>1.15x) hides UI; two-finger pinch (<0.85x) unhides UI
- * - Video seeking / frame-by-frame scrubbing lives exclusively in ReelScrubberBar (progress bar)
+ * - Seeking & frame-by-frame scrubbing live exclusively in the progress bar.
  */
 suspend fun PointerInputScope.detectFeedGestures(
     edgeGesturesEnabled: Boolean,
@@ -36,22 +37,22 @@ suspend fun PointerInputScope.detectFeedGestures(
     onEdgeAdjustEnd: () -> Unit
 ) {
     val touchSlop = viewConfiguration.touchSlop
-    // Trigger edge capture strictly BEFORE VerticalPager hits touchSlop
     val edgeTriggerPx = minOf(6.dp.toPx(), touchSlop * 0.65f).coerceAtLeast(4f)
-    val holdCancelSlopPx = touchSlop * 1.15f
-    val speedStepPx = 34.dp.toPx()
-    val topExcludePx = 88.dp.toPx()
-    val bottomExcludePx = 118.dp.toPx()
+    val holdMoveLimitPx = maxOf(14.dp.toPx(), touchSlop * 1.4f)
+    val speedStepPx = 32.dp.toPx()
 
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         if (isTouchLocked) return@awaitEachGesture
 
+        val isLandscape = size.width > size.height
+        val topExcludePx = if (isLandscape) 48.dp.toPx() else 78.dp.toPx()
+        val bottomExcludePx = if (isLandscape) 64.dp.toPx() else 104.dp.toPx()
         val startX = down.position.x
         val startY = down.position.y
         val inSafeBand = startY > topExcludePx && startY < (size.height - bottomExcludePx)
-        val edgeFraction = if (size.width > size.height) 0.28f else 0.22f
-        val edgeWidthPx = (size.width * edgeFraction).coerceAtLeast(64.dp.toPx())
+        val edgeFraction = if (isLandscape) 0.26f else 0.22f
+        val edgeWidthPx = (size.width * edgeFraction).coerceAtLeast(60.dp.toPx())
 
         val edgeCandidate: EdgeAdjustKind? = if (edgeGesturesEnabled && inSafeBand) {
             when {
@@ -62,41 +63,45 @@ suspend fun PointerInputScope.detectFeedGestures(
         } else null
 
         var zoom = 1f
-        var totalDx = 0f
-        var totalDy = 0f
         var multiTouchUsed = false
         var uiActionFired = false
         var activeEdge: EdgeAdjustKind? = null
         var holdSpeedActive = false
         var holdSpeedIndex = DEFAULT_HOLD_INDEX
-        var holdSlideDx = 0f
+        var holdOriginX = startX
         var yieldedToPager = false
-        val holdDeadlineMs = down.uptimeMillis + 280L
+        val holdDeadlineMs = SystemClock.uptimeMillis() + 240L
 
         while (true) {
-            val remainingToHold = (holdDeadlineMs - currentEvent.changes.firstOrNull()?.uptimeMillis.let { it ?: down.uptimeMillis })
-                .coerceAtLeast(1L)
+            val nowMs = SystemClock.uptimeMillis()
+            val canStartHold = !holdSpeedActive && activeEdge == null && !multiTouchUsed && !yieldedToPager && inSafeBand
+            val remaining = holdDeadlineMs - nowMs
 
-            val event = if (!holdSpeedActive && activeEdge == null && !multiTouchUsed && !yieldedToPager && inSafeBand) {
-                withTimeoutOrNull(remainingToHold) {
+            if (canStartHold && remaining <= 0L) {
+                holdSpeedActive = true
+                holdSpeedIndex = DEFAULT_HOLD_INDEX
+                holdOriginX = currentEvent.changes.firstOrNull()?.position?.x ?: startX
+                onHoldSpeedStart(HOLD_SPEED_STEPS[holdSpeedIndex])
+            }
+
+            val event = if (canStartHold && remaining > 0L) {
+                withTimeoutOrNull(remaining) {
                     awaitPointerEvent(PointerEventPass.Initial)
                 }
             } else {
                 awaitPointerEvent(PointerEventPass.Initial)
             }
 
-            // Timeout fired while 1 finger stayed still -> enter Hold-for-2x Speed mode!
             if (event == null) {
-                val stillDown = currentEvent.changes.count { it.pressed } == 1
-                if (stillDown && abs(totalDx) < holdCancelSlopPx && abs(totalDy) < holdCancelSlopPx) {
+                val stillOneDown = currentEvent.changes.count { it.pressed } == 1
+                if (stillOneDown) {
                     holdSpeedActive = true
                     holdSpeedIndex = DEFAULT_HOLD_INDEX
-                    holdSlideDx = 0f
+                    holdOriginX = currentEvent.changes.firstOrNull()?.position?.x ?: startX
                     onHoldSpeedStart(HOLD_SPEED_STEPS[holdSpeedIndex])
                     continue
                 } else {
-                    yieldedToPager = true
-                    continue
+                    break
                 }
             }
 
@@ -128,14 +133,13 @@ suspend fun PointerInputScope.detectFeedGestures(
             }
 
             val change = event.changes.first()
+            val dispX = change.position.x - startX
+            val dispY = change.position.y - startY
             val delta = change.positionChange()
-            totalDx += delta.x
-            totalDy += delta.y
 
             if (holdSpeedActive) {
                 change.consume()
-                holdSlideDx += delta.x
-                val stepDelta = (holdSlideDx / speedStepPx).toInt()
+                val stepDelta = ((change.position.x - holdOriginX) / speedStepPx).toInt()
                 val nextIdx = (DEFAULT_HOLD_INDEX + stepDelta).coerceIn(0, HOLD_SPEED_STEPS.lastIndex)
                 if (nextIdx != holdSpeedIndex) {
                     holdSpeedIndex = nextIdx
@@ -152,15 +156,20 @@ suspend fun PointerInputScope.detectFeedGestures(
             }
 
             if (!yieldedToPager) {
-                if (edgeCandidate != null && abs(totalDy) >= edgeTriggerPx && abs(totalDy) > abs(totalDx) * 1.15f) {
+                if (edgeCandidate != null && abs(dispY) >= edgeTriggerPx && abs(dispY) > abs(dispX) * 1.15f) {
                     activeEdge = edgeCandidate
                     onEdgeAdjustStart(edgeCandidate)
                     val sensitivity = (size.height * 0.50f).coerceAtLeast(220f)
-                    onEdgeAdjustDelta(edgeCandidate, -totalDy / sensitivity)
+                    onEdgeAdjustDelta(edgeCandidate, -dispY / sensitivity)
                     change.consume()
-                } else if (abs(totalDy) >= holdCancelSlopPx || abs(totalDx) >= holdCancelSlopPx) {
-                    // Center vertical swipe or quick flick: let VerticalPager handle it cleanly
+                } else if (abs(dispY) >= holdMoveLimitPx || abs(dispX) >= holdMoveLimitPx) {
                     yieldedToPager = true
+                } else if (inSafeBand && SystemClock.uptimeMillis() >= holdDeadlineMs) {
+                    holdSpeedActive = true
+                    holdSpeedIndex = DEFAULT_HOLD_INDEX
+                    holdOriginX = change.position.x
+                    onHoldSpeedStart(HOLD_SPEED_STEPS[holdSpeedIndex])
+                    change.consume()
                 }
             }
         }

@@ -153,7 +153,7 @@ fun VerticalFeedScreen(
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         VerticalPager(
             state = pagerState,
-            userScrollEnabled = !isTouchLocked && !isInPipMode && holdSpeed == null && edgeHudKind == null,
+            userScrollEnabled = !isTouchLocked && !isInPipMode,
             beyondViewportPageCount = 1,
             key = { idx -> queue.getOrNull(idx)?.path ?: idx },
             modifier = Modifier.fillMaxSize()

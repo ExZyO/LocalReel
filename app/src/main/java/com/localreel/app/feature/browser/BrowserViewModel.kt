@@ -134,13 +134,13 @@ class BrowserViewModel(
         if (cat == LibraryCategory.FOLDERS && currentDirFlow.value == null) currentDirFlow.value = resolveInitialDir(prefs)
     }
 
-    fun triggerRescan() {
+    fun triggerRescan(silent: Boolean = false) {
         viewModelScope.launch {
             _uiState.update { it.copy(isScanning = true) }
             try {
                 trashVault.purgeExpiredTrash()
                 val count = repository.syncRoots(prefs.rootFolders.value, prefs.showHiddenFiles.value, prefs.respectNomedia.value)
-                _toasts.tryEmit(BrowserToast("Synced $count media files"))
+                if (!silent) _toasts.tryEmit(BrowserToast("Synced $count media files"))
             } finally { _uiState.update { it.copy(isScanning = false) } }
         }
     }

@@ -148,8 +148,8 @@ fun ResumePlaybackBanner(resumeMs: Long?, visible: Boolean, onStartOver: () -> U
         modifier = modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 112.dp)
     ) {
         Row(
-            modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xD8141824)).padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.background(Color(0xCC0A0C12), RoundedCornerShape(6.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text("Resumed from ${Formatters.formatDuration(resumeMs ?: 0L)}", color = Color.White, fontSize = 12.5.sp)
             Text("START OVER", color = ReelColors.Accent, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onStartOver))

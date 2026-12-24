@@ -72,6 +72,7 @@ fun BrowserScreen(
     app: LocalReelApp,
     viewModel: BrowserViewModel,
     routeState: AudioRouteState,
+    hasUpdateBadge: Boolean = false,
     nowPlayingVideo: VideoItem?,
     isPlayingNow: Boolean,
     onMiniPlayerClick: () -> Unit,
@@ -273,7 +274,7 @@ fun BrowserScreen(
             }
 
             PowerampBottomDock(
-                activeTab, nowPlayingVideo, isPlayingNow,
+                activeTab, nowPlayingVideo, isPlayingNow, hasUpdateBadge,
                 onSelectTab = { tab ->
                     if (tab == MainTab.LIBRARY && activeTab == MainTab.LIBRARY) {
                         if (state.showLibraryHome) viewModel.selectCategory(LibraryCategory.FOLDERS) else viewModel.openLibraryHome()

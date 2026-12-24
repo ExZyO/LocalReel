@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.localreel.app.core.model.GitHubReleaseInfo
 import com.localreel.app.core.model.GitHubRunInfo
+import com.localreel.app.core.ui.ChangelogView
 import com.localreel.app.core.ui.ReelColors
 import com.localreel.app.core.util.Formatters
 import com.localreel.app.core.util.StorageAccess
@@ -112,7 +113,7 @@ fun SettingsUpdateScreen(prefs: AppPrefs, onManageFolders: () -> Unit, onRescan:
                     text = if (hasUpdate) "Update Available: ${rel.tagName}" else "Latest Release: ${rel.tagName} (Up to date)",
                     color = if (hasUpdate) ReelColors.AccentGreen else ReelColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp
                 )
-                if (rel.body.isNotBlank()) Text(rel.body.take(420), color = ReelColors.TextSecondary, fontSize = 12.sp)
+                if (rel.body.isNotBlank()) ChangelogView(rawMarkdown = rel.body, maxHeight = 200.dp)
                 if (downloadProgress >= 0f) {
                     LinearProgressIndicator(progress = { downloadProgress }, modifier = Modifier.fillMaxWidth(), color = ReelColors.AccentGreen)
                     Text("Downloading APK… ${(downloadProgress * 100).toInt()}%", color = ReelColors.TextSecondary, fontSize = 12.sp)

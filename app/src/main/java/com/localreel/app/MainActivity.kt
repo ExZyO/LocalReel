@@ -64,7 +64,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.localreel.app.core.model.FeedLaunchRequest
 import com.localreel.app.core.ui.LocalReelTheme
 import com.localreel.app.core.ui.ReelColors
+import com.localreel.app.core.ui.UpdateAvailableDialog
 import com.localreel.app.core.util.StorageAccess
+import com.localreel.app.core.util.UpdateManager
 import com.localreel.app.feature.browser.BrowserScreen
 import com.localreel.app.feature.browser.BrowserViewModel
 import com.localreel.app.feature.player.BackgroundPlaybackService
@@ -202,12 +204,18 @@ private fun LocalReelRoot(
     val isPlayingNow by app.isActivePlaying.collectAsStateWithLifecycle()
     val savedSession by app.activeSession.collectAsStateWithLifecycle()
     val routeState by app.audioOutputMonitor.routeState.collectAsStateWithLifecycle()
+    val availableUpdate by app.availableUpdate.collectAsStateWithLifecycle()
+    var dismissedUpdateTag by remember { mutableStateOf<String?>(null) }
+    val installedVersion = remember { StorageAccess.getInstalledVersion(context) }
 
     LaunchedEffect(openPlayerSignal) { if (openPlayerSignal > 0 && savedSession != null) activeFeed = savedSession }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) hasAccess = StorageAccess.hasAllFilesAccess(context)
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasAccess = StorageAccess.hasAllFilesAccess(context)
+                UpdateManager.resumePendingInstallIfReady(context)
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -222,7 +230,10 @@ private fun LocalReelRoot(
         factory = remember(app) { BrowserViewModel.Factory(app.repository, app.trashVault, app.prefs) }
     )
 
-    LaunchedEffect(Unit) { if (app.prefs.rootFolders.value.isNotEmpty()) browserVm.triggerRescan() }
+    LaunchedEffect(Unit) {
+        if (app.prefs.rootFolders.value.isNotEmpty()) browserVm.triggerRescan(silent = true)
+        app.checkForUpdateSilently()
+    }
 
     AnimatedContent(
         targetState = activeFeed,
@@ -245,7 +256,7 @@ private fun LocalReelRoot(
             )
         } else {
             BrowserScreen(
-                app = app, viewModel = browserVm, routeState = routeState,
+                app = app, viewModel = browserVm, routeState = routeState, hasUpdateBadge = availableUpdate != null,
                 nowPlayingVideo = nowPlayingVideo, isPlayingNow = isPlayingNow,
                 onMiniPlayerClick = { savedSession?.let { activeFeed = it } },
                 onMiniPlayPause = {
@@ -260,6 +271,15 @@ private fun LocalReelRoot(
                 onLaunchFeed = { activeFeed = it }
             )
         }
+    }
+
+    val updateRel = availableUpdate
+    if (updateRel != null && dismissedUpdateTag != updateRel.tagName && activeFeed == null) {
+        UpdateAvailableDialog(
+            release = updateRel,
+            installedVersion = installedVersion,
+            onDismiss = { dismissedUpdateTag = updateRel.tagName }
+        )
     }
 }
 

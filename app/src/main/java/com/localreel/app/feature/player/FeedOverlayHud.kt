@@ -237,13 +237,16 @@ fun FeedOverlayHud(
 
 @Composable
 private fun QuickChip(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (active) ReelColors.Accent.copy(alpha = 0.28f) else Color(0x70000000))
-            .clickable(onClick = onClick).padding(horizontal = 9.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Icon(icon, label, tint = if (active) ReelColors.Accent else Color.White, modifier = Modifier.size(14.dp))
-        Text(label, color = if (active) ReelColors.Accent else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Icon(icon, label, tint = if (active) ReelColors.Accent else Color.White.copy(alpha = 0.9f), modifier = Modifier.size(18.dp))
+        Text(label, color = if (active) ReelColors.Accent else Color.White.copy(alpha = 0.85f), fontSize = 10.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
     }
 }
 
