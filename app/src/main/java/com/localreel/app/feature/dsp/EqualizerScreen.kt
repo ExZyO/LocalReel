@@ -207,8 +207,11 @@ private fun EqMainPage(
             }
         }
 
+        val bandCurves = remember(dsp) { EqCurveMath.evaluateDspBandCurves(dsp) }
         EqFrequencyCurveGraph(
-            curveDb = curveDb, enabled = dsp.eqEnabled || dsp.toneEnabled,
+            curveDb = curveDb,
+            enabled = dsp.eqEnabled || dsp.toneEnabled,
+            bandCurves = bandCurves,
             modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp)
         )
 

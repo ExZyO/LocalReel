@@ -231,6 +231,7 @@ fun PresetPickerSheet(
                     }
                     items(sectionItems, key = { "${it.isUser}_${it.category}_${it.name}" }) { preset ->
                         val curve = remember(preset) { EqCurveMath.evaluatePreset(preset) }
+                        val bandCurves = remember(preset) { EqCurveMath.evaluatePresetBandCurves(preset) }
                         val selected = preset.name == activeName
                         Row(
                             modifier = Modifier
@@ -245,6 +246,7 @@ fun PresetPickerSheet(
                                 curveDb = curve,
                                 enabled = true,
                                 mini = true,
+                                bandCurves = bandCurves,
                                 modifier = Modifier.width(56.dp).height(28.dp)
                             )
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
