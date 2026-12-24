@@ -1,5 +1,7 @@
 package com.localreel.app.feature.browser
 
+import com.localreel.app.core.ui.ReelTransitions
+
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -159,7 +161,7 @@ fun BrowserScreen(
             }) {
             AnimatedContent(
                 targetState = activeTab, label = "powerampTabMorph",
-                transitionSpec = { (fadeIn(tween(190)) + scaleIn(tween(210), initialScale = 0.94f)) togetherWith (fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 1.04f)) }
+                transitionSpec = { (fadeIn(ReelTransitions.springSpec) + scaleIn(ReelTransitions.springSpec, initialScale = 0.86f)) togetherWith (fadeOut(ReelTransitions.settleSpec) + scaleOut(ReelTransitions.settleSpec, targetScale = 1.10f)) }
             ) { tab ->
                 when (tab) {
                     MainTab.EQUALIZER -> EqualizerScreen(viewModel.prefs, routeState, { importPicker.launch(arrayOf("*/*")) }, viewModel::emitToast)
@@ -189,8 +191,8 @@ fun BrowserScreen(
                                 AnimatedContent(
                                     targetState = navState, label = "powerampDepthZoom", modifier = Modifier.weight(1f).fillMaxWidth(),
                                     transitionSpec = {
-                                        if (targetState.depth >= initialState.depth) (fadeIn(tween(200)) + scaleIn(tween(220), initialScale = 0.86f)) togetherWith (fadeOut(tween(160)) + scaleOut(tween(180), targetScale = 1.10f))
-                                        else (fadeIn(tween(200)) + scaleIn(tween(220), initialScale = 1.10f)) togetherWith (fadeOut(tween(160)) + scaleOut(tween(180), targetScale = 0.85f))
+                                        if (targetState.depth >= initialState.depth) (fadeIn(ReelTransitions.springSpec) + scaleIn(ReelTransitions.springSpec, initialScale = ReelTransitions.MIN_SCALE)) togetherWith (fadeOut(ReelTransitions.settleSpec) + scaleOut(ReelTransitions.settleSpec, targetScale = 1.22f))
+                                        else (fadeIn(ReelTransitions.springSpec) + scaleIn(ReelTransitions.springSpec, initialScale = 1.22f)) togetherWith (fadeOut(ReelTransitions.settleSpec) + scaleOut(ReelTransitions.settleSpec, targetScale = ReelTransitions.MIN_SCALE))
                                     }
                                 ) { target ->
                                     if (state.rootFolders.isEmpty() && !isSpecialCat) {
