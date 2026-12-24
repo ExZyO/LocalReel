@@ -47,7 +47,8 @@ fun PowerampRotaryKnob(
     accentColor: Color = ReelColors.AccentGreen,
     defaultValue: Float = 0f,
     bipolar: Boolean = false,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    valueChip: Boolean = false
 ) {
     val haptic = LocalHapticFeedback.current
     val latestValue by rememberUpdatedState(value)
@@ -93,6 +94,7 @@ fun PowerampRotaryKnob(
 
             // Knob body
             drawCircle(color = Color(0xFF101522), radius = (this.size.minDimension - pad * 2) / 2f)
+            drawCircle(color = Color(0xFF5B6B8C), radius = (this.size.minDimension - pad * 2) / 2f, style = Stroke(width = 2.5f))
             // Background track arc
             drawArc(
                 color = Color(0x33FFFFFF),
@@ -119,7 +121,7 @@ fun PowerampRotaryKnob(
             val cx = this.size.width / 2f
             val cy = this.size.height / 2f
             val rOuter = (this.size.minDimension / 2f) - stroke * 1.6f
-            val rInner = rOuter * 0.45f
+            val rInner = rOuter * 0.68f
             drawLine(
                 color = if (enabled) Color.White else Color(0x66FFFFFF),
                 start = Offset(cx + (rInner * cos(angleRad)).toFloat(), cy + (rInner * sin(angleRad)).toFloat()),
@@ -128,10 +130,17 @@ fun PowerampRotaryKnob(
                 cap = StrokeCap.Round
             )
         }
-        Spacer(Modifier.height(4.dp))
-        if (label.isNotEmpty()) {
-            Text(label, color = ReelColors.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+        if (valueChip) {
+            Spacer(Modifier.height(8.dp))
+            EqValueChip(label, valueText)
+        } else if (label.isNotEmpty() || valueText.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            if (label.isNotEmpty()) {
+                Text(label, color = ReelColors.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+            }
+            if (valueText.isNotEmpty()) {
+                Text(valueText, color = ReelColors.TextSecondary, fontSize = 10.5.sp)
+            }
         }
-        Text(valueText, color = ReelColors.TextSecondary, fontSize = 10.5.sp)
     }
 }

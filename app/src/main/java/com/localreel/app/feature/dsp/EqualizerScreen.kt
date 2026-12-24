@@ -1,6 +1,7 @@
 package com.localreel.app.feature.dsp
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -150,7 +152,7 @@ private fun EqMainPage(
     onSaveAsUserPreset: () -> Unit
 ) {
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -168,7 +170,7 @@ private fun EqMainPage(
             )
         }
 
-        Row(modifier = Modifier.fillMaxWidth().height(232.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().height(440.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PreampVerticalFader(dsp.preampDb, dsp.eqEnabled, { p -> prefs.updateDsp { it.copy(preampDb = p) } })
             if (dsp.parametricMode) {
                 ParametricBandStrip(
@@ -212,28 +214,66 @@ private fun EqMainPage(
 
         EqFrequencyCurveGraph(
             curveDb = curveDb, enabled = dsp.eqEnabled || dsp.toneEnabled,
-            modifier = Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(12.dp)).background(ReelColors.Surface).padding(horizontal = 8.dp, vertical = 4.dp)
+            modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp, vertical = 4.dp)
         )
 
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                DspModePill("Equ", dsp.eqEnabled) { prefs.updateDsp { it.copy(eqEnabled = !it.eqEnabled) } }
-                DspModePill("Tone", dsp.toneEnabled) { prefs.updateDsp { it.copy(toneEnabled = !it.toneEnabled) } }
-                DspModePill("Limit", dsp.limiterEnabled) { prefs.updateDsp { it.copy(limiterEnabled = !it.limiterEnabled) } }
+        Text(
+            text = buildString {
+                append(if (dsp.parametricMode) "EQ PARAM ${(if (dsp.parametricBands.isEmpty()) EqPresets.DEFAULT_PARAMETRIC_BANDS.size else dsp.parametricBands.size)}" else "EQ GRAPHIC 10")
+                if (dsp.toneEnabled) append("  TON")
+                if (dsp.limiterEnabled) append("  LMT")
+                if (!dsp.eqEnabled) append("  OFF")
+            },
+            color = ReelColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                EqTogglePill("Equ", dsp.eqEnabled) { prefs.updateDsp { it.copy(eqEnabled = !it.eqEnabled) } }
+                EqTogglePill("Tone", dsp.toneEnabled) { prefs.updateDsp { it.copy(toneEnabled = !it.toneEnabled) } }
+                EqTogglePill("Limit", dsp.limiterEnabled) { prefs.updateDsp { it.copy(limiterEnabled = !it.limiterEnabled) } }
             }
-            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Box(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(ReelColors.SurfaceElevated)
-                        .clickable(onClick = onOpenPresets).padding(horizontal = 14.dp, vertical = 9.dp),
+                    modifier = Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(29.dp))
+                        .border(1.5.dp, Color(0xFF8FA3C8), RoundedCornerShape(29.dp))
+                        .clickable(onClick = onOpenPresets).padding(horizontal = 18.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(dsp.presetName, color = ReelColors.TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(dsp.presetName, color = ReelColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    PowerampRotaryKnob(dsp.bassBoost, { v -> prefs.updateDsp { it.copy(toneEnabled = true, bassBoost = v) } }, "Bass", "${(dsp.bassBoost * 100).toInt()}%", size = 66.dp, enabled = dsp.toneEnabled)
-                    PowerampRotaryKnob(dsp.trebleBoost, { v -> prefs.updateDsp { it.copy(toneEnabled = true, trebleBoost = v) } }, "Treble", "${(dsp.trebleBoost * 100).toInt()}%", size = 66.dp, accentColor = ReelColors.Accent, enabled = dsp.toneEnabled)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    ToneKnob("Bass", dsp.bassBoost, dsp.toneEnabled) { v -> prefs.updateDsp { it.copy(toneEnabled = true, bassBoost = v) } }
+                    ToneKnob("Treble", dsp.trebleBoost, dsp.toneEnabled) { v -> prefs.updateDsp { it.copy(toneEnabled = true, trebleBoost = v) } }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EqTogglePill(label: String, active: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier.size(width = 104.dp, height = 54.dp).clip(RoundedCornerShape(27.dp))
+            .background(if (active) Color(0xFF44557A) else ReelColors.SurfaceElevated)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun ToneKnob(label: String, value: Float, enabled: Boolean, onChange: (Float) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column {
+            Text(label, color = ReelColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text("${(value * 100).toInt()}%", color = ReelColors.TextSecondary, fontSize = 16.sp)
+        }
+        PowerampRotaryKnob(
+            value, onChange, "", "", size = 104.dp,
+            accentColor = ReelColors.Accent, enabled = enabled
+        )
     }
 }
