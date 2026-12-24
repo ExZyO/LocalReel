@@ -210,6 +210,20 @@ object YouTubeStreamEngine {
         var nextToken: String? = null
         when (node) {
             is JSONObject -> {
+                val lockup = node.optJSONObject("lockupViewModel")
+                if (lockup != null) {
+                    val vid = lockup.optString("contentId")
+                    val type = lockup.optString("contentType")
+                    if (vid.length == 11 && (type.isBlank() || type.contains("VIDEO")) && seenIds.add(vid)) {
+                        val meta = lockup.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel")
+                        val title = meta?.optJSONObject("title")?.optString("content").orEmpty().ifBlank { "Video ${out.size + 1}" }
+                        val rows = meta?.optJSONObject("metadata")?.optJSONObject("contentMetadataViewModel")?.optJSONArray("metadataRows")
+                        val channel = rows?.optJSONObject(0)?.optJSONArray("metadataParts")?.optJSONObject(0)
+                            ?.optJSONObject("text")?.optString("content").orEmpty().ifBlank { "YouTube" }
+                        out += buildVideoItem(vid, title, channel, lockupDurationMs(lockup), audioOnly, out.size)
+                    }
+                    return null
+                }
                 val pvr = node.optJSONObject("playlistVideoRenderer") ?: node.optJSONObject("playlistPanelVideoRenderer")
                 if (pvr != null) {
                     val vid = pvr.optString("videoId")
@@ -237,6 +251,21 @@ object YouTubeStreamEngine {
             }
         }
         return nextToken
+    }
+
+    private fun lockupDurationMs(lockup: JSONObject): Long {
+        val overlays = lockup.optJSONObject("contentImage")?.optJSONObject("thumbnailViewModel")?.optJSONArray("overlays") ?: return 0L
+        for (i in 0 until overlays.length()) {
+            val badges = overlays.optJSONObject(i)?.optJSONObject("thumbnailBottomOverlayViewModel")?.optJSONArray("badges") ?: continue
+            for (j in 0 until badges.length()) {
+                val text = badges.optJSONObject(j)?.optJSONObject("thumbnailBadgeViewModel")?.optString("text").orEmpty()
+                val parts = text.split(":").mapNotNull { it.toLongOrNull() }
+                if (parts.size in 2..3 && parts.size == text.count { it == ':' } + 1) {
+                    return parts.fold(0L) { acc, v -> acc * 60 + v } * 1000L
+                }
+            }
+        }
+        return 0L
     }
 
     private fun readRunsOrSimple(obj: JSONObject?): String {
