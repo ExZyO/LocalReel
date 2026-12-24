@@ -118,7 +118,7 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
                 activeBoundPath = path; activeMuted = isMuted; activeDsp = dspSettings
                 attachActiveListener(player)
                 player.volume = if (isMuted) 0f else 1f
-                if (kotlin.math.abs(player.playbackParameters.speed - playbackSpeed) > 0.01f || kotlin.math.abs(player.playbackParameters.pitch - (if (pitchFollowsSpeed) playbackSpeed else 1f)) > 0.01f) applySpeed(player, playbackSpeed)
+                if (kotlin.math.abs(player.playbackParameters.speed - playbackSpeed) > 0.01f || kotlin.math.abs(player.playbackParameters.pitch - (if (pitchFollowsSpeed) (1f + (playbackSpeed - 1f) * pitchAmount) else 1f)) > 0.01f) applySpeed(player, playbackSpeed)
                 if (shouldPlayActive && player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
                 player.playWhenReady = shouldPlayActive
                 processors[player]?.apply { updateSettings(if (isMuted) DspSettings() else dspSettings); setPlaybackSpeed(playbackSpeed) }
@@ -142,11 +142,14 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
     }
     fun isActiveSilent(path: String): Boolean = boundPlayers[path]?.let { processors[it]?.isCurrentlySilent == true } ?: false
     @Volatile var pitchFollowsSpeed: Boolean = false
+    @Volatile var pitchAmount: Float = 1f
+    @Volatile var slowReverbAmount: Float = 0.45f
+    fun setSlowReverbAmount(amount: Float) { slowReverbAmount = amount.coerceIn(0f, 1f); processors.values.forEach { it.setSlowReverbAmount(slowReverbAmount) } }
     fun applySpeed(player: ExoPlayer, speed: Float) {
         val sp = speed.coerceIn(0.25f, 4f)
         // pitch=speed = slowed style: tempo+pitch drop together, no time-stretch jitter
-        player.playbackParameters = androidx.media3.common.PlaybackParameters(sp, if (pitchFollowsSpeed) sp else 1f)
-        processors[player]?.setPlaybackSpeed(sp)
+        player.playbackParameters = androidx.media3.common.PlaybackParameters(sp, if (pitchFollowsSpeed) (1f + (sp - 1f) * pitchAmount).coerceIn(0.25f, 4f) else 1f)
+        processors[player]?.apply { setPlaybackSpeed(sp); setSlowReverbAmount(slowReverbAmount) }
     }
     fun setSpeedImmediate(path: String, speed: Float) { boundPlayers[path]?.let { applySpeed(it, speed) } }
 

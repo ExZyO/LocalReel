@@ -24,6 +24,8 @@ class ReelAudioProcessor : BaseAudioProcessor() {
     fun setReplayGainDb(gainDb: Float) { replayGainDb = gainDb.coerceIn(-18f, 18f) }
     @Volatile private var playbackSpeed: Float = 1f
     fun setPlaybackSpeed(speed: Float) { playbackSpeed = speed.coerceIn(0.25f, 4f) }
+    @Volatile private var slowReverbAmount: Float = 0.45f
+    fun setSlowReverbAmount(amount: Float) { slowReverbAmount = amount.coerceIn(0f, 1f) }
     @Volatile private var coeffsDirty: Boolean = true
     @Volatile private var resetPending: Boolean = false
     @Volatile var isCurrentlySilent: Boolean = false
@@ -105,7 +107,7 @@ class ReelAudioProcessor : BaseAudioProcessor() {
         val anyRg = abs(rgDb) > 0.05f
         val delayFrames = ((s.audioDelayMs.coerceIn(0, 500) * sampleRate) / 1000).coerceAtLeast(0)
 
-        val slowWet = (((0.9f - playbackSpeed) / 0.65f).coerceIn(0f, 1f)) * 0.18f
+        val slowWet = (((0.9f - playbackSpeed) / 0.65f).coerceIn(0f, 1f)) * 0.4f * slowReverbAmount
         if (!anyFilter && !anyPreamp && !anySpatial && !anyDyn && !anyRg && !s.skipSilence && delayFrames == 0 && slowWet <= 0.01f) {
             isCurrentlySilent = false
             if (limiterActive) { limiter.reset(); limiterActive = false }

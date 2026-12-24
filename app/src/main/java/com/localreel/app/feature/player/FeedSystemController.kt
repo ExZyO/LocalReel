@@ -146,10 +146,12 @@ fun FeedModalsHost(
     }
     if (modal == FeedModal.SPEED) {
         var pitchFollow by remember { mutableStateOf(playerPool.pitchFollowsSpeed) }
-        SpeedSelectorSheet(playbackSpeed, onSelectSpeed, onDismissAll, pitchFollow) { v ->
-            pitchFollow = v; playerPool.pitchFollowsSpeed = v
-            activeVideo?.let { playerPool.setSpeedImmediate(it.path, playbackSpeed) }
-        }
+        var pitchAmt by remember { mutableStateOf(playerPool.pitchAmount) }
+        var reverbAmt by remember { mutableStateOf(playerPool.slowReverbAmount) }
+        SpeedSelectorSheet(playbackSpeed, onSelectSpeed, onDismissAll, pitchFollow,
+            { v -> pitchFollow = v; playerPool.pitchFollowsSpeed = v; activeVideo?.let { playerPool.setSpeedImmediate(it.path, playbackSpeed) } },
+            pitchAmt, { v -> pitchAmt = v; playerPool.pitchAmount = v; activeVideo?.let { playerPool.setSpeedImmediate(it.path, playbackSpeed) } },
+            reverbAmt, { v -> reverbAmt = v; playerPool.setSlowReverbAmount(v) })
     }
     if (modal == FeedModal.EQ) {
         val eqImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
