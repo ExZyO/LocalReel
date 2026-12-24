@@ -211,8 +211,7 @@ fun VerticalFeedScreen(
             beyondViewportPageCount = 1, key = { idx -> queue.getOrNull(idx)?.path?.let { vm.stableKeyFor(it) } ?: idx }, modifier = Modifier.fillMaxSize()
         ) { page ->
             val item = queue.getOrNull(page) ?: return@VerticalPager
-            val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-            Box(modifier = Modifier.fillMaxSize().reelPagerTransform(pageOffset)) {
+            Box(modifier = Modifier.fillMaxSize().reelPagerTransform { (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction }) {
             FeedPageContent(
                 item, playerPool.getBoundPlayer(item.path), if (isInPipMode) AspectMode.FIT else aspectMode, ui.mirrored,
                 edgeGestures && (!edgeLandscapeOnly || isLandscapeNow), ui.isTouchLocked || isInPipMode, ui.uiHidden,
