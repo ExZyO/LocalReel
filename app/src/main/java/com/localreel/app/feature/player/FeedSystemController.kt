@@ -13,6 +13,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -142,7 +144,13 @@ fun FeedModalsHost(
             onDismissAll
         )
     }
-    if (modal == FeedModal.SPEED) SpeedSelectorSheet(playbackSpeed, onSelectSpeed, onDismissAll)
+    if (modal == FeedModal.SPEED) {
+        var pitchFollow by remember { mutableStateOf(playerPool.pitchFollowsSpeed) }
+        SpeedSelectorSheet(playbackSpeed, onSelectSpeed, onDismissAll, pitchFollow) { v ->
+            pitchFollow = v; playerPool.pitchFollowsSpeed = v
+            activeVideo?.let { playerPool.setSpeedImmediate(it.path, playbackSpeed) }
+        }
+    }
     if (modal == FeedModal.EQ) {
         val eqImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) scope.launch {

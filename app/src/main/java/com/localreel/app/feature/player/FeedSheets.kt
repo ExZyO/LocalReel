@@ -107,7 +107,7 @@ fun ChaptersSheet(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun SpeedSelectorSheet(currentSpeed: Float, onSelectSpeed: (Float) -> Unit, onDismiss: () -> Unit) {
+fun SpeedSelectorSheet(currentSpeed: Float, onSelectSpeed: (Float) -> Unit, onDismiss: () -> Unit, pitchFollowsSpeed: Boolean = false, onTogglePitch: (Boolean) -> Unit = {}) {
     val presets = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f, 4.0f)
     ReelSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -119,6 +119,8 @@ fun SpeedSelectorSheet(currentSpeed: Float, onSelectSpeed: (Float) -> Unit, onDi
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 presets.forEach { sp -> FlatToggleChip("${sp}x", kotlin.math.abs(currentSpeed - sp) < 0.04f) { onSelectSpeed(sp) } }
             }
+            FlatToggleChip("Slowed: pitch follows speed", pitchFollowsSpeed) { onTogglePitch(!pitchFollowsSpeed) }
+            Text(if (pitchFollowsSpeed) "Tempo + pitch drop together (slowed style), no jitter. Reverb smoothing under 0.9x." else "Pitch stays normal (time-stretch).", color = ReelColors.TextSecondary, fontSize = 11.sp)
         }
     }
 }
