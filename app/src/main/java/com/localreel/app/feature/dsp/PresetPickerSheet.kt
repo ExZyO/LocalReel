@@ -101,7 +101,7 @@ fun PresetPickerSheet(
                 }
             }
 
-            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
                 items(filtered, key = { "${it.isUser}_${it.category}_${it.name}" }) { preset ->
                     val curve = remember(preset) { EqCurveMath.evaluatePreset(preset) }
                     val selected = preset.name == activeName
