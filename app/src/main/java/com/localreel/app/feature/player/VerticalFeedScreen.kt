@@ -62,6 +62,8 @@ fun VerticalFeedScreen(
     val fillScreen by prefs.fillScreen.collectAsStateWithLifecycle()
     val edgeGestures by prefs.edgeGestures.collectAsStateWithLifecycle()
     val volumeBoost by prefs.volumeBoost.collectAsStateWithLifecycle()
+    val autoLevel by prefs.autoLevel.collectAsStateWithLifecycle()
+    val nightMode by prefs.nightMode.collectAsStateWithLifecycle()
 
     val queue = remember(request) { request.videos.toMutableStateList() }
     var activeSort by remember(request) { mutableStateOf(request.sortOption) }
@@ -129,10 +131,13 @@ fun VerticalFeedScreen(
     }
 
     val modalPaused = renameTarget != null || deleteTarget != null
-    LaunchedEffect(windowPaths, activeVideo?.path, isPaused, modalPaused, loopEnabled, effectiveSpeed, isMuted, volumeBoost, poolEpoch) {
+    LaunchedEffect(
+        windowPaths, activeVideo?.path, isPaused, modalPaused, loopEnabled,
+        effectiveSpeed, isMuted, volumeBoost, autoLevel, nightMode, poolEpoch
+    ) {
         playerPool.syncWindow(
             windowPaths, activeVideo?.path, !isPaused && !modalPaused,
-            loopEnabled, effectiveSpeed, isMuted, volumeBoost
+            loopEnabled, effectiveSpeed, isMuted, volumeBoost, autoLevel, nightMode
         )
     }
 
@@ -248,7 +253,7 @@ fun VerticalFeedScreen(
     }
 
     FeedDialogsHost(
-        activeVideo, activePlayer, playerPool, activeSort, volumeBoost, edgeGestures,
+        activeVideo, activePlayer, playerPool, activeSort, volumeBoost, autoLevel, nightMode, edgeGestures,
         showSortSheet, showTracksSheet, showBoostSheet, showInfoSheet, renameTarget, deleteTarget,
         onSelectSort = { newSort ->
             activeSort = newSort; prefs.setSortOption(newSort)
@@ -258,6 +263,8 @@ fun VerticalFeedScreen(
             poolEpoch++
         },
         onVolumeBoostChange = prefs::setVolumeBoost,
+        onAutoLevelChange = prefs::setAutoLevel,
+        onNightModeChange = prefs::setNightMode,
         onEdgeGesturesChange = prefs::setEdgeGestures,
         onConfirmRename = { target, newName ->
             renameTarget = null
