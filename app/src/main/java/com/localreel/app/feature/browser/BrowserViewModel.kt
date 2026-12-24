@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -88,7 +89,7 @@ class BrowserViewModel(
     val toasts: SharedFlow<BrowserToast> = _toasts.asSharedFlow()
 
     init {
-        val dataFlow = combine(repository.allVideosFlow, repository.allBookmarksFlow, prefs.rootFolders, currentDirFlow, categoryFlow) { e, b, r, d, c ->
+        val dataFlow = combine(repository.allVideosFlow.distinctUntilChanged(), repository.allBookmarksFlow.distinctUntilChanged(), prefs.rootFolders, currentDirFlow, categoryFlow) { e, b, r, d, c ->
             latestEntities = e
             latestBookmarkPaths = b.map { it.videoPath }.toSet()
             DataTuple(e, b, r, d, c)

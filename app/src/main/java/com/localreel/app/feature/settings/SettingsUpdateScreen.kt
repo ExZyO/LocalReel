@@ -88,7 +88,7 @@ fun SettingsUpdateScreen(prefs: AppPrefs, onManageFolders: () -> Unit, onRescan:
 
     Column(
         modifier = modifier.fillMaxSize().background(ReelColors.Background).verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp).padding(bottom = 120.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp).padding(bottom = 148.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Settings & GitHub Updater", color = ReelColors.TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold)

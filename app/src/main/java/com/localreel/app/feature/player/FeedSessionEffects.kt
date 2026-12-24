@@ -23,7 +23,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,26 +58,29 @@ fun FeedLifecycleSync(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    val latestVideo by rememberUpdatedState(activeVideo)
+    val latestBg by rememberUpdatedState(backgroundPlay)
+    val latestPip by rememberUpdatedState(isInPipMode)
+    val latestResume by rememberUpdatedState(onResumePool)
 
-    DisposableEffect(lifecycleOwner, backgroundPlay, isInPipMode) {
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            val inPipNow = isInPipMode || (StorageAccess.findActivity(context)?.isInPictureInPictureMode == true)
+            val inPipNow = latestPip || (StorageAccess.findActivity(context)?.isInPictureInPictureMode == true)
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
-                    activeVideo?.let { v ->
+                    latestVideo?.let { v ->
                         val pos = app.playerPool.getBoundPlayer(v.path)?.currentPosition ?: 0L
                         scope.launch { app.repository.saveProgress(v.path, pos) }
                     }
-                    if (!backgroundPlay && !inPipNow) app.playerPool.pauseAll()
-                    else if (backgroundPlay) BackgroundPlaybackService.startOrUpdate(context)
+                    if (!latestBg && !inPipNow) app.playerPool.pauseAll()
+                    else if (latestBg) BackgroundPlaybackService.startOrUpdate(context)
                 }
                 Lifecycle.Event.ON_STOP -> {
-                    // On Android, ON_STOP while inPipNow means user dismissed the PiP window (X)
-                    if (!backgroundPlay) app.playerPool.releaseAll()
+                    if (!latestBg) app.playerPool.releaseAll()
                 }
                 Lifecycle.Event.ON_START -> {
                     app.playerPool.reopenIfNeeded()
-                    onResumePool()
+                    latestResume()
                 }
                 else -> Unit
             }
@@ -83,8 +88,8 @@ fun FeedLifecycleSync(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            val inPipNow = isInPipMode || (StorageAccess.findActivity(context)?.isInPictureInPictureMode == true)
-            if (!backgroundPlay && !inPipNow) app.playerPool.releaseAll()
+            val inPipNow = latestPip || (StorageAccess.findActivity(context)?.isInPictureInPictureMode == true)
+            if (!latestBg && !inPipNow) app.playerPool.releaseAll()
         }
     }
 }

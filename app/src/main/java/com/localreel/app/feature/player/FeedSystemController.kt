@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -44,13 +45,18 @@ fun FeedSystemEffects(uiHidden: Boolean, isPaused: Boolean, orientationMode: Ori
     val context = LocalContext.current
     val view = LocalView.current
 
-    DisposableEffect(uiHidden, view) {
+    LaunchedEffect(uiHidden, view) {
         val window = StorageAccess.findActivity(context)?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (uiHidden) controller?.hide(WindowInsetsCompat.Type.systemBars())
         else controller?.show(WindowInsetsCompat.Type.systemBars())
-        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+    DisposableEffect(view) {
+        onDispose {
+            val window = StorageAccess.findActivity(context)?.window
+            window?.let { WindowCompat.getInsetsController(it, view) }?.show(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     DisposableEffect(isPaused) {

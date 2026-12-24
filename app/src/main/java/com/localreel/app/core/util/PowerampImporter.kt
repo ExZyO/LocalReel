@@ -214,8 +214,10 @@ object PowerampImporter {
 
                         if (exportType == 4 && lastPos > 0L) {
                             val posMs = if (lastPos < 86_400L) lastPos * 1000L else lastPos
-                            bookmarkDao.insert(BookmarkEntity(videoPath = local.path, videoName = local.name, positionMs = posMs, note = "Poweramp Bookmark", createdAt = System.currentTimeMillis()))
-                            importedBookmarks++
+                            if (bookmarkDao.countNearby(local.path, posMs) == 0) {
+                                bookmarkDao.insert(BookmarkEntity(videoPath = local.path, videoName = local.name, positionMs = posMs, note = "Poweramp Bookmark", createdAt = System.currentTimeMillis()))
+                                importedBookmarks++
+                            }
                         } else if (rating > 0 || playedTimes > 0 || lastPos > 0L) {
                             val nextRating = if (rating > 0) rating else local.rating
                             val nextPlays = maxOf(playedTimes, local.playCount)

@@ -16,26 +16,28 @@ val HOLD_SPEED_STEPS = floatArrayOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 
 private const val DEFAULT_HOLD_INDEX = 5 // 2.0x
 
 /**
- * Rock-solid gesture recognizer running on PointerEventPass.Initial:
- * - Press & hold anywhere (>240ms) -> 2.0x speed immediately; slide thumb ← → while holding to change speed (0.5x..4.0x)
- *   Checks SystemClock.uptimeMillis() BOTH on timeout AND on every 120/240Hz micro-jitter event.
- * - Outer Left 22% vertical drag -> Brightness (before VerticalPager claims touchSlop)
+ * Conflict-free gesture recognizer on PointerEventPass.Initial:
+ * - Hold anywhere (>240ms) -> 2.0x speed immediately; slide ← → to step 0.5x..4.0x
+ * - Outer Left 22% vertical drag -> Brightness
  * - Outer Right 22% vertical drag -> Volume (+ 100%..200% boost)
- * - Center 56% vertical drag -> VerticalPager scroll (unconsumed)
- * - Two-finger spread (>1.15x) hides UI; two-finger pinch (<0.85x) unhides UI
- * - Seeking & frame-by-frame scrubbing live exclusively in the progress bar.
+ * - Center 56% vertical drag -> VerticalPager video scroll
+ * - Two-finger pinch IN -> Poweramp interactive zoom-out exit back to Library
+ * - Single tap -> toggle UI visibility (handled in FeedPageContent)
+ * - Double tap Left / Center / Right -> -10s / Pause-Resume / +10s (handled in FeedPageContent)
  */
 suspend fun PointerInputScope.detectFeedGestures(
     edgeGesturesEnabled: Boolean,
     isTouchLocked: Boolean,
     uiHidden: Boolean,
-    onSetHidden: (Boolean) -> Unit,
+    onPinchExitProgress: (Float) -> Unit,
+    onPinchExitCommit: (Boolean) -> Unit,
     onHoldSpeedStart: (Float) -> Unit,
     onHoldSpeedChange: (Float) -> Unit,
     onHoldSpeedEnd: () -> Unit,
     onEdgeAdjustStart: (EdgeAdjustKind) -> Unit,
     onEdgeAdjustDelta: (EdgeAdjustKind, Float) -> Unit,
-    onEdgeAdjustEnd: () -> Unit
+    onEdgeAdjustEnd: () -> Unit,
+    onGestureConsumedEnd: () -> Unit
 ) {
     val touchSlop = viewConfiguration.touchSlop
     val edgeTriggerPx = minOf(8.dp.toPx(), touchSlop * 0.80f).coerceAtLeast(5f)
@@ -47,8 +49,8 @@ suspend fun PointerInputScope.detectFeedGestures(
         if (isTouchLocked) return@awaitEachGesture
 
         val isLandscape = size.width > size.height
-        val topExcludePx = if (uiHidden) 20.dp.toPx() else if (isLandscape) 48.dp.toPx() else 78.dp.toPx()
-        val bottomExcludePx = if (uiHidden) 20.dp.toPx() else if (isLandscape) 64.dp.toPx() else 104.dp.toPx()
+        val topExcludePx = if (uiHidden) 18.dp.toPx() else if (isLandscape) 48.dp.toPx() else 78.dp.toPx()
+        val bottomExcludePx = if (uiHidden) 18.dp.toPx() else if (isLandscape) 64.dp.toPx() else 104.dp.toPx()
         val startX = down.position.x
         val startY = down.position.y
         val inSafeBand = startY > topExcludePx && startY < (size.height - bottomExcludePx)
@@ -64,8 +66,7 @@ suspend fun PointerInputScope.detectFeedGestures(
         } else null
 
         var zoom = 1f
-        var multiTouchUsed = false
-        var uiActionFired = false
+        var pinchExiting = false
         var activeEdge: EdgeAdjustKind? = null
         var holdSpeedActive = false
         var holdSpeedIndex = DEFAULT_HOLD_INDEX
@@ -75,7 +76,7 @@ suspend fun PointerInputScope.detectFeedGestures(
 
         while (true) {
             val nowMs = SystemClock.uptimeMillis()
-            val canStartHold = !holdSpeedActive && activeEdge == null && !multiTouchUsed && !yieldedToPager && inSafeBand
+            val canStartHold = !holdSpeedActive && activeEdge == null && !pinchExiting && !yieldedToPager && inSafeBand
             val remaining = holdDeadlineMs - nowMs
 
             if (canStartHold && remaining <= 0L) {
@@ -86,49 +87,40 @@ suspend fun PointerInputScope.detectFeedGestures(
             }
 
             val event = if (canStartHold && remaining > 0L) {
-                withTimeoutOrNull(remaining) {
-                    awaitPointerEvent(PointerEventPass.Initial)
-                }
+                withTimeoutOrNull(remaining) { awaitPointerEvent(PointerEventPass.Initial) }
             } else {
                 awaitPointerEvent(PointerEventPass.Initial)
             }
 
             if (event == null) {
-                val stillOneDown = currentEvent.changes.count { it.pressed } == 1
-                if (stillOneDown) {
+                if (currentEvent.changes.count { it.pressed } == 1) {
                     holdSpeedActive = true
                     holdSpeedIndex = DEFAULT_HOLD_INDEX
                     holdOriginX = currentEvent.changes.firstOrNull()?.position?.x ?: startX
                     onHoldSpeedStart(HOLD_SPEED_STEPS[holdSpeedIndex])
                     continue
-                } else {
-                    break
-                }
+                } else break
             }
 
             val pressedCount = event.changes.count { it.pressed }
             if (pressedCount == 0) {
-                if (holdSpeedActive || activeEdge != null || uiActionFired) {
+                if (holdSpeedActive || activeEdge != null || pinchExiting) {
                     event.changes.forEach { it.consume() }
                 }
                 break
             }
 
-            if (uiActionFired) {
+            // Two-finger pinch IN = Poweramp interactive zoom-out exit to Library
+            if (pressedCount >= 2 && activeEdge == null && !holdSpeedActive) {
+                pinchExiting = true
+                zoom = (zoom * event.calculateZoom()).coerceIn(0.45f, 1.15f)
+                val exitProgress = ((1f - zoom) / 0.28f).coerceIn(0f, 1f)
+                onPinchExitProgress(exitProgress)
                 event.changes.forEach { it.consume() }
                 continue
             }
 
-            if (pressedCount >= 2 && activeEdge == null && !holdSpeedActive) {
-                multiTouchUsed = true
-                zoom *= event.calculateZoom()
-                if (zoom > 1.15f) { onSetHidden(true); uiActionFired = true }
-                else if (zoom < 0.85f) { onSetHidden(false); uiActionFired = true }
-                if (uiActionFired || abs(zoom - 1f) > 0.05f) event.changes.forEach { it.consume() }
-                continue
-            }
-
-            if (multiTouchUsed) {
+            if (pinchExiting) {
                 event.changes.forEach { it.consume() }
                 continue
             }
@@ -175,7 +167,17 @@ suspend fun PointerInputScope.detectFeedGestures(
             }
         }
 
-        if (holdSpeedActive) onHoldSpeedEnd()
-        if (activeEdge != null) onEdgeAdjustEnd()
+        if (pinchExiting) {
+            onPinchExitCommit(zoom < 0.80f)
+            onGestureConsumedEnd()
+        }
+        if (holdSpeedActive) {
+            onHoldSpeedEnd()
+            onGestureConsumedEnd()
+        }
+        if (activeEdge != null) {
+            onEdgeAdjustEnd()
+            onGestureConsumedEnd()
+        }
     }
 }

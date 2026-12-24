@@ -56,7 +56,7 @@ fun TextureVideoSurface(
     var videoWidth by remember { mutableIntStateOf(0) }
     var videoHeight by remember { mutableIntStateOf(0) }
     var pixelRatio by remember { mutableFloatStateOf(1f) }
-    var firstFrameRendered by remember(posterPath) { mutableStateOf(false) }
+    var firstFrameRendered by remember(posterPath, player) { mutableStateOf(false) }
 
     LaunchedEffect(player, posterPath) {
         val vs = player?.videoSize

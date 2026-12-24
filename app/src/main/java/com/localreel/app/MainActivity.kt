@@ -232,11 +232,11 @@ private fun LocalReelRoot(
         targetState = activeFeed,
         transitionSpec = {
             if (targetState != null) {
-                (fadeIn(tween(200)) + scaleIn(tween(220), initialScale = 0.90f)) togetherWith
-                    (fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 1.05f))
+                (fadeIn(tween(210)) + scaleIn(tween(240), initialScale = 0.84f)) togetherWith
+                    (fadeOut(tween(160)) + scaleOut(tween(200), targetScale = 1.08f))
             } else {
-                (fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 1.04f)) togetherWith
-                    (fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.90f))
+                (fadeIn(tween(210)) + scaleIn(tween(240), initialScale = 1.08f)) togetherWith
+                    (fadeOut(tween(180)) + scaleOut(tween(210), targetScale = 0.84f))
             }
         },
         label = "playerZoomMorph"

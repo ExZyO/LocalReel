@@ -15,6 +15,9 @@ interface BookmarkDao {
     @Query("SELECT * FROM bookmarks WHERE videoPath = :path ORDER BY positionMs ASC")
     fun observeForVideo(path: String): Flow<List<BookmarkEntity>>
 
+    @Query("SELECT COUNT(*) FROM bookmarks WHERE videoPath = :path AND ABS(positionMs - :posMs) < 1500")
+    suspend fun countNearby(path: String, posMs: Long): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: BookmarkEntity): Long
 

@@ -164,7 +164,7 @@ object VideoQueryHelper {
         val grouped = LinkedHashMap<String, MutableList<VideoEntity>>()
         if (currentDir == null) {
             roots.forEach { grouped.putIfAbsent(it, ArrayList()) }
-            for (v in all) if (v.rootPath in grouped) grouped[v.rootPath]!!.add(v)
+            for (v in all) grouped[v.rootPath]?.add(v)
         } else {
             val prefix = "$currentDir${File.separator}"
             for (v in all) {

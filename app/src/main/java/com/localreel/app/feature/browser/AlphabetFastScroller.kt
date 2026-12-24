@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,12 +28,13 @@ private val ALPHABET = listOf('A','B','C','D','E','F','G','H','I','J','K','L','M
 @Composable
 fun AlphabetFastScroller(activeChar: Char?, onSelectChar: (Char) -> Unit, modifier: Modifier = Modifier) {
     var heightPx by remember { mutableIntStateOf(1) }
+    val latestSelect by rememberUpdatedState(onSelectChar)
     fun charForY(y: Float): Char = ALPHABET[((y / heightPx.coerceAtLeast(1)).coerceIn(0f, 0.999f) * ALPHABET.size).toInt()]
 
     Column(
         modifier = modifier.width(24.dp).fillMaxHeight().padding(vertical = 8.dp).onSizeChanged { heightPx = it.height }
-            .pointerInput(Unit) { detectTapGestures { offset -> onSelectChar(charForY(offset.y)) } }
-            .pointerInput(Unit) { detectVerticalDragGestures { change, _ -> change.consume(); onSelectChar(charForY(change.position.y)) } },
+            .pointerInput(Unit) { detectTapGestures { offset -> latestSelect(charForY(offset.y)) } }
+            .pointerInput(Unit) { detectVerticalDragGestures { change, _ -> change.consume(); latestSelect(charForY(change.position.y)) } },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly
     ) {

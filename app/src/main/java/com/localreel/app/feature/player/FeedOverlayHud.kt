@@ -53,6 +53,8 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -92,7 +94,7 @@ fun FeedOverlayHud(
     abLabel: String?, sleepMinutesLeft: Int?, currentChapterTitle: String?,
     chapterCount: Int, chapterFractions: List<Float>, waveformBars: FloatArray?,
     positionMs: Long, durationMs: Long, isScrubbing: Boolean,
-    onBack: () -> Unit, onOpenSort: () -> Unit, onEnterPip: () -> Unit,
+    onBack: () -> Unit, onHeaderDragExitProgress: (Float) -> Unit, onHeaderDragExitEnd: (Boolean) -> Unit, onOpenSort: () -> Unit, onEnterPip: () -> Unit,
     onToggleBackgroundPlay: () -> Unit, onOpenSpeed: () -> Unit, onOpenEq: () -> Unit,
     onToggleLoop: () -> Unit, onToggleMute: () -> Unit, onToggleNightMode: () -> Unit,
     onToggleSkipSilence: () -> Unit, onToggleMirror: () -> Unit, onCycleAbRepeat: () -> Unit,
@@ -111,6 +113,8 @@ fun FeedOverlayHud(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isLandscape = maxWidth > maxHeight
 
+        val latestDragProgress by rememberUpdatedState(onHeaderDragExitProgress)
+        val latestDragEnd by rememberUpdatedState(onHeaderDragExitEnd)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -118,6 +122,21 @@ fun FeedOverlayHud(
                 .background(Brush.verticalGradient(listOf(Color(0xC8000000), Color.Transparent)))
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.displayCutout)
+                .pointerInput(Unit) {
+                    var dragY = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { dragY = 0f },
+                        onVerticalDrag = { change, amount ->
+                            if (dragY + amount > 0f) {
+                                change.consume()
+                                dragY = (dragY + amount).coerceAtLeast(0f)
+                                latestDragProgress((dragY / 320f).coerceIn(0f, 1f))
+                            }
+                        },
+                        onDragEnd = { latestDragEnd(dragY > 130f); dragY = 0f },
+                        onDragCancel = { latestDragEnd(false); dragY = 0f }
+                    )
+                }
                 .padding(horizontal = 6.dp, vertical = 4.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -253,6 +272,7 @@ private fun QuickChip(icon: ImageVector, label: String, active: Boolean, onClick
 @Composable
 private fun ScrubbableStarRating(rating: Int, onRate: (Int) -> Unit) {
     var widthPx by remember { androidx.compose.runtime.mutableIntStateOf(1) }
+    val latestOnRate by rememberUpdatedState(onRate)
     Row(
         modifier = Modifier
             .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
@@ -260,7 +280,7 @@ private fun ScrubbableStarRating(rating: Int, onRate: (Int) -> Unit) {
                 detectHorizontalDragGestures { change, _ ->
                     change.consume()
                     val stars = ((change.position.x / widthPx.toFloat()) * 5f).toInt().coerceIn(0, 4) + 1
-                    onRate(stars)
+                    latestOnRate(stars)
                 }
             },
         horizontalArrangement = Arrangement.spacedBy(2.dp),

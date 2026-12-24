@@ -64,7 +64,7 @@ fun EqualizerScreen(
 
     val curveDb = remember(dsp) { EqCurveMath.evaluateDsp(dsp) }
 
-    Column(modifier = modifier.fillMaxSize().background(ReelColors.Background).padding(bottom = 112.dp)) {
+    Column(modifier = modifier.fillMaxSize().background(ReelColors.Background).padding(bottom = 136.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,

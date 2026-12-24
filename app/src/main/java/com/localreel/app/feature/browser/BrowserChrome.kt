@@ -10,8 +10,10 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,17 +28,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CreateNewFolder
-import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,15 +45,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -76,10 +73,41 @@ import kotlin.math.abs
 
 @Composable
 fun BrowserTopBar(
-    title: String, breadcrumb: String, showBack: Boolean,
-    onBack: () -> Unit, onOpenLibraryHome: () -> Unit, onOpenViewOptions: () -> Unit, onAddFolder: () -> Unit
+    title: String,
+    breadcrumb: String,
+    showBack: Boolean,
+    onBack: () -> Unit,
+    onDragUpProgress: (Float) -> Unit,
+    onDragUpEnd: (Boolean) -> Unit,
+    onOpenLibraryHome: () -> Unit,
+    onOpenViewOptions: () -> Unit,
+    onAddFolder: () -> Unit
 ) {
-    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val latestProg by rememberUpdatedState(onDragUpProgress)
+    val latestEnd by rememberUpdatedState(onDragUpEnd)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(showBack) {
+                if (!showBack) return@pointerInput
+                var dy = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { dy = 0f },
+                    onVerticalDrag = { change, amount ->
+                        if (dy + amount > 0f) {
+                            change.consume()
+                            dy = (dy + amount).coerceAtLeast(0f)
+                            latestProg((dy / 220f).coerceIn(0f, 1f))
+                        }
+                    },
+                    onDragEnd = { latestEnd(dy > 90f); dy = 0f },
+                    onDragCancel = { latestEnd(false); dy = 0f }
+                )
+            }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         if (showBack) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = ReelColors.TextPrimary) }
         else IconButton(onClick = onOpenLibraryHome) { Icon(Icons.Rounded.GridView, "Library", tint = ReelColors.Accent) }
         Column(modifier = Modifier.weight(1f).padding(horizontal = 2.dp)) {
@@ -93,9 +121,15 @@ fun BrowserTopBar(
 
 @Composable
 fun PowerampBottomDock(
-    activeTab: MainTab, nowPlayingVideo: VideoItem?, isPlayingNow: Boolean, hasUpdateBadge: Boolean = false,
-    onSelectTab: (MainTab) -> Unit, onMiniPlayerClick: () -> Unit,
-    onMiniPlayPause: () -> Unit, onMiniSkip: (Int) -> Unit, onMiniDismiss: () -> Unit,
+    activeTab: MainTab,
+    nowPlayingVideo: VideoItem?,
+    isPlayingNow: Boolean,
+    hasUpdateBadge: Boolean = false,
+    onSelectTab: (MainTab) -> Unit,
+    onMiniPlayerClick: () -> Unit,
+    onMiniPlayPause: () -> Unit,
+    onMiniSkip: (Int) -> Unit,
+    onMiniDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -107,16 +141,24 @@ fun PowerampBottomDock(
     val animX by animateFloatAsState(dragX, spring(stiffness = Spring.StiffnessMediumLow), label = "miniX")
     val animY by animateFloatAsState(dragY, spring(stiffness = Spring.StiffnessMediumLow), label = "miniY")
 
-    Column(modifier = modifier.fillMaxWidth().background(ReelColors.Surface.copy(alpha = 0.97f)).windowInsetsPadding(WindowInsets.navigationBars)) {
-        HorizontalDivider(color = ReelColors.Border)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+    ) {
         if (nowPlayingVideo != null) {
             Surface(
-                color = ReelColors.SurfaceElevated, shape = RoundedCornerShape(0.dp),
+                color = Color(0xE0181F30),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .border(1.dp, ReelColors.Border, RoundedCornerShape(10.dp))
                     .graphicsLayer {
                         translationX = animX.coerceIn(-90f, 90f)
-                        translationY = animY.coerceIn(-48f, 32f)
+                        translationY = animY.coerceIn(-56f, 34f)
+                        val lift = 1f + (-animY / 420f).coerceIn(0f, 0.06f)
+                        scaleX = lift; scaleY = lift
                     }
                     .pointerInput(nowPlayingVideo.path) {
                         var totalX = 0f; var totalY = 0f
@@ -129,10 +171,10 @@ fun PowerampBottomDock(
                             },
                             onDragEnd = {
                                 when {
-                                    totalY < -64f && abs(totalY) > abs(totalX) -> { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); latestClick() }
-                                    totalY > 72f && abs(totalY) > abs(totalX) -> { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); latestDismiss() }
-                                    totalX < -72f -> { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); latestSkip(1) }
-                                    totalX > 72f -> { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); latestSkip(-1) }
+                                    totalY < -56f && abs(totalY) > abs(totalX) -> { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); latestClick() }
+                                    totalY > 68f && abs(totalY) > abs(totalX) -> { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); latestDismiss() }
+                                    totalX < -68f -> { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); latestSkip(1) }
+                                    totalX > 68f -> { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); latestSkip(-1) }
                                 }
                                 dragX = 0f; dragY = 0f
                             },
@@ -141,8 +183,8 @@ fun PowerampBottomDock(
                     }
                     .clickable(onClick = onMiniPlayerClick)
             ) {
-                Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)).background(ReelColors.PlaceholderBg)) {
+                Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(modifier = Modifier.size(38.dp).clip(RoundedCornerShape(6.dp)).background(ReelColors.PlaceholderBg)) {
                         WaveformPlaceholder(Modifier.fillMaxSize())
                         VideoThumbImage(nowPlayingVideo.path, nowPlayingVideo.thumbKey, Modifier.fillMaxSize(), sizePx = 120)
                     }
@@ -155,34 +197,21 @@ fun PowerampBottomDock(
                     ) { vid ->
                         Column {
                             Text(vid.displayName, color = ReelColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${vid.parentName} • Swipe ↑ open  ← → skip", color = ReelColors.TextSecondary, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(vid.parentName, color = ReelColors.TextSecondary, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    IconButton(onClick = onMiniPlayPause, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onMiniPlayPause, modifier = Modifier.size(34.dp)) {
                         Icon(if (isPlayingNow) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/Pause", tint = ReelColors.Accent)
                     }
                 }
             }
         }
-        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            DockIcon(Icons.Rounded.GridView, "Library", activeTab == MainTab.LIBRARY) { onSelectTab(MainTab.LIBRARY) }
-            DockIcon(Icons.Rounded.Equalizer, "EQ & DSP", activeTab == MainTab.EQUALIZER) { onSelectTab(MainTab.EQUALIZER) }
-            DockIcon(Icons.Rounded.Search, "Search", activeTab == MainTab.SEARCH) { onSelectTab(MainTab.SEARCH) }
-            DockIcon(Icons.Rounded.Menu, "Settings", activeTab == MainTab.SETTINGS, showDot = hasUpdateBadge) { onSelectTab(MainTab.SETTINGS) }
-        }
-    }
-}
 
-@Composable
-private fun DockIcon(icon: ImageVector, desc: String, selected: Boolean, showDot: Boolean = false, onClick: () -> Unit) {
-    val scale by animateFloatAsState(if (selected) 1.12f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "dockScale")
-    IconButton(onClick = onClick, modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
-        Box {
-            Icon(icon, desc, tint = if (selected) ReelColors.Accent else ReelColors.TextSecondary, modifier = Modifier.size(24.dp))
-            if (showDot) {
-                Box(modifier = Modifier.align(Alignment.TopEnd).size(8.dp).background(ReelColors.AccentGreen, CircleShape))
-            }
-        }
+        LiquidGlassNavBar(
+            activeTab = activeTab,
+            hasUpdateBadge = hasUpdateBadge,
+            onSelectTab = onSelectTab
+        )
     }
 }
 

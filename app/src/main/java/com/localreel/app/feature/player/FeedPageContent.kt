@@ -1,10 +1,16 @@
 package com.localreel.app.feature.player
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -21,9 +27,11 @@ fun FeedPageContent(
     edgeGesturesEnabled: Boolean,
     isTouchLocked: Boolean,
     uiHidden: Boolean,
-    onTapTogglePlay: () -> Unit,
+    onSingleTapToggleUi: () -> Unit,
+    onDoubleTapCenterPlayPause: () -> Unit,
     onDoubleTapSeek: (Int) -> Unit,
-    onSetUiHidden: (Boolean) -> Unit,
+    onPinchExitProgress: (Float) -> Unit,
+    onPinchExitCommit: (Boolean) -> Unit,
     onHoldSpeedStart: (Float) -> Unit,
     onHoldSpeedChange: (Float) -> Unit,
     onHoldSpeedEnd: () -> Unit,
@@ -33,6 +41,11 @@ fun FeedPageContent(
     onSubtitleCue: (String) -> Unit,
     onVideoDimensions: (Int, Int) -> Unit
 ) {
+    var lastConsumedGestureMs by remember { mutableLongStateOf(0L) }
+    val latestSingleTap by rememberUpdatedState(onSingleTapToggleUi)
+    val latestCenterDoubleTap by rememberUpdatedState(onDoubleTapCenterPlayPause)
+    val latestSeekDoubleTap by rememberUpdatedState(onDoubleTapSeek)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -42,20 +55,32 @@ fun FeedPageContent(
                     edgeGesturesEnabled = edgeGesturesEnabled,
                     isTouchLocked = isTouchLocked,
                     uiHidden = uiHidden,
-                    onSetHidden = onSetUiHidden,
+                    onPinchExitProgress = onPinchExitProgress,
+                    onPinchExitCommit = onPinchExitCommit,
                     onHoldSpeedStart = onHoldSpeedStart,
                     onHoldSpeedChange = onHoldSpeedChange,
                     onHoldSpeedEnd = onHoldSpeedEnd,
                     onEdgeAdjustStart = onEdgeStart,
                     onEdgeAdjustDelta = onEdgeDelta,
-                    onEdgeAdjustEnd = onEdgeEnd
+                    onEdgeAdjustEnd = onEdgeEnd,
+                    onGestureConsumedEnd = { lastConsumedGestureMs = SystemClock.uptimeMillis() }
                 )
             }
             .pointerInput(item.path, isTouchLocked) {
                 detectTapGestures(
-                    onTap = { onTapTogglePlay() },
+                    onTap = {
+                        if (!isTouchLocked && SystemClock.uptimeMillis() - lastConsumedGestureMs > 140L) {
+                            latestSingleTap()
+                        }
+                    },
                     onDoubleTap = { offset ->
-                        if (!isTouchLocked) onDoubleTapSeek(if (offset.x < size.width / 2f) -10 else 10)
+                        if (isTouchLocked) return@detectTapGestures
+                        val ratioX = offset.x / size.width.coerceAtLeast(1).toFloat()
+                        when {
+                            ratioX < 0.30f -> latestSeekDoubleTap(-10)
+                            ratioX > 0.70f -> latestSeekDoubleTap(10)
+                            else -> latestCenterDoubleTap()
+                        }
                     }
                 )
             }

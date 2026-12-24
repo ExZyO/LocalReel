@@ -30,7 +30,10 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import com.localreel.app.core.util.Formatters
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +54,6 @@ fun BrowserMediaContent(
     state: BrowserUiState,
     gridState: LazyGridState,
     listState: LazyListState,
-    activeChar: Char?,
     bottomDockHeight: Dp,
     onRefresh: () -> Unit,
     onPinchZoomStep: (Boolean) -> Unit,
@@ -68,7 +70,19 @@ fun BrowserMediaContent(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val latestPinch by rememberUpdatedState(onPinchZoomStep)
     var livePinchScale by remember { mutableFloatStateOf(1f) }
+    val activeChar by remember(state.snapshot.folders, state.snapshot.videos, state.layoutMode) {
+        derivedStateOf {
+            val first = if (state.layoutMode == LayoutMode.GRID) gridState.firstVisibleItemIndex else listState.firstVisibleItemIndex
+            val fCount = state.snapshot.folders.size
+            when {
+                first < fCount -> Formatters.indexBucket(state.snapshot.folders[first].name)
+                first - fCount in state.snapshot.videos.indices -> Formatters.indexBucket(state.snapshot.videos[first - fCount].displayName)
+                else -> null
+            }
+        }
+    }
     val animatedScale by animateFloatAsState(
         targetValue = livePinchScale,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
@@ -91,11 +105,11 @@ fun BrowserMediaContent(
                                 zoom *= ev.calculateZoom()
                                 livePinchScale = zoom.coerceIn(0.88f, 1.12f)
                                 if (!fired && zoom > 1.20f) {
-                                    onPinchZoomStep(true)
+                                    latestPinch(true)
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     fired = true
                                 } else if (!fired && zoom < 0.82f) {
-                                    onPinchZoomStep(false)
+                                    latestPinch(false)
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     fired = true
                                 }

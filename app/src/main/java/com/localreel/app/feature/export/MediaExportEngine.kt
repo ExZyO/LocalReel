@@ -97,6 +97,7 @@ object MediaExportEngine {
                     info.size = extractor.readSampleData(buffer, 0)
                     if (info.size < 0) break
                     val sampleTimeUs = extractor.sampleTime
+                    if (sampleTimeUs < 0L) { extractor.advance(); continue }
                     if (sampleTimeUs > endUs) break
                     val srcTrack = extractor.sampleTrackIndex
                     val dstTrack = trackMap[srcTrack]
@@ -110,6 +111,9 @@ object MediaExportEngine {
                     extractor.advance()
                 }
                 muxer.stop()
+            } catch (t: Throwable) {
+                runCatching { outFile.delete() }
+                throw t
             } finally {
                 runCatching { muxer?.release() }
                 runCatching { extractor.release() }
@@ -167,6 +171,9 @@ object MediaExportEngine {
                     }
                     encoder.finish()
                 }
+            } catch (t: Throwable) {
+                runCatching { outFile.delete() }
+                throw t
             } finally {
                 runCatching { retriever.release() }
             }
