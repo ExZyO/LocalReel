@@ -70,7 +70,7 @@ suspend fun PointerInputScope.detectFeedGestures(
         val bottomExcludePx = if (uiHidden) 18.dp.toPx() else if (isLandscape) 64.dp.toPx() else 104.dp.toPx()
         val startX = down.position.x; val startY = down.position.y
         val inSafeBand = startY > topExcludePx && startY < (size.height - bottomExcludePx)
-        val edgeWidthPx = if (isLandscape) minOf(size.width * 0.16f, 84.dp.toPx()).coerceAtLeast(48.dp.toPx()) else minOf(size.width * 0.09f, 36.dp.toPx()).coerceAtLeast(24.dp.toPx())
+        val edgeWidthPx = if (isLandscape) minOf(size.width * 0.22f, 110.dp.toPx()).coerceAtLeast(64.dp.toPx()) else minOf(size.width * 0.18f, 72.dp.toPx()).coerceAtLeast(48.dp.toPx())
         val minVerticalRatio = if (isLandscape) 1.5f else 2.0f
 
         val edgeCandidate: EdgeAdjustKind? = if (edgeGesturesEnabled && inSafeBand) {
