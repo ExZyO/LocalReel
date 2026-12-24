@@ -72,7 +72,7 @@ class ReelAudioProcessor : BaseAudioProcessor() {
     override fun onFlush() { performResetOnAudioThread() }
     override fun onReset() {
         performResetOnAudioThread()
-        delayBuf = FloatArray(0); delayBufFrames = 0
+        delayBuf = FloatArray(0); delayBufFrames = 0; combBufs = emptyArray(); combPos = IntArray(0)
         limiter.release(); limiterActive = false
     }
 

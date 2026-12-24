@@ -145,9 +145,9 @@ fun FeedModalsHost(
         )
     }
     if (modal == FeedModal.SPEED) {
-        var pitchFollow by remember { mutableStateOf(playerPool.pitchFollowsSpeed) }
-        var pitchAmt by remember { mutableStateOf(playerPool.pitchAmount) }
-        var reverbAmt by remember { mutableStateOf(playerPool.slowReverbAmount) }
+        var pitchFollow by remember(modal) { mutableStateOf(playerPool.pitchFollowsSpeed) }
+        var pitchAmt by remember(modal) { mutableStateOf(playerPool.pitchAmount) }
+        var reverbAmt by remember(modal) { mutableStateOf(playerPool.slowReverbAmount) }
         SpeedSelectorSheet(playbackSpeed, onSelectSpeed, onDismissAll, pitchFollow,
             { v -> pitchFollow = v; playerPool.pitchFollowsSpeed = v; activeVideo?.let { playerPool.setSpeedImmediate(it.path, playbackSpeed) } },
             pitchAmt, { v -> pitchAmt = v; playerPool.pitchAmount = v; activeVideo?.let { playerPool.setSpeedImmediate(it.path, playbackSpeed) } },
