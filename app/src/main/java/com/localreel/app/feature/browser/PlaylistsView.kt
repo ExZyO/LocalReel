@@ -75,16 +75,16 @@ fun PlaylistsListView(
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             val sx = down.position.x; val sy = down.position.y; var mode = 0; var prog = 0f; var vel = 0f
             while (true) {
-                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                val ev = awaitPointerEvent(PointerEventPass.Final)
                 if (ev.changes.none { it.pressed }) { if (mode == 2 || mode == 3) ev.changes.forEach { it.consume() }; break }
                 val ch = ev.changes.first(); val dx = ch.position.x - sx; val dy = ch.position.y - sy
                 if (mode == 0) {
-                    if (abs(dy) > slop && abs(dy) >= abs(dx) * 0.9f) mode = 1
-                    else if (dx > slop * 1.05f && abs(dx) > abs(dy) * 1.45f) mode = 2
-                    else if (dx < -slop * 1.05f && abs(dx) > abs(dy) * 1.45f && lCanEnter) mode = 3
+                    if (abs(dy) > slop && abs(dy) >= abs(dx) * 0.95f) mode = 1
+                    else if (dx > slop && abs(dx) > abs(dy) * 1.2f) mode = 2
+                    else if (dx < -slop && abs(dx) > abs(dy) * 1.2f && lCanEnter) mode = 3
                 }
-                if (mode == 2) { ch.consume(); vel = ch.positionChange().x; prog = (dx / (size.width * 0.46f).coerceAtLeast(180f)).coerceIn(0f, 1f); lBackP(prog) }
-                else if (mode == 3) { ch.consume(); vel = -ch.positionChange().x; prog = (-dx / (size.width * 0.46f).coerceAtLeast(180f)).coerceIn(0f, 1f); lEntP(prog) }
+                if (mode == 2) { ch.consume(); vel = ch.positionChange().x; prog = (dx / (size.width * 0.42f).coerceAtLeast(160f)).coerceIn(0f, 1f); lBackP(prog) }
+                else if (mode == 3) { ch.consume(); vel = -ch.positionChange().x; prog = (-dx / (size.width * 0.42f).coerceAtLeast(160f)).coerceIn(0f, 1f); lEntP(prog) }
             }
             if (mode == 2) lBackE(prog > 0.25f || vel > 15f)
             if (mode == 3) lEntE(prog > 0.24f || vel > 15f)

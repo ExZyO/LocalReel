@@ -127,7 +127,7 @@ fun BrowserMediaContent(
                     var prog = 0f; var lastVel = 0f
 
                     while (true) {
-                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                        val ev = awaitPointerEvent(PointerEventPass.Final)
                         val pressed = ev.changes.count { it.pressed }
                         if (pressed == 0) {
                             if (mode in 2..4 || pinchFired) ev.changes.forEach { it.consume() }
@@ -148,19 +148,18 @@ fun BrowserMediaContent(
                         val delta = ch.positionChange()
 
                         if (mode == 0) {
-                            if (dy > slop * 1.05f && dy > abs(dx) * 1.35f && atTopOnDown && latestCanBack) {
-                                // Exact Poweramp Pull-Down-At-Top gesture to step UP one hierarchy level!
+                            if (dy > slop && dy > abs(dx) * 1.25f && atTopOnDown && latestCanBack) {
                                 mode = 4
-                            } else if (abs(dy) > slop && abs(dy) >= abs(dx) * 0.9f) {
+                            } else if (abs(dy) > slop && abs(dy) >= abs(dx) * 0.95f) {
                                 mode = 1
-                            } else if (abs(dx) > slop * 1.05f && abs(dx) > abs(dy) * 1.45f) {
-                                mode = if (dx > 0f && latestCanBack) 2 else if (dx < 0f && latestCanEnter) 3 else if (dx > 0f && latestCanEnter) 3 else 1
+                            } else if (abs(dx) > slop && abs(dx) > abs(dy) * 1.2f) {
+                                mode = if (dx < 0f && latestCanEnter) 3 else if (dx > 0f && latestCanBack) 2 else 1
                             }
                         }
                         when (mode) {
-                            2 -> { ch.consume(); lastVel = delta.x; prog = (dx / (size.width * 0.46f).coerceAtLeast(180f)).coerceIn(0f, 1f); latestBackProg(prog) }
-                            3 -> { ch.consume(); lastVel = -delta.x; prog = (-dx / (size.width * 0.46f).coerceAtLeast(180f)).coerceIn(0f, 1f); latestEnterProg(prog) }
-                            4 -> { ch.consume(); lastVel = delta.y; prog = (dy / (size.height * 0.28f).coerceAtLeast(180f)).coerceIn(0f, 1f); latestBackProg(prog) }
+                            2 -> { ch.consume(); lastVel = delta.x; prog = (dx / (size.width * 0.42f).coerceAtLeast(160f)).coerceIn(0f, 1f); latestBackProg(prog) }
+                            3 -> { ch.consume(); lastVel = -delta.x; prog = (abs(dx) / (size.width * 0.42f).coerceAtLeast(160f)).coerceIn(0f, 1f); latestEnterProg(prog) }
+                            4 -> { ch.consume(); lastVel = delta.y; prog = (dy / (size.height * 0.25f).coerceAtLeast(160f)).coerceIn(0f, 1f); latestBackProg(prog) }
                         }
                     }
 
