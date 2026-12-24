@@ -93,7 +93,8 @@ fun BrowserMediaContent(
     val latestMode by rememberUpdatedState(state.layoutMode)
 
     var livePinchScale by remember { mutableFloatStateOf(1f) }
-    val animatedScale by animateFloatAsState(livePinchScale, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium), label = "pinchScale")
+    val monthFormatter = remember { java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.US) }
+    val animatedScaleState = animateFloatAsState(livePinchScale, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium), label = "pinchScale")
 
     val contentBlock: @Composable () -> Unit = {
     Box(
@@ -162,7 +163,7 @@ fun BrowserMediaContent(
             targetState = state.layoutMode to state.gridColumns,
             transitionSpec = { (fadeIn(ReelTransitions.springSpec) + scaleIn(ReelTransitions.springSpec, initialScale = 0.86f)) togetherWith (fadeOut(ReelTransitions.settleSpec) + scaleOut(ReelTransitions.settleSpec, targetScale = 1.10f)) },
             label = "layoutMorph",
-            modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = animatedScale; scaleY = animatedScale }
+            modifier = Modifier.fillMaxSize().graphicsLayer { val sc = animatedScaleState.value; scaleX = sc; scaleY = sc }
         ) { (mode, cols) ->
             if (mode == LayoutMode.GRID) {
                 LazyVerticalGrid(
@@ -218,7 +219,7 @@ fun BrowserMediaContent(
                     com.localreel.app.core.model.SortOption.NAME ->
                         name.trim().firstOrNull()?.let { if (it.isLetter()) it.uppercaseChar().toString() else "#" } ?: "#"
                     com.localreel.app.core.model.SortOption.MODIFIED ->
-                        if (modified > 0L) java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.US).format(java.util.Date(modified)) else "Recent"
+                        if (modified > 0L) monthFormatter.format(java.util.Date(modified)) else "Recent"
                     else -> "${idx + 1} / ${fCount + state.snapshot.videos.size}"
                 }
             },
