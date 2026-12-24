@@ -143,13 +143,13 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
     fun isActiveSilent(path: String): Boolean = boundPlayers[path]?.let { processors[it]?.isCurrentlySilent == true } ?: false
     @Volatile var pitchFollowsSpeed: Boolean = false
     @Volatile var pitchAmount: Float = 1f
-    @Volatile var slowReverbAmount: Float = 0.45f
-    fun setSlowReverbAmount(amount: Float) { slowReverbAmount = amount.coerceIn(0f, 1f); processors.values.forEach { it.setSlowReverbAmount(slowReverbAmount) } }
+    @Volatile var slowReverbAmt: Float = 0.45f
+    fun setSlowReverbAmount(amount: Float) { slowReverbAmt = amount.coerceIn(0f, 1f); processors.values.forEach { it.setSlowReverbAmount(slowReverbAmt) } }
     fun applySpeed(player: ExoPlayer, speed: Float) {
         val sp = speed.coerceIn(0.25f, 4f)
         // pitch=speed = slowed style: tempo+pitch drop together, no time-stretch jitter
         player.playbackParameters = androidx.media3.common.PlaybackParameters(sp, if (pitchFollowsSpeed) (1f + (sp - 1f) * pitchAmount).coerceIn(0.25f, 4f) else 1f)
-        processors[player]?.apply { setPlaybackSpeed(sp); setSlowReverbAmount(slowReverbAmount) }
+        processors[player]?.apply { setPlaybackSpeed(sp); setSlowReverbAmount(slowReverbAmt) }
     }
     fun setSpeedImmediate(path: String, speed: Float) { boundPlayers[path]?.let { applySpeed(it, speed) } }
 
