@@ -2,6 +2,7 @@ package com.localreel.app.data.prefs
 
 import android.content.Context
 import com.localreel.app.core.model.AspectMode
+import com.localreel.app.core.model.AudioRouteState
 import com.localreel.app.core.model.AudioRouteType
 import com.localreel.app.core.model.BrowserViewMode
 import com.localreel.app.core.model.DspSettings
@@ -9,6 +10,7 @@ import com.localreel.app.core.model.LayoutMode
 import com.localreel.app.core.model.ParametricBand
 import com.localreel.app.core.model.SortOption
 import com.localreel.app.core.util.PowerampImporter
+import com.localreel.app.feature.dsp.AutoEqDatabase
 import com.localreel.app.feature.dsp.EqPreset
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,7 +22,7 @@ class AppPrefs(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences("localreel_prefs", Context.MODE_PRIVATE)
 
-    private var activeRoute: AudioRouteType = AudioRouteType.SPEAKER
+    private var activeRouteState: AudioRouteState = AudioRouteState(AudioRouteType.SPEAKER, "Phone Speaker")
 
     private val _rootFolders = MutableStateFlow(readRoots())
     val rootFolders: StateFlow<Set<String>> = _rootFolders.asStateFlow()
@@ -82,7 +84,7 @@ class AppPrefs(context: Context) {
     private val _perDeviceProfiles = MutableStateFlow(prefs.getBoolean(KEY_PER_DEVICE_DSP, true))
     val perDeviceProfiles: StateFlow<Boolean> = _perDeviceProfiles.asStateFlow()
 
-    private val _dspSettings = MutableStateFlow(readDspForPrefix(dspPrefix(activeRoute)))
+    private val _dspSettings = MutableStateFlow(resolveDspForRoute(activeRouteState))
     val dspSettings: StateFlow<DspSettings> = _dspSettings.asStateFlow()
 
     private val _userPresets = MutableStateFlow(readUserPresets())
@@ -91,21 +93,23 @@ class AppPrefs(context: Context) {
     private val _githubRepo = MutableStateFlow(prefs.getString(KEY_REPO, "ExZyO/LocalReel") ?: "ExZyO/LocalReel")
     val githubRepo: StateFlow<String> = _githubRepo.asStateFlow()
 
-    fun onAudioRouteChanged(route: AudioRouteType) {
-        activeRoute = route
-        if (_perDeviceProfiles.value) _dspSettings.value = readDspForPrefix(dspPrefix(route))
+    fun onAudioRouteChanged(state: AudioRouteState) {
+        activeRouteState = state
+        if (_perDeviceProfiles.value) _dspSettings.value = resolveDspForRoute(state)
     }
+
+    fun onAudioRouteChanged(route: AudioRouteType) = onAudioRouteChanged(AudioRouteState(route, route.name))
 
     fun setPerDeviceProfiles(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_PER_DEVICE_DSP, enabled).apply()
         _perDeviceProfiles.value = enabled
-        _dspSettings.value = readDspForPrefix(dspPrefix(activeRoute))
+        _dspSettings.value = resolveDspForRoute(activeRouteState)
     }
 
     fun updateDsp(transform: (DspSettings) -> DspSettings) {
         val next = transform(_dspSettings.value)
         _dspSettings.value = next
-        writeDspForPrefix(dspPrefix(activeRoute), next)
+        writeDspForPrefix(dspPrefix(activeRouteState), next)
     }
 
     fun saveUserPreset(preset: EqPreset) {
@@ -190,13 +194,25 @@ class AppPrefs(context: Context) {
     fun getLastOpenedDir(): String? = prefs.getString(KEY_LAST_DIR, null)
     fun setLastOpenedDir(path: String?) { prefs.edit().apply { if (path == null) remove(KEY_LAST_DIR) else putString(KEY_LAST_DIR, path) }.apply() }
 
-    private fun dspPrefix(route: AudioRouteType): String = if (_perDeviceProfiles.value) "dsp_${route.name}_" else "dsp_GLOBAL_"
+    private fun dspPrefix(state: AudioRouteState): String {
+        if (!_perDeviceProfiles.value) return "dsp_GLOBAL_"
+        val slug = if (state.route == AudioRouteType.BLUETOOTH || state.route == AudioRouteType.USB_DAC) AutoEqDatabase.deviceSlug(state.deviceName) else ""
+        return if (slug.isNotEmpty()) "dsp_${state.route.name}_${slug}_" else "dsp_${state.route.name}_"
+    }
 
-    private fun readDspForPrefix(p: String): DspSettings {
-        val raw = prefs.getString("${p}json_v2", null)
-        if (!raw.isNullOrBlank()) return runCatching { jsonToDsp(JSONObject(raw)) }.getOrDefault(DspSettings())
+    private fun resolveDspForRoute(state: AudioRouteState): DspSettings {
+        val exactKey = dspPrefix(state)
+        readSavedDsp(exactKey)?.let { return it }
+        if (_perDeviceProfiles.value) {
+            val routeKey = "dsp_${state.route.name}_"
+            if (routeKey != exactKey) readSavedDsp(routeKey)?.let { return it }
+            AutoEqDatabase.matchForRoute(state.route, state.deviceName)?.let { return AutoEqDatabase.toDefaultDsp(it) }
+        }
         return DspSettings()
     }
+
+    private fun readSavedDsp(p: String): DspSettings? =
+        prefs.getString("${p}json_v2", null)?.takeIf { it.isNotBlank() }?.let { runCatching { jsonToDsp(JSONObject(it)) }.getOrNull() }
 
     private fun writeDspForPrefix(p: String, s: DspSettings) {
         prefs.edit().putString("${p}json_v2", dspToJson(s).toString()).apply()
@@ -214,7 +230,7 @@ class AppPrefs(context: Context) {
         })
         .put("bassBoost", s.bassBoost.toDouble()).put("trebleBoost", s.trebleBoost.toDouble())
         .put("balance", s.balance.toDouble()).put("stereoExpand", s.stereoExpand.toDouble()).put("mono", s.mono)
-        .put("volumeBoost", s.volumeBoost).put("autoLevel", s.autoLevel).put("nightMode", s.nightMode).put("skipSilence", s.skipSilence).put("audioDelayMs", s.audioDelayMs)
+        .put("volumeBoost", s.volumeBoost).put("autoLevel", s.autoLevel).put("nightMode", s.nightMode).put("skipSilence", s.skipSilence).put("audioDelayMs", s.audioDelayMs).put("replayGainMode", s.replayGainMode)
 
     private fun jsonToDsp(o: JSONObject): DspSettings {
         val gArr = o.optJSONArray("bandsDb")
@@ -234,7 +250,7 @@ class AppPrefs(context: Context) {
             bassBoost = o.optDouble("bassBoost", 0.0).toFloat(), trebleBoost = o.optDouble("trebleBoost", 0.0).toFloat(),
             balance = o.optDouble("balance", 0.0).toFloat(), stereoExpand = o.optDouble("stereoExpand", 0.0).toFloat(),
             mono = o.optBoolean("mono", false), volumeBoost = o.optInt("volumeBoost", 0).coerceIn(0, 100),
-            autoLevel = o.optBoolean("autoLevel", false), nightMode = o.optBoolean("nightMode", false), skipSilence = o.optBoolean("skipSilence", false), audioDelayMs = o.optInt("audioDelayMs", 0).coerceIn(0, 500)
+            autoLevel = o.optBoolean("autoLevel", false), nightMode = o.optBoolean("nightMode", false), skipSilence = o.optBoolean("skipSilence", false), audioDelayMs = o.optInt("audioDelayMs", 0).coerceIn(0, 500), replayGainMode = o.optInt("replayGainMode", 0).coerceIn(0, 2)
         )
     }
 
