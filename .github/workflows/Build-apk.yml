@@ -38,11 +38,12 @@ jobs:
           gradle-version: '9.9.4'
           cache-provider: basic
 
-      - name: Decode Optional Secret Keystore
-        if: env.SIGNING_STORE_BASE64 != ''
+      - name: Decode Secret Keystore
         env:
           SIGNING_STORE_BASE64: ${{ secrets.SIGNING_STORE_BASE64 }}
-        run: echo "$SIGNING_STORE_BASE64" | base64 -d > app/localreel-release.jks
+        run: |
+          if [ -z "$SIGNING_STORE_BASE64" ]; then echo "::error::SIGNING_STORE_BASE64 secret is missing"; exit 1; fi
+          echo "$SIGNING_STORE_BASE64" | base64 -d > app/localreel-release.jks
 
       - name: Run Unit Tests & Build Release APKs
         env:
