@@ -211,7 +211,7 @@ fun PowerampBottomDock(
                     Spacer(Modifier.width(10.dp))
                     AnimatedContent(
                         targetState = nowPlayingVideo,
-                        transitionSpec = { (slideInHorizontally(ReelTransitions.springSpec) { it / 3 } + fadeIn(ReelTransitions.springSpec) + scaleIn(ReelTransitions.springSpec, initialScale = 0.86f)) togetherWith (slideOutHorizontally(ReelTransitions.settleSpec) { -it / 3 } + fadeOut(ReelTransitions.settleSpec) + scaleOut(ReelTransitions.settleSpec, targetScale = 1.10f)) },
+                        transitionSpec = { (slideInHorizontally(ReelTransitions.slideSpringSpec) { it / 3 } + fadeIn(ReelTransitions.springSpec) + scaleIn(ReelTransitions.springSpec, initialScale = 0.86f)) togetherWith (slideOutHorizontally(ReelTransitions.slideSettleSpec) { -it / 3 } + fadeOut(ReelTransitions.settleSpec) + scaleOut(ReelTransitions.settleSpec, targetScale = 1.10f)) },
                         label = "miniTrackSlide",
                         modifier = Modifier.weight(1f)
                     ) { vid ->
