@@ -17,6 +17,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object UpdateManager {
+    @Volatile var suppressPip: Boolean = false
+
 
     @Volatile
     private var pendingInstallApk: File? = null
@@ -181,6 +183,7 @@ object UpdateManager {
             pendingInstallApk = apkFile
             val permIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:${context.packageName}"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            suppressPip = true
             context.startActivity(permIntent)
             return
         }
@@ -194,6 +197,7 @@ object UpdateManager {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+        suppressPip = true
         context.startActivity(intent)
     }
 
