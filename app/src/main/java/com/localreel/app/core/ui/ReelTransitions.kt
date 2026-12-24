@@ -56,7 +56,7 @@ fun ReelSheet(
             visibleState = state,
             enter = scaleIn(ReelTransitions.springSpec, initialScale = 0.92f) + fadeIn(ReelTransitions.springSpec)
         ) {
-            Box(modifier = Modifier.fillMaxSize()) { content() }
+            Box(modifier = Modifier.fillMaxWidth()) { content() }
         }
     }
 }
