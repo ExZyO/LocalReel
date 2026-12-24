@@ -24,7 +24,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import com.localreel.app.core.ui.FlatToggleChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
+import com.localreel.app.core.ui.ReelSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -78,7 +78,7 @@ fun PresetPickerSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
+    ReelSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 26.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("EQ Presets", color = ReelColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
