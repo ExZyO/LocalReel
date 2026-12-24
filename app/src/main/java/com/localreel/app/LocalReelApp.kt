@@ -9,6 +9,9 @@ import coil3.disk.DiskCache
 import coil3.disk.directory
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.allowHardware
+import coil3.request.maxBitmapSize
+import coil3.size.Size
 import coil3.video.VideoFrameDecoder
 import com.localreel.app.core.model.FeedLaunchRequest
 import com.localreel.app.core.model.GitHubReleaseInfo
@@ -292,7 +295,11 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
             add(OkHttpNetworkFetcherFactory())
             add(VideoFrameDecoder.Factory())
         }
-        .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.18).build() }
-        .diskCache { DiskCache.Builder().directory(File(context.cacheDir, "video_thumbs")).maxSizeBytes(150L * 1024L * 1024L).build() }
+        .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.25).build() }
+        .diskCache { DiskCache.Builder().directory(File(context.cacheDir, "video_thumbs")).maxSizeBytes(250L * 1024L * 1024L).build() }
+        .allowHardware(true)
+        .maxBitmapSize(Size(1024, 1024))
+        .fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(8))
+        .decoderCoroutineContext(Dispatchers.IO.limitedParallelism(3))
         .build()
 }
