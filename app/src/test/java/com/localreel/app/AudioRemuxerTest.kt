@@ -18,32 +18,59 @@ class AudioRemuxerTest {
         File(tempFolder.root, name).apply { writeBytes(header + ByteArray(1024)) }
 
     @Test
-    fun detectsRenamedMp4WithAudioExtension() {
-        // ftyp box: size(4) + "ftyp" + major brand
+    fun detectsRenamedMp4WithNonM4aAudioExtensionOnly() {
         val ftyp = byteArrayOf(0, 0, 0, 24) + "ftypisom".toByteArray(Charsets.US_ASCII)
-        val renamed = fileWithHeader("song.mp3", ftyp)
-        assertTrue(AudioRemuxer.isMp4Container(renamed))
-        assertTrue(AudioRemuxer.shouldRemuxProactively(renamed.absolutePath))
-
+        val renamedMp3 = fileWithHeader("song.mp3", ftyp)
+        assertTrue(AudioRemuxer.isMp4Container(renamedMp3))
+        assertTrue(AudioRemuxer.shouldRemuxProactively(renamedMp3.absolutePath))
+        val realM4a = fileWithHeader("album_track.m4a", ftyp)
+        assertTrue(AudioRemuxer.isMp4Container(realM4a))
+        assertTrue(AudioRemuxer.isAudioExtension(realM4a.absolutePath))
+        assertFalse(AudioRemuxer.shouldRemuxProactively(realM4a.absolutePath))
         val realMp4 = fileWithHeader("clip.mp4", ftyp)
         assertFalse(AudioRemuxer.shouldRemuxProactively(realMp4.absolutePath))
+        val bogusFtyp = byteArrayOf(0x7F, 0x00, 0x00, 0x00) + "ftypisom".toByteArray(Charsets.US_ASCII)
+        val bogusFile = fileWithHeader("corrupt.mp3", bogusFtyp)
+        assertFalse(AudioRemuxer.isMp4Container(bogusFile))
     }
 
     @Test
-    fun realMp3IsNotRemuxed() {
+    fun realMp3AndRemotePathsAreNotRemuxed() {
         val mp3 = fileWithHeader("song.mp3", "ID3".toByteArray(Charsets.US_ASCII) + ByteArray(9))
         assertFalse(AudioRemuxer.isMp4Container(mp3))
         assertFalse(AudioRemuxer.shouldRemuxProactively(mp3.absolutePath))
         assertTrue(AudioRemuxer.isAudioExtension("a/b/Song.FLAC"))
         assertFalse(AudioRemuxer.isAudioExtension("a/b/clip.mkv"))
+        assertFalse(AudioRemuxer.isMisnamedAudioCandidate("net://smb/nas01/track.mp3"))
+        assertFalse(AudioRemuxer.isMisnamedAudioCandidate("content://media/external/audio/1.mp3"))
+        assertFalse(AudioRemuxer.isMisnamedAudioCandidate("yt://dQw4w9WgXcQ"))
     }
 
     @Test
-    fun cacheNameStableAndKeyedByFileIdentity() {
+    fun preservesShortFramePtsAndFixesBackwardJumps() {
+        val frameDurUs = 21_333L
+        val p0 = AudioRemuxer.nextMonotonicPtsUs(0L, 0L, frameDurUs, hasPrevious = false)
+        val p1 = AudioRemuxer.nextMonotonicPtsUs(20_000L, p0, frameDurUs, hasPrevious = true)
+        val p2 = AudioRemuxer.nextMonotonicPtsUs(40_000L, p1, frameDurUs, hasPrevious = true)
+        assertEquals(0L, p0); assertEquals(20_000L, p1); assertEquals(40_000L, p2)
+        val p3 = AudioRemuxer.nextMonotonicPtsUs(40_000L, p2, frameDurUs, hasPrevious = true)
+        val p4 = AudioRemuxer.nextMonotonicPtsUs(10_000L, p3, frameDurUs, hasPrevious = true)
+        assertEquals(61_333L, p3); assertEquals(82_666L, p4)
+        assertEquals(0L, AudioRemuxer.nextMonotonicPtsUs(-500L, 0L, frameDurUs, hasPrevious = false))
+    }
+
+    @Test
+    fun cacheNameStableAndPrunesOldestOverLimit() {
         val a = AudioRemuxer.cacheFileName("/x/song.mp3", 115_000_000L, 42L)
         assertEquals(a, AudioRemuxer.cacheFileName("/x/song.mp3", 115_000_000L, 42L))
         assertTrue(a.endsWith(".m4a"))
         assertFalse(a == AudioRemuxer.cacheFileName("/x/song.mp3", 115_000_000L, 43L))
         assertFalse(a == AudioRemuxer.cacheFileName("/x/other.mp3", 115_000_000L, 42L))
+        val dir = tempFolder.newFolder("remux_cache")
+        val f1 = File(dir, "old.m4a").apply { writeBytes(ByteArray(100)); setLastModified(1_000L) }
+        val f2 = File(dir, "mid.m4a").apply { writeBytes(ByteArray(100)); setLastModified(2_000L) }
+        val f3 = File(dir, "new.m4a").apply { writeBytes(ByteArray(100)); setLastModified(3_000L) }
+        AudioRemuxer.pruneCacheIfNeeded(dir, maxBytes = 150L, keep = f3)
+        assertFalse(f1.exists()); assertFalse(f2.exists()); assertTrue(f3.exists())
     }
 }
