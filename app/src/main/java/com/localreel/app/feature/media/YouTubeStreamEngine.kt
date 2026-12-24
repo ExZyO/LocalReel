@@ -89,7 +89,7 @@ object YouTubeStreamEngine {
 
                 val clients = listOf(
                     ClientProfile("IOS", "20.10.4", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)", "iPhone16,2"),
-                    ClientProfile("ANDROID", "20.10.38", "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip", "Pixel 8")
+                    ClientProfile("ANDROID", "20.10.38", "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip", "Pixel 8"),
                     ClientProfile("ANDROID_VR", "1.61.48", "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip", "Quest 3"),
                     ClientProfile("TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", WEB_UA, "SmartTV"),
                 )
