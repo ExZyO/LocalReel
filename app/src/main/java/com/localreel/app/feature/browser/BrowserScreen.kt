@@ -64,6 +64,10 @@ import kotlinx.collections.immutable.toImmutableList
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -111,6 +115,11 @@ fun BrowserScreen(
     val snackbarHost = remember { SnackbarHostState() }; val scope = rememberCoroutineScope()
 
     var activeTab by remember { mutableStateOf(MainTab.LIBRARY) }; var vaultUnlocked by remember { mutableStateOf(false) }
+    var searchField by remember { mutableStateOf(TextFieldValue("")) }
+    val searchFocus = remember { FocusRequester() }
+    var lastLibraryTap by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(activeTab) { if (activeTab == MainTab.SEARCH) { runCatching { searchFocus.requestFocus() } } }
+    LaunchedEffect(state.searchQuery) { if (state.searchQuery.isEmpty() && searchField.text.isNotEmpty()) searchField = TextFieldValue("") }
     var showViewOptions by remember { mutableStateOf(false) }; var showManageFolders by remember { mutableStateOf(false) }
     var showFolderPicker by remember { mutableStateOf(false) }; var showCustomOrder by remember { mutableStateOf(false) }
     var renameVideoTarget by remember { mutableStateOf<VideoItem?>(null) }; var renameFolderTarget by remember { mutableStateOf<FolderItem?>(null) }
@@ -178,10 +187,10 @@ fun BrowserScreen(
                                 )
                                 if (tab == MainTab.SEARCH) {
                                     OutlinedTextField(
-                                        value = state.searchQuery, onValueChange = viewModel::updateSearchQuery, singleLine = true,
+                                        value = searchField, onValueChange = { searchField = it; viewModel.updateSearchQuery(it.text) }, singleLine = true,
                                         placeholder = { Text("Search all videos & audio…") },
-                                        trailingIcon = { if (state.searchQuery.isNotEmpty()) IconButton(onClick = { viewModel.updateSearchQuery("") }) { Icon(Icons.Rounded.Close, "Clear") } },
-                                        shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                                        trailingIcon = { if (searchField.text.isNotEmpty()) IconButton(onClick = { searchField = TextFieldValue(""); viewModel.updateSearchQuery("") }) { Icon(Icons.Rounded.Close, "Clear") } },
+                                        shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).focusRequester(searchFocus)
                                     )
                                 }
 
@@ -273,7 +282,7 @@ fun BrowserScreen(
             }
             PowerampBottomDock(
                 activeTab, nowPlayingVideo, isPlayingNow, hasUpdateBadge, backdropLayer, backdropOrigin,
-                onSelectTab = { tab -> if (tab == MainTab.LIBRARY && activeTab == MainTab.LIBRARY) { if (state.showLibraryHome) viewModel.selectCategory(LibraryCategory.FOLDERS) else viewModel.openLibraryHome() } else activeTab = tab },
+                onSelectTab = { tab -> val now = System.currentTimeMillis(); if (tab == MainTab.LIBRARY && activeTab == MainTab.LIBRARY && now - lastLibraryTap < 380L) { activeTab = MainTab.SEARCH } else if (tab == MainTab.LIBRARY && activeTab == MainTab.LIBRARY) { if (state.showLibraryHome) viewModel.selectCategory(LibraryCategory.FOLDERS) else viewModel.openLibraryHome() } else activeTab = tab; if (tab == MainTab.LIBRARY) lastLibraryTap = now },
                 onMiniPlayerClick = onMiniPlayerClick, onMiniDragEnterProgress = onInteractiveEnterProgress, onMiniDragEnterEnd = onInteractiveEnterEnd,
                 onMiniPlayPause = onMiniPlayPause, onMiniSkip = onMiniSkip, onMiniDismiss = onMiniDismiss,
                 modifier = Modifier.align(Alignment.BottomCenter)
