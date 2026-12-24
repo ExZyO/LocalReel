@@ -92,6 +92,8 @@ fun FeedDialogsHost(
     playerPool: ReelPlayerPool,
     activeSort: SortOption,
     volumeBoost: Int,
+    autoLevel: Boolean,
+    nightMode: Boolean,
     edgeGestures: Boolean,
     showSortSheet: Boolean,
     showTracksSheet: Boolean,
@@ -101,6 +103,8 @@ fun FeedDialogsHost(
     deleteTarget: VideoItem?,
     onSelectSort: (SortOption) -> Unit,
     onVolumeBoostChange: (Int) -> Unit,
+    onAutoLevelChange: (Boolean) -> Unit,
+    onNightModeChange: (Boolean) -> Unit,
     onEdgeGesturesChange: (Boolean) -> Unit,
     onConfirmRename: (VideoItem, String) -> Unit,
     onConfirmDelete: (VideoItem) -> Unit,
@@ -121,7 +125,12 @@ fun FeedDialogsHost(
             onDismiss = onDismissTracks
         )
     }
-    if (showBoostSheet) AudioAndGestureSheet(volumeBoost, edgeGestures, onVolumeBoostChange, onEdgeGesturesChange, onDismissBoost)
+    if (showBoostSheet) {
+        AudioAndGestureSheet(
+            volumeBoost, autoLevel, nightMode, edgeGestures,
+            onVolumeBoostChange, onAutoLevelChange, onNightModeChange, onEdgeGesturesChange, onDismissBoost
+        )
+    }
     if (showInfoSheet && activeVideo != null) MediaInfoSheet(activeVideo, playerPool.extractMediaInfo(activePlayer), onDismissInfo)
     renameTarget?.let { target ->
         RenameItemDialog("Rename video", target.name, onDismiss = onDismissRename) { newName -> onConfirmRename(target, newName) }
