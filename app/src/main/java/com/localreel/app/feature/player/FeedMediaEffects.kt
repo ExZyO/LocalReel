@@ -19,7 +19,7 @@ import com.localreel.app.feature.media.ScrubPreviewEngine
 import com.localreel.app.feature.media.WaveformExtractor
 import kotlinx.coroutines.delay
 
-enum class FeedModal { NONE, SORT, TRACKS, SPEED, EQ, SLEEP, BOOKMARKS, CHAPTERS, TRIM, INFO }
+enum class FeedModal { NONE, SORT, TRACKS, SPEED, EQ, SLEEP, BOOKMARKS, CHAPTERS, TRIM, INFO, RULE }
 
 @Composable
 fun FeedMediaMetadataEffects(
@@ -46,13 +46,23 @@ fun FeedMediaMetadataEffects(
         val v = activeVideo ?: return@LaunchedEffect
         onChaptersLoaded(ChapterExtractor.extractChapters(v.path))
         onWaveformLoaded(if (Formatters.isAudioOnly(v.path)) WaveformExtractor.extractWaveform(v.path) else null)
-        if (!request.fromVault) app.repository.recordPlayStart(v.path)
+        if (!request.fromVault && !v.path.startsWith("content://")) app.repository.recordPlayStart(v.path)
+        val rule = app.playbackRules.resolveEffective(v.path, request.sourceCategory, app.prefs.startFromBeginning.value)
+        val startBound = rule.clipStartMs ?: 0L
+        val endBound = rule.clipEndMs
         val explicitPos = if (currentIndex == request.startIndex) request.startPositionMs else null
-        val resumePos = explicitPos ?: v.lastPositionMs.takeIf { it > 3_000L && (v.durationMs <= 0L || it < v.durationMs - 3_000L) }
-        if (resumePos != null) {
+        val savedResume = if (rule.startFromBeginning) null else v.lastPositionMs.takeIf { pos ->
+            pos > maxOf(startBound + 3_000L, 3_000L) &&
+                (endBound == null || pos < endBound - 1_500L) &&
+                (v.durationMs <= 0L || pos < v.durationMs - 3_000L)
+        }
+        val targetPos = explicitPos ?: savedResume ?: startBound.takeIf { it > 0L }
+        if (targetPos != null) {
             delay(120L)
-            app.playerPool.seekPrecision(v.path, resumePos, exactFrame = false)
-            if (explicitPos == null) { onResumeBanner(resumePos); delay(4_000L); onResumeBanner(null) }
+            app.playerPool.seekPrecision(v.path, targetPos, exactFrame = false)
+            if (explicitPos == null && savedResume != null) {
+                onResumeBanner(savedResume); delay(4_000L); onResumeBanner(null)
+            } else onResumeBanner(null)
         } else onResumeBanner(null)
     }
 
@@ -84,6 +94,7 @@ suspend fun renameClipInQueue(
         val updated = direct.getOrThrow()
         onRenamedInPlace(target.path, updated.path)
         app.playerPool.remapPath(target.path, updated.path)
+        app.playbackRules.remapVideoPath(target.path, updated.path)
         val idx = queue.indexOfFirst { it.path == target.path }
         if (idx >= 0) queue[idx] = updated
         return
@@ -94,6 +105,7 @@ suspend fun renameClipInQueue(
     app.repository.renameVideo(target.path, newName)
         .onSuccess { updated ->
             onRenamedInPlace(target.path, updated.path)
+            app.playbackRules.remapVideoPath(target.path, updated.path)
             val idx = queue.indexOfFirst { it.path == target.path }
             if (idx >= 0) queue[idx] = updated
             onBumpPool()

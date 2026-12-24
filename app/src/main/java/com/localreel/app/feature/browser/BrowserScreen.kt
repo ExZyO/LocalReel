@@ -62,7 +62,9 @@ import com.localreel.app.core.model.LayoutMode
 import com.localreel.app.core.model.LibraryCategory
 import com.localreel.app.core.model.MainTab
 import com.localreel.app.core.model.VideoItem
+import com.localreel.app.core.ui.PlaybackRuleTarget
 import com.localreel.app.core.ui.ReelColors
+import com.localreel.app.data.db.PlaybackRuleEntity
 import com.localreel.app.core.util.Formatters
 import com.localreel.app.core.util.PowerampImporter
 import com.localreel.app.core.util.StorageAccess
@@ -88,7 +90,7 @@ fun BrowserScreen(
     onLaunchFeed: (FeedLaunchRequest) -> Unit
 ) {
     val context = LocalContext.current; val lifecycleOwner = LocalLifecycleOwner.current
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val state by viewModel.uiState.collectAsStateWithLifecycle(); val rulesMap by viewModel.playbackRules.rules.collectAsStateWithLifecycle()
     val gridState = rememberLazyGridState(); val listState = rememberLazyListState()
     val snackbarHost = remember { SnackbarHostState() }; val scope = rememberCoroutineScope()
 
@@ -96,15 +98,12 @@ fun BrowserScreen(
     var showViewOptions by remember { mutableStateOf(false) }; var showManageFolders by remember { mutableStateOf(false) }
     var showFolderPicker by remember { mutableStateOf(false) }; var showCustomOrder by remember { mutableStateOf(false) }
     var renameVideoTarget by remember { mutableStateOf<VideoItem?>(null) }; var renameFolderTarget by remember { mutableStateOf<FolderItem?>(null) }
-    var deleteVideoTargets by remember { mutableStateOf<List<VideoItem>>(emptyList()) }; var deleteFolderTarget by remember { mutableStateOf<FolderItem?>(null) }
+    var deleteVideoTargets by remember { mutableStateOf<List<VideoItem>>(emptyList()) }; var deleteFolderTarget by remember { mutableStateOf<FolderItem?>(null) }; var ruleTarget by remember { mutableStateOf<PlaybackRuleTarget?>(null) }
     var dragExitProgress by remember { mutableFloatStateOf(0f) }
     val animDragExit by animateFloatAsState(dragExitProgress, spring(stiffness = Spring.StiffnessMediumLow), label = "folderPullExit")
 
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            PowerampImporter.importFromUri(context, uri, viewModel.prefs, app.database.videoDao(), app.database.bookmarkDao())
-                .onSuccess(viewModel::emitToast).onFailure { viewModel.emitToast("Import failed: ${it.message}") }
-        }
+        if (uri != null) scope.launch { PowerampImporter.importFromUri(context, uri, viewModel.prefs, app.database.videoDao(), app.database.bookmarkDao()).onSuccess(viewModel::emitToast).onFailure { viewModel.emitToast("Import failed: ${it.message}") } }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -115,8 +114,7 @@ fun BrowserScreen(
     LaunchedEffect(Unit) {
         viewModel.toasts.collect { toast ->
             val hasUndo = toast.undoTrashPaths.isNotEmpty()
-            val res = snackbarHost.showSnackbar(toast.message, if (hasUndo) "UNDO" else null, duration = if (hasUndo) SnackbarDuration.Long else SnackbarDuration.Short)
-            if (res == SnackbarResult.ActionPerformed && hasUndo) viewModel.undoTrash(toast.undoTrashPaths)
+            if (snackbarHost.showSnackbar(toast.message, if (hasUndo) "UNDO" else null, duration = if (hasUndo) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed && hasUndo) viewModel.undoTrash(toast.undoTrashPaths)
         }
     }
 
@@ -136,8 +134,7 @@ fun BrowserScreen(
 
     val bottomDockHeight = if (nowPlayingVideo != null) 144.dp else 82.dp
     val isSpecialCat = state.snapshot.category == LibraryCategory.TRASH_BIN || state.snapshot.category == LibraryCategory.PRIVATE_VAULT
-    val curDir = state.snapshot.currentDir
-    val navDepth = if (state.showLibraryHome) 0 else if (curDir == null) 1 else 2 + curDir.count { it == '/' }
+    val curDir = state.snapshot.currentDir; val navDepth = if (state.showLibraryHome) 0 else if (curDir == null) 1 else 2 + curDir.count { it == '/' }
 
     Scaffold(
         containerColor = ReelColors.Background,
@@ -146,16 +143,12 @@ fun BrowserScreen(
     ) { _ ->
         Box(modifier = Modifier.fillMaxSize().background(ReelColors.Background).windowInsetsPadding(WindowInsets.statusBars)) {
             AnimatedContent(
-                targetState = activeTab,
-                transitionSpec = {
-                    (fadeIn(tween(190)) + scaleIn(tween(210), initialScale = 0.94f)) togetherWith
-                        (fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 1.04f))
-                },
-                label = "powerampTabMorph"
+                targetState = activeTab, label = "powerampTabMorph",
+                transitionSpec = { (fadeIn(tween(190)) + scaleIn(tween(210), initialScale = 0.94f)) togetherWith (fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 1.04f)) }
             ) { tab ->
                 when (tab) {
                     MainTab.EQUALIZER -> EqualizerScreen(viewModel.prefs, routeState, { importPicker.launch(arrayOf("*/*")) }, viewModel::emitToast)
-                    MainTab.SETTINGS -> SettingsUpdateScreen(viewModel.prefs, { showManageFolders = true }, viewModel::triggerRescan, { importPicker.launch(arrayOf("*/*")) }, viewModel::emitToast)
+                    MainTab.SETTINGS -> SettingsUpdateScreen(viewModel.prefs, viewModel.playbackRules, { showManageFolders = true }, viewModel::triggerRescan, { importPicker.launch(arrayOf("*/*")) }, viewModel::emitToast)
                     MainTab.LIBRARY, MainTab.SEARCH -> {
                         Box(modifier = Modifier.fillMaxSize()) {
                             Column(
@@ -206,13 +199,14 @@ fun BrowserScreen(
                                     } else if (target.showHome) {
                                         LibraryHomeView(
                                             state.totalLibraryVideos, state.rootFolders.size, state.topRatedCount, state.lowRatedCount,
-                                            state.recentCount, state.longCount, state.vaultItems.size, state.trashItems.size, state.bookmarks,
+                                            state.recentCount, state.longCount, state.vaultItems.size, state.trashItems.size, state.bookmarks, rulesMap.keys,
                                             onSelectCategory = { c ->
                                                 if (c == LibraryCategory.PRIVATE_VAULT && !vaultUnlocked) {
                                                     viewModel.selectCategory(c)
                                                     VaultAuthHelper.authenticate(context, onSuccess = { vaultUnlocked = true }, onError = {})
                                                 } else viewModel.selectCategory(c)
                                             },
+                                            onCategoryRule = { c -> val k = PlaybackRuleEntity.categoryKey(c.name); ruleTarget = PlaybackRuleTarget(c.label, "Playlist", k, PlaybackRuleEntity.TYPE_CATEGORY, existing = rulesMap[k]) },
                                             onOpenBookmark = { bm -> viewModel.launchBookmark(bm, onLaunchFeed) },
                                             onDeleteBookmark = { id -> scope.launch { viewModel.repository.deleteBookmark(id) } }
                                         )
@@ -235,9 +229,9 @@ fun BrowserScreen(
                                         BrowserMediaContent(
                                             state, gridState, listState, bottomDockHeight,
                                             onRefresh = viewModel::triggerRescan, onPinchZoomStep = viewModel::pinchZoomStep,
-                                            onOpenFolder = viewModel::openFolder, onRenameFolder = { renameFolderTarget = it }, onDeleteFolder = { deleteFolderTarget = it },
+                                            onOpenFolder = viewModel::openFolder, onRuleFolder = { f -> val k = PlaybackRuleEntity.folderKey(f.path); ruleTarget = PlaybackRuleTarget(f.name, "Folder", k, PlaybackRuleEntity.TYPE_FOLDER, existing = rulesMap[k]) }, onRenameFolder = { renameFolderTarget = it }, onDeleteFolder = { deleteFolderTarget = it },
                                             onVideoClick = { v -> if (state.selectionMode) viewModel.toggleSelectPath(v.path) else viewModel.buildFeedLaunch(clickedVideo = v, onReady = onLaunchFeed) },
-                                            onVideoLongClick = { v -> viewModel.toggleSelectPath(v.path) },
+                                            onVideoLongClick = { v -> viewModel.toggleSelectPath(v.path) }, onRuleVideo = { v -> val k = PlaybackRuleEntity.videoKey(v.path); ruleTarget = PlaybackRuleTarget(v.displayName, "Video", k, PlaybackRuleEntity.TYPE_VIDEO, existing = rulesMap[k]) },
                                             onShareVideo = { v -> StorageAccess.shareFile(context, v.path) },
                                             onLockVaultVideo = { v -> viewModel.lockInVault(listOf(v.path)) },
                                             onRenameVideo = { renameVideoTarget = it }, onDeleteVideo = { deleteVideoTargets = listOf(it) },
@@ -257,8 +251,14 @@ fun BrowserScreen(
                                     onPlayFeed = { viewModel.buildFeedLaunch(onReady = onLaunchFeed) },
                                     onOpenSearch = { activeTab = MainTab.SEARCH },
                                     onToggleSelect = viewModel::toggleSelectionMode, onSelectAll = viewModel::selectAllVisible,
+                                    onRuleSelected = { ruleTarget = PlaybackRuleTarget("${state.selectedPaths.size} videos", "Selected Videos", null, PlaybackRuleEntity.TYPE_VIDEO, batchVideoPaths = state.selectedPaths.toList()) },
                                     onVaultSelected = { viewModel.lockInVault(state.selectedPaths) },
                                     onDeleteSelected = { deleteVideoTargets = state.snapshot.videos.filter { it.path in state.selectedPaths } },
+                                    onOpenScopeRule = {
+                                        val dir = state.snapshot.currentDir
+                                        ruleTarget = if (dir != null) { val k = PlaybackRuleEntity.folderKey(dir); PlaybackRuleTarget(state.snapshot.title, "Folder", k, PlaybackRuleEntity.TYPE_FOLDER, existing = rulesMap[k]) }
+                                        else { val c = state.snapshot.category; val k = PlaybackRuleEntity.categoryKey(c.name); PlaybackRuleTarget(c.label, "Playlist", k, PlaybackRuleEntity.TYPE_CATEGORY, existing = rulesMap[k]) }
+                                    },
                                     onOpenViewOptions = { showViewOptions = true }, onOpenCustomOrder = { showCustomOrder = true },
                                     onManageFolders = { showManageFolders = true }, onRescan = viewModel::triggerRescan,
                                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomDockHeight + 8.dp)
@@ -285,11 +285,11 @@ fun BrowserScreen(
 
     BrowserDialogsHost(
         state, viewModel, viewModel.prefs, showViewOptions, showManageFolders, showFolderPicker, showCustomOrder,
-        renameVideoTarget, renameFolderTarget, deleteVideoTargets, deleteFolderTarget,
+        renameVideoTarget, renameFolderTarget, deleteVideoTargets, deleteFolderTarget, ruleTarget,
         onDismissViewOptions = { showViewOptions = false }, onDismissManage = { showManageFolders = false },
         onSwitchManageToPicker = { showManageFolders = false; showFolderPicker = true },
         onDismissPicker = { showFolderPicker = false }, onDismissCustomOrder = { showCustomOrder = false },
         onDismissRenameVideo = { renameVideoTarget = null }, onDismissRenameFolder = { renameFolderTarget = null },
-        onDismissDeleteVideos = { deleteVideoTargets = emptyList() }, onDismissDeleteFolder = { deleteFolderTarget = null }
+        onDismissDeleteVideos = { deleteVideoTargets = emptyList() }, onDismissDeleteFolder = { deleteFolderTarget = null }, onDismissRule = { ruleTarget = null }
     )
 }

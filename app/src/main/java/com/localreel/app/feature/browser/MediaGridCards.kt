@@ -47,7 +47,7 @@ private val CardShape = RoundedCornerShape(8.dp)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FolderGridCard(item: FolderItem, onClick: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
+fun FolderGridCard(item: FolderItem, onClick: () -> Unit, onRule: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
     var menuExpanded by remember { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxWidth().clip(CardShape).combinedClickable(onClick = onClick, onLongClick = { menuExpanded = true }).padding(bottom = 4.dp)) {
         Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(CardShape).background(ReelColors.PlaceholderBg)) {
@@ -64,6 +64,7 @@ fun FolderGridCard(item: FolderItem, onClick: () -> Unit, onRename: () -> Unit, 
                     Icon(Icons.Rounded.MoreVert, "Folder options", tint = Color.White, modifier = Modifier.background(Color(0x800A0C12), CircleShape).padding(4.dp).size(16.dp))
                 }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }, containerColor = ReelColors.SurfaceElevated) {
+                    DropdownMenuItem(text = { Text("Start / End & Resume", color = ReelColors.Accent) }, onClick = { menuExpanded = false; onRule() })
                     DropdownMenuItem(text = { Text("Rename Folder", color = ReelColors.TextPrimary) }, onClick = { menuExpanded = false; onRename() })
                     DropdownMenuItem(text = { Text("Delete Folder", color = ReelColors.Danger) }, onClick = { menuExpanded = false; onDelete() })
                 }
@@ -77,7 +78,7 @@ fun FolderGridCard(item: FolderItem, onClick: () -> Unit, onRename: () -> Unit, 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FolderListRow(item: FolderItem, onClick: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
+fun FolderListRow(item: FolderItem, onClick: () -> Unit, onRule: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
     var menuExpanded by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(ReelColors.Surface)
@@ -98,6 +99,7 @@ fun FolderListRow(item: FolderItem, onClick: () -> Unit, onRename: () -> Unit, o
         Box {
             IconButton(onClick = { menuExpanded = true }) { Icon(Icons.Rounded.MoreVert, "Options", tint = ReelColors.TextSecondary) }
             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }, containerColor = ReelColors.SurfaceElevated) {
+                DropdownMenuItem(text = { Text("Start / End & Resume", color = ReelColors.Accent) }, onClick = { menuExpanded = false; onRule() })
                 DropdownMenuItem(text = { Text("Rename Folder", color = ReelColors.TextPrimary) }, onClick = { menuExpanded = false; onRename() })
                 DropdownMenuItem(text = { Text("Delete Folder", color = ReelColors.Danger) }, onClick = { menuExpanded = false; onDelete() })
             }
@@ -109,7 +111,7 @@ fun FolderListRow(item: FolderItem, onClick: () -> Unit, onRename: () -> Unit, o
 @Composable
 fun VideoGridCard(
     item: VideoItem, selected: Boolean, selectionMode: Boolean, showExt: Boolean, showDuration: Boolean,
-    onClick: () -> Unit, onLongClick: () -> Unit, onShare: () -> Unit, onLockVault: () -> Unit,
+    onClick: () -> Unit, onLongClick: () -> Unit, onRule: () -> Unit, onShare: () -> Unit, onLockVault: () -> Unit,
     onRename: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -135,7 +137,7 @@ fun VideoGridCard(
                     IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(34.dp)) {
                         Icon(Icons.Rounded.MoreVert, "Options", tint = Color.White, modifier = Modifier.background(Color(0x800A0C12), CircleShape).padding(4.dp).size(16.dp))
                     }
-                    VideoOverflowMenu(menuExpanded, { menuExpanded = false }, onShare, onLockVault, onRename, onDelete)
+                    VideoOverflowMenu(menuExpanded, { menuExpanded = false }, onRule, onShare, onLockVault, onRename, onDelete)
                 }
             }
         }
@@ -149,7 +151,7 @@ fun VideoGridCard(
 @Composable
 fun VideoListRow(
     item: VideoItem, selected: Boolean, selectionMode: Boolean, showExt: Boolean, showDuration: Boolean,
-    onClick: () -> Unit, onLongClick: () -> Unit, onShare: () -> Unit, onLockVault: () -> Unit,
+    onClick: () -> Unit, onLongClick: () -> Unit, onRule: () -> Unit, onShare: () -> Unit, onLockVault: () -> Unit,
     onRename: () -> Unit, onDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -179,15 +181,16 @@ fun VideoListRow(
         } else {
             Box {
                 IconButton(onClick = { menuExpanded = true }) { Icon(Icons.Rounded.MoreVert, "Options", tint = ReelColors.TextSecondary) }
-                VideoOverflowMenu(menuExpanded, { menuExpanded = false }, onShare, onLockVault, onRename, onDelete)
+                VideoOverflowMenu(menuExpanded, { menuExpanded = false }, onRule, onShare, onLockVault, onRename, onDelete)
             }
         }
     }
 }
 
 @Composable
-private fun VideoOverflowMenu(expanded: Boolean, onDismiss: () -> Unit, onShare: () -> Unit, onLockVault: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
+private fun VideoOverflowMenu(expanded: Boolean, onDismiss: () -> Unit, onRule: () -> Unit, onShare: () -> Unit, onLockVault: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = ReelColors.SurfaceElevated) {
+        DropdownMenuItem(text = { Text("Start / End & Resume", color = ReelColors.Accent) }, onClick = { onDismiss(); onRule() })
         DropdownMenuItem(text = { Text("Share", color = ReelColors.TextPrimary) }, onClick = { onDismiss(); onShare() })
         DropdownMenuItem(text = { Text("Lock in Vault", color = ReelColors.Accent) }, onClick = { onDismiss(); onLockVault() })
         DropdownMenuItem(text = { Text("Rename", color = ReelColors.TextPrimary) }, onClick = { onDismiss(); onRename() })

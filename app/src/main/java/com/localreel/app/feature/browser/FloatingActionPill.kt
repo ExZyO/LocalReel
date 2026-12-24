@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -46,8 +47,10 @@ fun FloatingActionPill(
     onOpenSearch: () -> Unit,
     onToggleSelect: () -> Unit,
     onSelectAll: () -> Unit,
+    onRuleSelected: () -> Unit,
     onVaultSelected: () -> Unit,
     onDeleteSelected: () -> Unit,
+    onOpenScopeRule: () -> Unit,
     onOpenViewOptions: () -> Unit,
     onOpenCustomOrder: () -> Unit,
     onManageFolders: () -> Unit,
@@ -62,6 +65,9 @@ fun FloatingActionPill(
                 IconButton(onClick = onToggleSelect) { Icon(Icons.Rounded.Close, "Exit", tint = ReelColors.TextPrimary) }
                 Text("$selectedCount", color = ReelColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
                 IconButton(onClick = onSelectAll) { Icon(Icons.Rounded.SelectAll, "Select all", tint = ReelColors.TextPrimary) }
+                IconButton(onClick = onRuleSelected, enabled = selectedCount > 0) {
+                    Icon(Icons.Rounded.Timer, "Start/End Rules", tint = if (selectedCount > 0) ReelColors.Accent else ReelColors.TextSecondary)
+                }
                 IconButton(onClick = onVaultSelected, enabled = selectedCount > 0) {
                     Icon(Icons.Rounded.Lock, "Lock in Vault", tint = if (selectedCount > 0) ReelColors.Accent else ReelColors.TextSecondary)
                 }
@@ -80,6 +86,7 @@ fun FloatingActionPill(
                 Box {
                     IconButton(onClick = { overflowOpen = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = ReelColors.TextPrimary) }
                     DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }, containerColor = ReelColors.SurfaceElevated) {
+                        DropdownMenuItem(text = { Text("Start / End & Resume Rule", color = ReelColors.Accent) }, onClick = { overflowOpen = false; onOpenScopeRule() })
                         DropdownMenuItem(text = { Text("View & Sort Options", color = ReelColors.TextPrimary) }, onClick = { overflowOpen = false; onOpenViewOptions() })
                         if (hasVideos) DropdownMenuItem(text = { Text("Edit Custom Order", color = ReelColors.TextPrimary) }, onClick = { overflowOpen = false; onOpenCustomOrder() })
                         DropdownMenuItem(text = { Text("Manage Scanned Folders", color = ReelColors.TextPrimary) }, onClick = { overflowOpen = false; onManageFolders() })

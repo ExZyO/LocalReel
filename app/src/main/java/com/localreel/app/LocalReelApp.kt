@@ -17,6 +17,7 @@ import com.localreel.app.core.util.StorageAccess
 import com.localreel.app.core.util.UpdateManager
 import com.localreel.app.data.db.LocalReelDatabase
 import com.localreel.app.data.prefs.AppPrefs
+import com.localreel.app.data.scanner.PlaybackRuleStore
 import com.localreel.app.data.scanner.TrashVaultRepository
 import com.localreel.app.data.scanner.VideoRepository
 import com.localreel.app.data.scanner.VideoScanner
@@ -24,20 +25,25 @@ import com.localreel.app.feature.player.BackgroundPlaybackService
 import com.localreel.app.feature.player.ReelPlayerPool
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 
 class LocalReelApp : Application(), SingletonImageLoader.Factory {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var bgMonitorJob: Job? = null
 
     val prefs: AppPrefs by lazy { AppPrefs(this) }
     val audioOutputMonitor: AudioOutputMonitor by lazy { AudioOutputMonitor(this) }
     val database: LocalReelDatabase by lazy { LocalReelDatabase.get(this) }
+    val playbackRules: PlaybackRuleStore by lazy { PlaybackRuleStore(database.playbackRuleDao(), appScope) }
     val repository: VideoRepository by lazy {
         VideoRepository(this, database.videoDao(), database.bookmarkDao(), VideoScanner(database.videoDao()))
     }
@@ -95,16 +101,21 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
         _activeSession.value = request
         _currentPlayingVideo.value = video
         _isActivePlaying.value = playing
+        syncBackgroundRuleMonitor()
     }
 
     fun toggleActivePlayPause(forcePlay: Boolean? = null) {
         val path = _currentPlayingVideo.value?.path ?: return
         val player = playerPool.getBoundPlayer(path) ?: return
         val next = forcePlay ?: !player.playWhenReady
-        if (next && player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
+        if (next && player.playbackState == Player.STATE_ENDED) {
+            val rule = playbackRules.resolveEffective(path, _activeSession.value?.sourceCategory, prefs.startFromBeginning.value)
+            player.seekTo(rule.clipStartMs ?: 0L)
+        }
         player.playWhenReady = next
         _isActivePlaying.value = next
         _externalPlayToggleToken.value++
+        syncBackgroundRuleMonitor()
         BackgroundPlaybackService.syncIfRunning()
     }
 
@@ -121,15 +132,24 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
         BackgroundPlaybackService.syncIfRunning()
     }
 
-    fun skipActiveQueue(delta: Int): Boolean {
+    fun skipActiveQueue(delta: Int, finishedPrevious: Boolean = false): Boolean {
         val req = _activeSession.value ?: return false
         if (req.videos.isEmpty()) return false
+        val prevVideo = _currentPlayingVideo.value
         val nextIdx = (req.startIndex + delta).coerceIn(0, req.videos.lastIndex)
         if (nextIdx == req.startIndex && delta != 0) return false
+
+        // Save outgoing progress before switching (reset to 0 if track finished)
+        if (prevVideo != null && !req.fromVault && !prevVideo.path.startsWith("content://")) {
+            val savePos = if (finishedPrevious) 0L else (playerPool.getBoundPlayer(prevVideo.path)?.currentPosition ?: 0L)
+            appScope.launch { repository.saveProgress(prevVideo.path, savePos) }
+        }
+
         val nextVideo = req.videos[nextIdx]
         _activeSession.value = req.copy(startIndex = nextIdx)
         _currentPlayingVideo.value = nextVideo
         _externalSkipToken.value++
+
         val window = buildSet {
             if (nextIdx - 1 in req.videos.indices) add(req.videos[nextIdx - 1].path)
             add(nextVideo.path)
@@ -139,17 +159,37 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
             window, nextVideo.path, true, prefs.loopVideo.value, activePlaybackSpeed, false,
             prefs.dspSettings.value, prefs.preferSoftwareDecoder.value
         )
+
+        val rule = playbackRules.resolveEffective(nextVideo.path, req.sourceCategory, prefs.startFromBeginning.value)
+        val startMs = rule.clipStartMs ?: 0L
+        if (startMs > 0L) playerPool.seekPrecision(nextVideo.path, startMs, exactFrame = false)
+
+        if (!req.fromVault && !nextVideo.path.startsWith("content://")) {
+            appScope.launch { repository.recordPlayStart(nextVideo.path) }
+        }
+
         _isActivePlaying.value = true
+        syncBackgroundRuleMonitor()
         BackgroundPlaybackService.syncIfRunning()
         return true
     }
 
     private fun handleActiveTrackEnded() {
-        if (prefs.loopVideo.value) return
-        // When in background, screen off, PiP, or on BrowserScreen, advance queue directly
+        val video = _currentPlayingVideo.value ?: return
+        val req = _activeSession.value
+        if (prefs.loopVideo.value) {
+            val rule = playbackRules.resolveEffective(video.path, req?.sourceCategory, prefs.startFromBeginning.value)
+            if (rule.clipStartMs != null && rule.clipStartMs > 0L) {
+                playerPool.seekPrecision(video.path, rule.clipStartMs, exactFrame = false)
+            }
+            return
+        }
         if (!isFeedForeground) {
-            val advanced = skipActiveQueue(1)
+            val advanced = skipActiveQueue(1, finishedPrevious = true)
             if (!advanced) {
+                if (req != null && !req.fromVault && !video.path.startsWith("content://")) {
+                    appScope.launch { repository.saveProgress(video.path, 0L) }
+                }
                 _isActivePlaying.value = false
                 BackgroundPlaybackService.syncIfRunning()
             }
@@ -161,16 +201,49 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
         val player = playerPool.getBoundPlayer(path) ?: return
         val activeNow = player.playWhenReady && player.playbackState != Player.STATE_ENDED
         _isActivePlaying.value = activeNow
+        syncBackgroundRuleMonitor()
         BackgroundPlaybackService.syncIfRunning()
     }
 
+    /** Enforces custom Start X / End Y rules even when playing in the background / screen off. */
+    fun syncBackgroundRuleMonitor() {
+        bgMonitorJob?.cancel()
+        if (isFeedForeground || !_isActivePlaying.value) return
+        val video = _currentPlayingVideo.value ?: return
+        val req = _activeSession.value ?: return
+        val rule = playbackRules.resolveEffective(video.path, req.sourceCategory, prefs.startFromBeginning.value)
+        if (!rule.hasCustomWindow) return
+
+        bgMonitorJob = appScope.launch {
+            while (isActive && !isFeedForeground && _isActivePlaying.value) {
+                val p = playerPool.getBoundPlayer(video.path) ?: break
+                val pos = p.currentPosition.coerceAtLeast(0L)
+                val startMs = rule.clipStartMs ?: 0L
+                val endMs = rule.clipEndMs
+                if (startMs > 0L && pos < startMs - 500L) {
+                    p.seekTo(startMs)
+                } else if (endMs != null && pos >= endMs) {
+                    if (prefs.loopVideo.value) p.seekTo(startMs)
+                    else {
+                        val advanced = skipActiveQueue(1, finishedPrevious = true)
+                        if (!advanced) { p.playWhenReady = false; _isActivePlaying.value = false; BackgroundPlaybackService.syncIfRunning() }
+                        break
+                    }
+                }
+                delay(250L)
+            }
+        }
+    }
+
     fun clearActiveSession() {
+        bgMonitorJob?.cancel()
         _activeSession.value = null
         _currentPlayingVideo.value = null
         _isActivePlaying.value = false
     }
 
     fun stopBackgroundPlayback() {
+        bgMonitorJob?.cancel()
         prefs.setBackgroundPlay(false)
         playerPool.pauseAll()
         _isActivePlaying.value = false

@@ -66,6 +66,8 @@ import com.localreel.app.core.model.MainTab
 import com.localreel.app.core.model.VideoItem
 import com.localreel.app.core.ui.CustomOrderDialog
 import com.localreel.app.core.ui.DeleteConfirmDialog
+import com.localreel.app.core.ui.PlaybackRuleDialog
+import com.localreel.app.core.ui.PlaybackRuleTarget
 import com.localreel.app.core.ui.ReelColors
 import com.localreel.app.core.ui.RenameItemDialog
 import com.localreel.app.data.prefs.AppPrefs
@@ -235,11 +237,11 @@ fun BrowserDialogsHost(
     state: BrowserUiState, viewModel: BrowserViewModel, prefs: AppPrefs,
     showViewOptions: Boolean, showManageFolders: Boolean, showFolderPicker: Boolean, showCustomOrder: Boolean,
     renameVideoTarget: VideoItem?, renameFolderTarget: FolderItem?,
-    deleteVideoTargets: List<VideoItem>, deleteFolderTarget: FolderItem?,
+    deleteVideoTargets: List<VideoItem>, deleteFolderTarget: FolderItem?, ruleTarget: PlaybackRuleTarget?,
     onDismissViewOptions: () -> Unit, onDismissManage: () -> Unit, onSwitchManageToPicker: () -> Unit,
     onDismissPicker: () -> Unit, onDismissCustomOrder: () -> Unit,
     onDismissRenameVideo: () -> Unit, onDismissRenameFolder: () -> Unit,
-    onDismissDeleteVideos: () -> Unit, onDismissDeleteFolder: () -> Unit
+    onDismissDeleteVideos: () -> Unit, onDismissDeleteFolder: () -> Unit, onDismissRule: () -> Unit
 ) {
     if (showViewOptions) ViewOptionsSheet(prefs, viewModel::setSort, viewModel::triggerRescan, onDismissViewOptions)
     if (showManageFolders) ManageFoldersDialog(state.rootFolders, onSwitchManageToPicker, viewModel::removeRootFolder, onDismissManage)
@@ -256,5 +258,8 @@ fun BrowserDialogsHost(
     }
     deleteFolderTarget?.let { f ->
         DeleteConfirmDialog(1, f.name, isFolder = true, permanent = true, onDismiss = onDismissDeleteFolder) { onDismissDeleteFolder(); viewModel.deleteFolder(f.path) }
+    }
+    ruleTarget?.let { rt ->
+        PlaybackRuleDialog(rt, onDismiss = onDismissRule) { mode, s, e -> onDismissRule(); viewModel.savePlaybackRule(rt, mode, s, e) }
     }
 }

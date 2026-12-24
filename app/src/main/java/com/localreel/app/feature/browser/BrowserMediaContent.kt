@@ -58,10 +58,12 @@ fun BrowserMediaContent(
     onRefresh: () -> Unit,
     onPinchZoomStep: (Boolean) -> Unit,
     onOpenFolder: (String) -> Unit,
+    onRuleFolder: (FolderItem) -> Unit,
     onRenameFolder: (FolderItem) -> Unit,
     onDeleteFolder: (FolderItem) -> Unit,
     onVideoClick: (VideoItem) -> Unit,
     onVideoLongClick: (VideoItem) -> Unit,
+    onRuleVideo: (VideoItem) -> Unit,
     onShareVideo: (VideoItem) -> Unit,
     onLockVaultVideo: (VideoItem) -> Unit,
     onRenameVideo: (VideoItem) -> Unit,
@@ -138,12 +140,12 @@ fun BrowserMediaContent(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         gridItems(state.snapshot.folders, key = { "folder:${it.path}" }, contentType = { "folder" }) { f ->
-                            FolderGridCard(f, { onOpenFolder(f.path) }, { onRenameFolder(f) }, { onDeleteFolder(f) })
+                            FolderGridCard(f, { onOpenFolder(f.path) }, { onRuleFolder(f) }, { onRenameFolder(f) }, { onDeleteFolder(f) })
                         }
                         gridItems(state.snapshot.videos, key = { "video:${it.path}" }, contentType = { "video" }) { v ->
                             VideoGridCard(
                                 v, v.path in state.selectedPaths, state.selectionMode, state.showFileExt, state.showDurationBadge,
-                                { onVideoClick(v) }, { onVideoLongClick(v) }, { onShareVideo(v) }, { onLockVaultVideo(v) },
+                                { onVideoClick(v) }, { onVideoLongClick(v) }, { onRuleVideo(v) }, { onShareVideo(v) }, { onLockVaultVideo(v) },
                                 { onRenameVideo(v) }, { onDeleteVideo(v) }
                             )
                         }
@@ -155,12 +157,12 @@ fun BrowserMediaContent(
                         verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()
                     ) {
                         listItems(state.snapshot.folders, key = { "folder:${it.path}" }, contentType = { "folder" }) { f ->
-                            FolderListRow(f, { onOpenFolder(f.path) }, { onRenameFolder(f) }, { onDeleteFolder(f) })
+                            FolderListRow(f, { onOpenFolder(f.path) }, { onRuleFolder(f) }, { onRenameFolder(f) }, { onDeleteFolder(f) })
                         }
                         listItems(state.snapshot.videos, key = { "video:${it.path}" }, contentType = { "video" }) { v ->
                             VideoListRow(
                                 v, v.path in state.selectedPaths, state.selectionMode, state.showFileExt, state.showDurationBadge,
-                                { onVideoClick(v) }, { onVideoLongClick(v) }, { onShareVideo(v) }, { onLockVaultVideo(v) },
+                                { onVideoClick(v) }, { onVideoLongClick(v) }, { onRuleVideo(v) }, { onShareVideo(v) }, { onLockVaultVideo(v) },
                                 { onRenameVideo(v) }, { onDeleteVideo(v) }
                             )
                         }

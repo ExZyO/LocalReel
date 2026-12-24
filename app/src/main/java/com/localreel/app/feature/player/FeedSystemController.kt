@@ -29,6 +29,9 @@ import com.localreel.app.core.model.ChapterItem
 import com.localreel.app.core.model.SortOption
 import com.localreel.app.core.model.VideoItem
 import com.localreel.app.core.ui.DeleteConfirmDialog
+import com.localreel.app.core.ui.PlaybackRuleDialog
+import com.localreel.app.core.ui.PlaybackRuleTarget
+import com.localreel.app.data.db.PlaybackRuleEntity
 import com.localreel.app.core.ui.ReelColors
 import com.localreel.app.core.ui.RenameItemDialog
 import com.localreel.app.core.ui.SortPickerSheet
@@ -128,12 +131,12 @@ fun FeedModalsHost(
     playbackSpeed: Float, sleepMinutesLeft: Int?, positionMs: Long, durationMs: Long,
     bookmarks: List<BookmarkItem>, chapters: List<ChapterItem>,
     showSort: Boolean, showTracks: Boolean, showSpeed: Boolean, showEq: Boolean,
-    showSleep: Boolean, showBookmarks: Boolean, showChapters: Boolean, showTrim: Boolean, showInfo: Boolean,
+    showSleep: Boolean, showBookmarks: Boolean, showChapters: Boolean, showTrim: Boolean, showInfo: Boolean, showRule: Boolean,
     renameTarget: VideoItem?, deleteTarget: VideoItem?,
     onSelectSort: (SortOption, Boolean) -> Unit, onSelectSpeed: (Float) -> Unit,
     onSelectSleep: (Int?) -> Unit, onAddBookmark: () -> Unit,
     onJumpTime: (Long) -> Unit, onDeleteBookmark: (Long) -> Unit,
-    onConfirmRename: (VideoItem, String) -> Unit, onConfirmDelete: (VideoItem) -> Unit,
+    onSaveRule: (Int, Long?, Long?) -> Unit, onConfirmRename: (VideoItem, String) -> Unit, onConfirmDelete: (VideoItem) -> Unit,
     onDismissAll: () -> Unit
 ) {
     if (showSort) SortPickerSheet(activeSort, sortDesc, onSelectSort, onDismissAll)
@@ -165,6 +168,19 @@ fun FeedModalsHost(
     if (showChapters && chapters.isNotEmpty()) ChaptersSheet(chapters, positionMs, onJumpTime, onDismissAll)
     if (showTrim && activeVideo != null) ClipExportSheet(activeVideo, positionMs, durationMs, onDismissAll)
     if (showInfo && activeVideo != null) MediaInfoSheet(activeVideo, playerPool.extractMediaInfo(activePlayer), onDismissAll)
+    if (showRule && activeVideo != null) {
+        val app = LocalContext.current.applicationContext as LocalReelApp
+        val key = PlaybackRuleEntity.videoKey(activeVideo.path)
+        PlaybackRuleDialog(
+            target = PlaybackRuleTarget(
+                title = activeVideo.displayName, scopeLabel = "Video", targetKey = key,
+                targetType = PlaybackRuleEntity.TYPE_VIDEO, existing = app.playbackRules.getDirectRule(key),
+                currentPositionMs = positionMs
+            ),
+            onDismiss = onDismissAll,
+            onSave = { mode, s, e -> onSaveRule(mode, s, e); onDismissAll() }
+        )
+    }
     renameTarget?.let { t -> RenameItemDialog("Rename file", t.name, onDismiss = onDismissAll) { n -> onConfirmRename(t, n) } }
     deleteTarget?.let { t -> DeleteConfirmDialog(1, t.name, permanent = false, onDismiss = onDismissAll) { onConfirmDelete(t) } }
 }

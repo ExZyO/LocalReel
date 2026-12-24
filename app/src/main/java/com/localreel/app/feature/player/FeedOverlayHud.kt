@@ -91,7 +91,7 @@ fun FeedOverlayHud(
     isPaused: Boolean, playbackSpeed: Float, isMuted: Boolean, loopEnabled: Boolean,
     aspectMode: AspectMode, backgroundPlay: Boolean, mirrored: Boolean, nightMode: Boolean,
     skipSilence: Boolean, preferSw: Boolean, orientationLocked: Boolean, fromVault: Boolean,
-    abLabel: String?, sleepMinutesLeft: Int?, currentChapterTitle: String?,
+    abLabel: String?, ruleRangeLabel: String?, sleepMinutesLeft: Int?, currentChapterTitle: String?,
     chapterCount: Int, chapterFractions: List<Float>, waveformBars: FloatArray?,
     positionMs: Long, durationMs: Long, isScrubbing: Boolean,
     onBack: () -> Unit, onHeaderDragExitProgress: (Float) -> Unit, onHeaderDragExitEnd: (Boolean) -> Unit, onOpenSort: () -> Unit, onEnterPip: () -> Unit,
@@ -103,7 +103,7 @@ fun FeedOverlayHud(
     onHideUi: () -> Unit, onLockTouch: () -> Unit, onRotateScreen: () -> Unit,
     onToggleLockRotation: () -> Unit, onCycleAspect: () -> Unit, onTogglePlayPause: () -> Unit,
     onStepFrame: (Int) -> Unit, onPrevNext: (Int) -> Unit, onLockInVault: () -> Unit,
-    onRename: () -> Unit, onDelete: () -> Unit, onOpenTracks: () -> Unit,
+    onRename: () -> Unit, onDelete: () -> Unit, onOpenRule: () -> Unit, onOpenTracks: () -> Unit,
     onRateVideo: (Int) -> Unit, onOpenInfo: () -> Unit, onShare: () -> Unit,
     onScrubStart: (Float) -> Unit, onScrubMove: (Float) -> Unit, onScrubFineModeChanged: (Boolean) -> Unit, onScrubEnd: () -> Unit,
     modifier: Modifier = Modifier
@@ -143,7 +143,8 @@ fun FeedOverlayHud(
                 Column(modifier = Modifier.weight(1f).clip(RoundedCornerShape(4.dp)).clickable(enabled = !fromVault, onClick = onRename).padding(horizontal = 4.dp, vertical = 2.dp)) {
                     Text(video.displayName, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val chPart = currentChapterTitle?.let { " • $it" }.orEmpty()
-                    Text("${index + 1}/$totalCount • ${video.parentName}$chPart", color = Color(0xCCFFFFFF), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val rulePart = ruleRangeLabel?.let { " • [$it]" }.orEmpty()
+                    Text("${index + 1}/$totalCount • ${video.parentName}$chPart$rulePart", color = Color(0xCCFFFFFF), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Text(
                     text = if (preferSw) "SW" else "HW+",
@@ -157,6 +158,7 @@ fun FeedOverlayHud(
                     IconButton(onClick = { menuOpen = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = Color.White) }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = ReelColors.SurfaceElevated) {
                         DropdownMenuItem(text = { Text("Audio & Subtitles", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onOpenTracks() })
+                        if (!fromVault) DropdownMenuItem(text = { Text("Start / End & Resume Rule", color = ReelColors.Accent) }, onClick = { menuOpen = false; onOpenRule() })
                         DropdownMenuItem(text = { Text("Trim / GIF / Frame Grab", color = ReelColors.Accent) }, onClick = { menuOpen = false; onOpenTrimExport() })
                         if (!fromVault) DropdownMenuItem(text = { Text("Lock in Private Vault", color = ReelColors.Accent) }, onClick = { menuOpen = false; onLockInVault() })
                         DropdownMenuItem(text = { Text("Media Info", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onOpenInfo() })

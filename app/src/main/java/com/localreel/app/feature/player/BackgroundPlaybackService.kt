@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.graphics.drawable.Icon
 import android.media.MediaMetadata
 import android.media.MediaMetadataRetriever
@@ -65,6 +67,11 @@ class BackgroundPlaybackService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val app = application as LocalReelApp
+        if (app.currentPlayingVideo.value == null && intent?.action != ACTION_STOP) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_PLAY_PAUSE -> { app.toggleActivePlayPause(); updateNotification() }
             ACTION_NEXT -> { app.skipActiveQueue(1); updateNotification() }
@@ -73,7 +80,15 @@ class BackgroundPlaybackService : Service() {
             ACTION_STOP -> { stopPlaybackAndSelf(app); return START_NOT_STICKY }
             else -> updateNotification()
         }
-        return START_STICKY
+        return START_NOT_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val app = application as LocalReelApp
+        if (!app.isActivePlaying.value || app.currentPlayingVideo.value == null) {
+            stopPlaybackAndSelf(app)
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
@@ -188,19 +203,24 @@ class BackgroundPlaybackService : Service() {
 
     private fun loadArtworkAsync(path: String) {
         artJob?.cancel()
-        if (Formatters.isAudioOnly(path)) return
         artJob = serviceScope.launch {
             val bmp = withContext(Dispatchers.IO) {
                 val r = MediaMetadataRetriever()
                 try {
-                    r.setDataSource(path)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                        r.getScaledFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 256, 256)
-                    } else {
-                        r.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { raw ->
-                            Bitmap.createScaledBitmap(raw, 256, 256, true).also { if (it !== raw) raw.recycle() }
+                    if (path.startsWith("content://")) r.setDataSource(this@BackgroundPlaybackService, Uri.parse(path))
+                    else r.setDataSource(path)
+                    val embedded = r.embeddedPicture
+                    if (embedded != null && embedded.isNotEmpty()) {
+                        decodeScaledArt(embedded, 256)
+                    } else if (!Formatters.isAudioOnly(path)) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                            r.getScaledFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 256, 256)
+                        } else {
+                            r.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { raw ->
+                                Bitmap.createScaledBitmap(raw, 256, 256, true).also { if (it !== raw) raw.recycle() }
+                            }
                         }
-                    }
+                    } else null
                 } catch (_: Throwable) { null } finally { runCatching { r.release() } }
             }
             if (bmp != null && cachedArtPath == path) {
@@ -208,6 +228,14 @@ class BackgroundPlaybackService : Service() {
                 updateNotification()
             }
         }
+    }
+
+    private fun decodeScaledArt(bytes: ByteArray, maxDim: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (bounds.outWidth / sample > maxDim * 2 || bounds.outHeight / sample > maxDim * 2) sample *= 2
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
     private fun serviceActionIntent(action: String, code: Int): PendingIntent = PendingIntent.getService(

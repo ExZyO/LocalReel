@@ -65,6 +65,8 @@ import com.localreel.app.core.model.FeedLaunchRequest
 import com.localreel.app.core.ui.LocalReelTheme
 import com.localreel.app.core.ui.ReelColors
 import com.localreel.app.core.ui.UpdateAvailableDialog
+import android.net.Uri
+import com.localreel.app.core.util.ExternalMediaResolver
 import com.localreel.app.core.util.StorageAccess
 import com.localreel.app.core.util.UpdateManager
 import com.localreel.app.feature.browser.BrowserScreen
@@ -75,6 +77,7 @@ import com.localreel.app.feature.player.VerticalFeedScreen
 class MainActivity : ComponentActivity() {
 
     private var openPlayerSignal by mutableIntStateOf(0)
+    private var externalMediaUri by mutableStateOf<Uri?>(null)
     private var inPipMode by mutableStateOf(false)
     private var pipPlaying = false
     private var pipW = 16
@@ -112,6 +115,7 @@ class MainActivity : ComponentActivity() {
         ContextCompat.registerReceiver(this, pipReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
 
         if (intent?.getBooleanExtra(BackgroundPlaybackService.EXTRA_OPEN_PLAYER, false) == true) openPlayerSignal++
+        extractViewUri(intent)?.let { externalMediaUri = it }
 
         val app = application as LocalReelApp
         setContent {
@@ -119,6 +123,8 @@ class MainActivity : ComponentActivity() {
                 LocalReelRoot(
                     app = app,
                     openPlayerSignal = openPlayerSignal,
+                    externalMediaUri = externalMediaUri,
+                    onConsumeExternalUri = { externalMediaUri = null },
                     isInPipMode = inPipMode,
                     onEnterPip = { w, h -> enterPipNow(w, h) },
                     onUpdatePipState = { playing, w, h ->
@@ -136,21 +142,12 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        if (intent.getBooleanExtra(BackgroundPlaybackService.EXTRA_OPEN_PLAYER, false)) openPlayerSignal++
+        super.onNewIntent(intent); if (intent.getBooleanExtra(BackgroundPlaybackService.EXTRA_OPEN_PLAYER, false)) openPlayerSignal++; extractViewUri(intent)?.let { externalMediaUri = it }
     }
+    private fun extractViewUri(intent: Intent?): Uri? = if (intent?.action == Intent.ACTION_VIEW) intent.data else null
 
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && pipPlaying && !inPipMode) {
-            enterPipNow(pipW, pipH)
-        }
-    }
-
-    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        inPipMode = isInPictureInPictureMode
-    }
+    override fun onUserLeaveHint() { super.onUserLeaveHint(); if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && pipPlaying && !inPipMode) enterPipNow(pipW, pipH) }
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) { super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig); inPipMode = isInPictureInPictureMode }
 
     private fun buildPipParams(playing: Boolean, w: Int, h: Int): PictureInPictureParams {
         val r = Rational(w.coerceAtLeast(1), h.coerceAtLeast(1))
@@ -184,6 +181,8 @@ class MainActivity : ComponentActivity() {
 private fun LocalReelRoot(
     app: LocalReelApp,
     openPlayerSignal: Int,
+    externalMediaUri: Uri?,
+    onConsumeExternalUri: () -> Unit,
     isInPipMode: Boolean,
     onEnterPip: (Int, Int) -> Unit,
     onUpdatePipState: (Boolean, Int, Int) -> Unit
@@ -193,15 +192,17 @@ private fun LocalReelRoot(
     var hasAccess by remember { mutableStateOf(StorageAccess.hasAllFilesAccess(context)) }
     var activeFeed by remember { mutableStateOf<FeedLaunchRequest?>(null) }
 
-    val nowPlayingVideo by app.currentPlayingVideo.collectAsStateWithLifecycle()
-    val isPlayingNow by app.isActivePlaying.collectAsStateWithLifecycle()
-    val savedSession by app.activeSession.collectAsStateWithLifecycle()
-    val routeState by app.audioOutputMonitor.routeState.collectAsStateWithLifecycle()
-    val availableUpdate by app.availableUpdate.collectAsStateWithLifecycle()
-    var dismissedUpdateTag by remember { mutableStateOf<String?>(null) }
+    val nowPlayingVideo by app.currentPlayingVideo.collectAsStateWithLifecycle(); val isPlayingNow by app.isActivePlaying.collectAsStateWithLifecycle()
+    val savedSession by app.activeSession.collectAsStateWithLifecycle(); val routeState by app.audioOutputMonitor.routeState.collectAsStateWithLifecycle()
+    val availableUpdate by app.availableUpdate.collectAsStateWithLifecycle(); var dismissedUpdateTag by remember { mutableStateOf<String?>(null) }
     val installedVersion = remember { StorageAccess.getInstalledVersion(context) }
 
     LaunchedEffect(openPlayerSignal) { if (openPlayerSignal > 0 && savedSession != null) activeFeed = savedSession }
+    LaunchedEffect(externalMediaUri) {
+        val uri = externalMediaUri ?: return@LaunchedEffect
+        ExternalMediaResolver.buildRequestFromUri(context, uri)?.let { activeFeed = it }
+        onConsumeExternalUri()
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -220,7 +221,7 @@ private fun LocalReelRoot(
     }
 
     val browserVm: BrowserViewModel = viewModel(
-        factory = remember(app) { BrowserViewModel.Factory(app.repository, app.trashVault, app.prefs) }
+        factory = remember(app) { BrowserViewModel.Factory(app.repository, app.trashVault, app.playbackRules, app.prefs) }
     )
 
     LaunchedEffect(Unit) {

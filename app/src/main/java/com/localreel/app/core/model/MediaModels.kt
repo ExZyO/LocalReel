@@ -99,7 +99,8 @@ data class FeedLaunchRequest(
     val sortOption: SortOption,
     val sortDescending: Boolean,
     val shuffleSeed: Long,
-    val fromVault: Boolean = false
+    val fromVault: Boolean = false,
+    val sourceCategory: LibraryCategory? = null
 )
 
 @Immutable

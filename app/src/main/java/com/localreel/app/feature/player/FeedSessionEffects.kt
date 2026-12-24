@@ -69,12 +69,16 @@ fun FeedLifecycleSync(
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
                     app.isFeedForeground = !inPipNow
+                    app.syncBackgroundRuleMonitor()
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     app.isFeedForeground = false
+                    app.syncBackgroundRuleMonitor()
                     latestVideo?.let { v ->
-                        val pos = app.playerPool.getBoundPlayer(v.path)?.currentPosition ?: 0L
-                        scope.launch { app.repository.saveProgress(v.path, pos) }
+                        if (!v.path.startsWith("content://")) {
+                            val pos = app.playerPool.getBoundPlayer(v.path)?.currentPosition ?: 0L
+                            scope.launch { app.repository.saveProgress(v.path, pos) }
+                        }
                     }
                     if (!latestBg && !inPipNow) app.playerPool.pauseAll()
                     else if (latestBg) BackgroundPlaybackService.startOrUpdate(context)
@@ -111,6 +115,8 @@ fun FeedProgressLoop(
     loopEnabled: Boolean,
     abPointA: Long?,
     abPointB: Long?,
+    clipStartMs: Long?,
+    clipEndMs: Long?,
     sleepEndAtMs: Long?,
     poolEpoch: Int,
     onPosition: (Long) -> Unit,
@@ -120,7 +126,7 @@ fun FeedProgressLoop(
     onSleepTriggered: () -> Unit,
     onAutoNext: () -> Unit
 ) {
-    LaunchedEffect(activePath, baseSpeed, holdSpeedActive, skipSilenceEnabled, loopEnabled, abPointA, abPointB, sleepEndAtMs, poolEpoch) {
+    LaunchedEffect(activePath, baseSpeed, holdSpeedActive, skipSilenceEnabled, loopEnabled, abPointA, abPointB, clipStartMs, clipEndMs, sleepEndAtMs, poolEpoch) {
         val path = activePath ?: return@LaunchedEffect
         var tick = 0
         var lastSkipState = false
@@ -152,10 +158,20 @@ fun FeedProgressLoop(
                         }
                     }
 
-                    if (abPointA != null && abPointB != null && abPointB > abPointA + 300L && pos >= abPointB) player.seekTo(abPointA)
+                    val hasAb = abPointA != null && abPointB != null && abPointB > abPointA + 300L
+                    if (abPointA != null && abPointB != null && abPointB > abPointA + 300L) {
+                        if (pos >= abPointB) player.seekTo(abPointA)
+                    } else if (!hasAb) {
+                        val startBound = clipStartMs ?: 0L
+                        if (!isScrubbing && startBound > 0L && pos < startBound - 500L && player.playWhenReady) {
+                            player.seekTo(startBound)
+                        } else if (!isScrubbing && clipEndMs != null && clipEndMs > startBound + 300L && pos >= clipEndMs) {
+                            if (loopEnabled) player.seekTo(startBound) else onAutoNext()
+                        }
+                    }
                     if (sleepEndAtMs != null && System.currentTimeMillis() >= sleepEndAtMs) onSleepTriggered()
                     if (!loopEnabled && player.playbackState == Player.STATE_ENDED) onAutoNext()
-                    if (++tick % 20 == 0 && pos > 1000L) app.repository.saveProgress(path, pos)
+                    if (++tick % 20 == 0 && pos > 1000L && !path.startsWith("content://")) app.repository.saveProgress(path, pos)
                 }
                 delay(120L)
             }

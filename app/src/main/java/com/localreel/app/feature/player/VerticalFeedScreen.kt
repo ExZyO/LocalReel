@@ -48,7 +48,9 @@ import com.localreel.app.core.model.AspectMode
 import com.localreel.app.core.model.ChapterItem
 import com.localreel.app.core.model.FeedLaunchRequest
 import com.localreel.app.core.model.VideoItem
+import com.localreel.app.core.ui.formatRuleSummary
 import com.localreel.app.core.util.StorageAccess
+import com.localreel.app.data.db.PlaybackRuleEntity
 import com.localreel.app.feature.export.MediaExportEngine
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
@@ -70,7 +72,8 @@ fun VerticalFeedScreen(
     val isLandscapeNow = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     val prefs = app.prefs; val repository = app.repository; val playerPool = app.playerPool
-    val loopEnabled by prefs.loopVideo.collectAsStateWithLifecycle(); val aspectMode by prefs.aspectMode.collectAsStateWithLifecycle()
+    val loopEnabled by prefs.loopVideo.collectAsStateWithLifecycle(); val globalStartBegin by prefs.startFromBeginning.collectAsStateWithLifecycle(); val aspectMode by prefs.aspectMode.collectAsStateWithLifecycle()
+    val rulesMap by app.playbackRules.rules.collectAsStateWithLifecycle()
     val edgeGestures by prefs.edgeGestures.collectAsStateWithLifecycle(); val edgeLandscapeOnly by prefs.edgeLandscapeOnly.collectAsStateWithLifecycle(); val backgroundPlay by prefs.backgroundPlay.collectAsStateWithLifecycle()
     val preferSw by prefs.preferSoftwareDecoder.collectAsStateWithLifecycle(); val dspSettings by prefs.dspSettings.collectAsStateWithLifecycle()
     val routeState by app.audioOutputMonitor.routeState.collectAsStateWithLifecycle()
@@ -105,6 +108,7 @@ fun VerticalFeedScreen(
     val videoBookmarks by remember(activeVideo?.path) { activeVideo?.path?.let { repository.observeBookmarksForVideo(it) } ?: flowOf(emptyList()) }.collectAsStateWithLifecycle(emptyList())
 
     val activeStableKey = activeVideo?.path?.let { keyAliases[it] ?: it }
+    val activeRule = remember(activeVideo?.path, request.sourceCategory, globalStartBegin, rulesMap) { activeVideo?.let { app.playbackRules.resolveEffective(it.path, request.sourceCategory, globalStartBegin) } }
     var positionMs by remember(activeStableKey) { mutableLongStateOf(0L) }; var durationMs by remember(activeStableKey) { mutableLongStateOf(activeVideo?.durationMs ?: 0L) }
     val effectiveSpeed = holdSpeed ?: playbackSpeed
 
@@ -126,7 +130,7 @@ fun VerticalFeedScreen(
     )
     FeedProgressLoop(
         app, activeVideo?.path, playbackSpeed, holdSpeed != null, dspSettings.skipSilence, scrubbingPosMs != null,
-        loopEnabled, abPointA, abPointB, sleepEndAtMs, poolEpoch,
+        loopEnabled, abPointA, abPointB, activeRule?.clipStartMs, activeRule?.clipEndMs, sleepEndAtMs, poolEpoch,
         onPosition = { positionMs = it }, onDuration = { durationMs = it }, onSkippingSilence = { isSkippingSilence = it },
         onExternalPlayStateChange = { playing -> if (isInPipMode && playing == isPaused) isPaused = !playing },
         onSleepTriggered = { isPaused = true; sleepEndAtMs = null },
@@ -202,7 +206,7 @@ fun VerticalFeedScreen(
                     FeedOverlayHud(
                         current, currentIndex, queue.size, activeSort, isPaused, effectiveSpeed, isMuted, loopEnabled,
                         aspectMode, backgroundPlay, mirrored, dspSettings.nightMode, dspSettings.skipSilence, preferSw,
-                        orientationMode == OrientationMode.LOCKED, request.fromVault, abLabel, sleepMinutesLeft,
+                        orientationMode == OrientationMode.LOCKED, request.fromVault, abLabel, formatRuleSummary(activeRule?.clipStartMs, activeRule?.clipEndMs), sleepMinutesLeft,
                         currentChapterTitle, chapters.size, chapterFractions, waveformBars,
                         scrubbingPosMs ?: positionMs, durationMs, scrubbingPosMs != null,
                         onBack = { closeFeedCleanly() },
@@ -213,17 +217,9 @@ fun VerticalFeedScreen(
                         onOpenSpeed = { activeModal = FeedModal.SPEED }, onOpenEq = { activeModal = FeedModal.EQ },
                         onToggleLoop = { prefs.setLoopVideo(!loopEnabled) }, onToggleMute = { isMuted = !isMuted },
                         onToggleNightMode = { prefs.updateDsp { it.copy(nightMode = !it.nightMode) } },
-                        onToggleSkipSilence = {
-                            val nextSkip = !dspSettings.skipSilence; prefs.updateDsp { it.copy(skipSilence = nextSkip) }
-                            if (!nextSkip) { isSkippingSilence = false; playerPool.setSpeedImmediate(current.path, effectiveSpeed) }
-                        },
+                        onToggleSkipSilence = { val ns = !dspSettings.skipSilence; prefs.updateDsp { it.copy(skipSilence = ns) }; if (!ns) { isSkippingSilence = false; playerPool.setSpeedImmediate(current.path, effectiveSpeed) } },
                         onToggleMirror = { mirrored = !mirrored },
-                        onCycleAbRepeat = {
-                            val a = abPointA
-                            if (a == null) abPointA = positionMs
-                            else if (abPointB == null) { if (positionMs > a + 300L) abPointB = positionMs else abPointA = null }
-                            else { abPointA = null; abPointB = null }
-                        },
+                        onCycleAbRepeat = { val a = abPointA; if (a == null) abPointA = positionMs else if (abPointB == null) { if (positionMs > a + 300L) abPointB = positionMs else abPointA = null } else { abPointA = null; abPointB = null } },
                         onOpenSleepTimer = { activeModal = FeedModal.SLEEP }, onOpenBookmarks = { activeModal = FeedModal.BOOKMARKS },
                         onOpenChapters = { activeModal = FeedModal.CHAPTERS }, onOpenTrimExport = { activeModal = FeedModal.TRIM },
                         onScreenshot = {
@@ -238,14 +234,9 @@ fun VerticalFeedScreen(
                         onStepFrame = { d -> positionMs = playerPool.stepFrames(current.path, d); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                         onPrevNext = { d -> val t = (currentIndex + d).coerceIn(0, queue.lastIndex); if (t != currentIndex) scope.launch { pagerState.animateScrollToPage(t) } },
                         onLockInVault = {
-                            scope.launch {
-                                playerPool.evict(current.path)
-                                if (app.trashVault.lockInVault(listOf(current.path)) > 0) {
-                                    queue.removeAt(currentIndex); poolEpoch++; if (queue.isEmpty()) onClose() else snackbarHost.showSnackbar("Locked in Private Vault")
-                                }
-                            }
+                            scope.launch { playerPool.evict(current.path); if (app.trashVault.lockInVault(listOf(current.path)) > 0) { queue.removeAt(currentIndex); poolEpoch++; if (queue.isEmpty()) onClose() else snackbarHost.showSnackbar("Locked in Private Vault") } }
                         },
-                        onRename = { renameTarget = current }, onDelete = { deleteTarget = current },
+                        onRename = { renameTarget = current }, onDelete = { deleteTarget = current }, onOpenRule = { activeModal = FeedModal.RULE },
                         onOpenTracks = { activeModal = FeedModal.TRACKS },
                         onRateVideo = { stars ->
                             queue.indexOfFirst { it.path == current.path }.takeIf { it >= 0 }?.let { queue[it] = current.copy(rating = stars) }
@@ -260,7 +251,7 @@ fun VerticalFeedScreen(
                 }
             }
 
-            ResumePlaybackBanner(resumeBannerMs, !isTouchLocked, { activeVideo?.let { playerPool.seekPrecision(it.path, 0L, false) }; positionMs = 0L; resumeBannerMs = null }, Modifier.align(Alignment.BottomCenter))
+            ResumePlaybackBanner(resumeBannerMs, !isTouchLocked, { val s = activeRule?.clipStartMs ?: 0L; activeVideo?.let { playerPool.seekPrecision(it.path, s, false) }; positionMs = s; resumeBannerMs = null }, Modifier.align(Alignment.BottomCenter))
             GestureFeedbackLayer(
                 isPaused, pauseBurstVisible, holdSpeed, isSkippingSilence, seekFeedbackSec,
                 scrubbingPosMs, scrubFineMode, previewBitmap, scrubChapterTitle,
@@ -273,7 +264,7 @@ fun VerticalFeedScreen(
     FeedModalsHost(
         prefs, routeState, playerPool, activeVideo, activePlayer, activeSort, sortDesc, playbackSpeed, sleepMinutesLeft, positionMs, durationMs, videoBookmarks, chapters,
         activeModal == FeedModal.SORT, activeModal == FeedModal.TRACKS, activeModal == FeedModal.SPEED, activeModal == FeedModal.EQ,
-        activeModal == FeedModal.SLEEP, activeModal == FeedModal.BOOKMARKS, activeModal == FeedModal.CHAPTERS, activeModal == FeedModal.TRIM, activeModal == FeedModal.INFO,
+        activeModal == FeedModal.SLEEP, activeModal == FeedModal.BOOKMARKS, activeModal == FeedModal.CHAPTERS, activeModal == FeedModal.TRIM, activeModal == FeedModal.INFO, activeModal == FeedModal.RULE,
         renameTarget, deleteTarget,
         onSelectSort = { ns, nd ->
             activeSort = ns; sortDesc = nd; prefs.setSortOption(ns); prefs.setSortDescending(nd)
@@ -285,6 +276,9 @@ fun VerticalFeedScreen(
         onAddBookmark = { activeVideo?.let { v -> scope.launch { repository.addBookmark(v.path, v.name, positionMs) } } },
         onJumpTime = { ms -> activeVideo?.let { v -> playerPool.seekPrecision(v.path, ms, true); positionMs = ms } },
         onDeleteBookmark = { id -> scope.launch { repository.deleteBookmark(id) } },
+        onSaveRule = { mode, s, e ->
+            activeVideo?.let { v -> scope.launch { app.playbackRules.saveRule(PlaybackRuleEntity.videoKey(v.path), PlaybackRuleEntity.TYPE_VIDEO, mode, s, e); if (s != null && positionMs < s) { playerPool.seekPrecision(v.path, s, false); positionMs = s }; snackbarHost.showSnackbar("Saved playback rule") } }
+        },
         onConfirmRename = { t, n ->
             renameTarget = null
             scope.launch { renameClipInQueue(app, queue, t, n, snackbarHost, { o, p -> keyAliases[p] = keyAliases[o] ?: o; justRenamedPath = p }) { poolEpoch++ } }

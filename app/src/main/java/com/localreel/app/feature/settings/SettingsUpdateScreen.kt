@@ -52,15 +52,18 @@ import com.localreel.app.core.util.Formatters
 import com.localreel.app.core.util.StorageAccess
 import com.localreel.app.core.util.UpdateManager
 import com.localreel.app.data.prefs.AppPrefs
+import com.localreel.app.data.scanner.PlaybackRuleStore
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsUpdateScreen(prefs: AppPrefs, onManageFolders: () -> Unit, onRescan: () -> Unit, onImportPoweramp: () -> Unit = {}, onNotify: (String) -> Unit = {}, modifier: Modifier = Modifier) {
+fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onManageFolders: () -> Unit, onRescan: () -> Unit, onImportPoweramp: () -> Unit = {}, onNotify: (String) -> Unit = {}, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val installedVersion = remember { StorageAccess.getInstalledVersion(context) }
 
     val repoSlug by prefs.githubRepo.collectAsStateWithLifecycle()
+    val startFromBeginning by prefs.startFromBeginning.collectAsStateWithLifecycle()
+    val customRuleCount = playbackRules.rules.collectAsStateWithLifecycle().value.size
     val backgroundPlay by prefs.backgroundPlay.collectAsStateWithLifecycle()
     val edgeGestures by prefs.edgeGestures.collectAsStateWithLifecycle()
     val edgeLandscapeOnly by prefs.edgeLandscapeOnly.collectAsStateWithLifecycle()
@@ -108,10 +111,16 @@ fun SettingsUpdateScreen(prefs: AppPrefs, onManageFolders: () -> Unit, onRescan:
             statusText?.let { Text(it, color = ReelColors.Danger, fontSize = 12.sp) }
 
             releaseInfo?.let { rel ->
-                val hasUpdate = UpdateManager.isNewerTag(rel.tagName, installedVersion)
+                val cmp = UpdateManager.compareVersions(rel.tagName, installedVersion)
+                val hasUpdate = cmp > 0
+                val isSameVersion = cmp == 0
                 HorizontalDivider(color = ReelColors.PlaceholderWave)
                 Text(
-                    text = if (hasUpdate) "Update Available: ${rel.tagName}" else "Latest Release: ${rel.tagName} (Up to date)",
+                    text = when {
+                        hasUpdate -> "Update Available: ${rel.tagName}"
+                        isSameVersion -> "Up to date (${rel.tagName})"
+                        else -> "Latest Release: ${rel.tagName} (Installed v$installedVersion is newer)"
+                    },
                     color = if (hasUpdate) ReelColors.AccentGreen else ReelColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp
                 )
                 if (rel.body.isNotBlank()) ChangelogView(rawMarkdown = rel.body, maxHeight = 200.dp)
@@ -119,6 +128,8 @@ fun SettingsUpdateScreen(prefs: AppPrefs, onManageFolders: () -> Unit, onRescan:
                     LinearProgressIndicator(progress = { downloadProgress }, modifier = Modifier.fillMaxWidth(), color = ReelColors.AccentGreen)
                     Text("Downloading APK… ${(downloadProgress * 100).toInt()}%", color = ReelColors.TextSecondary, fontSize = 12.sp)
                 } else if (rel.apkUrl != null) {
+                    val btnBg = if (hasUpdate) ReelColors.Accent else ReelColors.SurfaceElevated
+                    val btnFg = if (hasUpdate) ReelColors.Background else ReelColors.TextPrimary
                     Button(
                         onClick = {
                             scope.launch {
@@ -128,12 +139,13 @@ fun SettingsUpdateScreen(prefs: AppPrefs, onManageFolders: () -> Unit, onRescan:
                                 res.onFailure { statusText = "Install error: ${it.message}" }
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = ReelColors.Accent)
+                        colors = ButtonDefaults.buttonColors(containerColor = btnBg)
                     ) {
-                        Icon(Icons.Rounded.CloudDownload, null, tint = ReelColors.Background, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.CloudDownload, null, tint = btnFg, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(8.dp))
                         val sizeStr = if (rel.apkSizeBytes > 0L) " (${Formatters.formatSize(rel.apkSizeBytes)})" else ""
-                        Text(if (hasUpdate) "Download & Install ${rel.tagName}$sizeStr" else "Reinstall ${rel.tagName}$sizeStr", color = ReelColors.Background, fontWeight = FontWeight.SemiBold)
+                        val actionLabel = if (isSameVersion) "Reinstall ${rel.tagName}$sizeStr" else "Download ${rel.tagName}$sizeStr"
+                        Text(actionLabel, color = btnFg, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -160,6 +172,16 @@ fun SettingsUpdateScreen(prefs: AppPrefs, onManageFolders: () -> Unit, onRescan:
 
         Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(ReelColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Playback & Library Defaults", color = ReelColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            SettingSwitch("Always Start Videos from Beginning", "Start videos at 0:00 instead of resuming. Override per video, folder, playlist, or selected items.", startFromBeginning, prefs::setStartFromBeginning)
+            if (customRuleCount > 0) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("$customRuleCount custom Start/End/Resume rule(s) active", color = ReelColors.Accent, fontSize = 12.sp)
+                    Button(
+                        onClick = { scope.launch { playbackRules.clearAll(); onNotify("Cleared all custom playback rules") } },
+                        colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)
+                    ) { Text("Clear Rules", color = ReelColors.Danger, fontSize = 12.sp) }
+                }
+            }
             SettingSwitch("Background Play Default", "Keep audio playing when closing app or turning off screen.", backgroundPlay, prefs::setBackgroundPlay)
             SettingSwitch("Edge Brightness & Volume Swipes", "Drag outer bezel edges for brightness (left) and volume/boost (right).", edgeGestures, prefs::setEdgeGestures)
             if (edgeGestures) {

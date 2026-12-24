@@ -16,6 +16,8 @@ import com.localreel.app.core.model.VaultItem
 import com.localreel.app.core.model.VideoItem
 import com.localreel.app.data.db.VideoEntity
 import com.localreel.app.data.prefs.AppPrefs
+import com.localreel.app.core.ui.PlaybackRuleTarget
+import com.localreel.app.data.scanner.PlaybackRuleStore
 import com.localreel.app.data.scanner.TrashVaultRepository
 import com.localreel.app.data.scanner.VideoRepository
 import kotlinx.collections.immutable.ImmutableList
@@ -70,14 +72,12 @@ data class BrowserUiState(
 class BrowserViewModel(
     val repository: VideoRepository,
     val trashVault: TrashVaultRepository,
+    val playbackRules: PlaybackRuleStore,
     val prefs: AppPrefs
 ) : ViewModel() {
 
-    private val currentDirFlow = MutableStateFlow(resolveInitialDir(prefs))
-    private val categoryFlow = MutableStateFlow(LibraryCategory.FOLDERS)
-    private val libraryHomeFlow = MutableStateFlow(false)
-    private val searchQueryFlow = MutableStateFlow("")
-    private val shuffleSeedFlow = MutableStateFlow(System.currentTimeMillis())
+    private val currentDirFlow = MutableStateFlow(resolveInitialDir(prefs)); private val categoryFlow = MutableStateFlow(LibraryCategory.FOLDERS)
+    private val libraryHomeFlow = MutableStateFlow(false); private val searchQueryFlow = MutableStateFlow(""); private val shuffleSeedFlow = MutableStateFlow(System.currentTimeMillis())
 
     private var latestEntities: List<VideoEntity> = emptyList()
     private var latestBookmarkPaths: Set<String> = emptySet()
@@ -138,11 +138,8 @@ class BrowserViewModel(
     fun triggerRescan(silent: Boolean = false) {
         viewModelScope.launch {
             _uiState.update { it.copy(isScanning = true) }
-            try {
-                trashVault.purgeExpiredTrash()
-                val count = repository.syncRoots(prefs.rootFolders.value, prefs.showHiddenFiles.value, prefs.respectNomedia.value)
-                if (!silent) _toasts.tryEmit(BrowserToast("Synced $count media files"))
-            } finally { _uiState.update { it.copy(isScanning = false) } }
+            try { trashVault.purgeExpiredTrash(); val count = repository.syncRoots(prefs.rootFolders.value, prefs.showHiddenFiles.value, prefs.respectNomedia.value); if (!silent) _toasts.tryEmit(BrowserToast("Synced $count media files")) }
+            finally { _uiState.update { it.copy(isScanning = false) } }
         }
     }
 
@@ -173,15 +170,9 @@ class BrowserViewModel(
     }
 
     fun pinchZoomStep(zoomIn: Boolean) {
-        val isList = prefs.layoutMode.value == LayoutMode.LIST
-        val cols = prefs.gridColumns.value
-        if (zoomIn) { // Spread fingers -> larger cards (4 -> 3 -> 2 -> List)
-            if (!isList && cols > 2) prefs.setGridColumns(cols - 1)
-            else if (!isList) prefs.setLayoutMode(LayoutMode.LIST)
-        } else { // Pinch fingers -> denser grid (List -> 2 -> 3 -> 4)
-            if (isList) { prefs.setLayoutMode(LayoutMode.GRID); prefs.setGridColumns(2) }
-            else if (cols < 4) prefs.setGridColumns(cols + 1)
-        }
+        val isList = prefs.layoutMode.value == LayoutMode.LIST; val cols = prefs.gridColumns.value
+        if (zoomIn) { if (!isList && cols > 2) prefs.setGridColumns(cols - 1) else if (!isList) prefs.setLayoutMode(LayoutMode.LIST) }
+        else { if (isList) { prefs.setLayoutMode(LayoutMode.GRID); prefs.setGridColumns(2) } else if (cols < 4) prefs.setGridColumns(cols + 1) }
     }
 
     fun emitToast(msg: String) { _toasts.tryEmit(BrowserToast(msg)) }
@@ -201,11 +192,7 @@ class BrowserViewModel(
     fun clearSelection() = _uiState.update { it.copy(selectionMode = false, selectedPaths = persistentSetOf()) }
 
     fun renameVideo(oldPath: String, newName: String) {
-        viewModelScope.launch {
-            repository.renameVideo(oldPath, newName)
-                .onSuccess { _toasts.tryEmit(BrowserToast("Renamed to ${it.name}")) }
-                .onFailure { _toasts.tryEmit(BrowserToast(it.message ?: "Rename failed")) }
-        }
+        viewModelScope.launch { repository.renameVideo(oldPath, newName).onSuccess { playbackRules.remapVideoPath(oldPath, it.path); _toasts.tryEmit(BrowserToast("Renamed to ${it.name}")) }.onFailure { _toasts.tryEmit(BrowserToast(it.message ?: "Rename failed")) } }
     }
 
     fun moveToTrash(paths: Collection<String>) {
@@ -226,10 +213,9 @@ class BrowserViewModel(
     fun renameFolder(oldPath: String, newName: String) {
         viewModelScope.launch {
             repository.renameFolder(oldPath, newName).onSuccess { newPath ->
-                prefs.replaceRootFolder(oldPath, newPath)
+                prefs.replaceRootFolder(oldPath, newPath); playbackRules.remapFolderPath(oldPath, newPath)
                 val cur = currentDirFlow.value
-                if (cur == oldPath) setCurrentDir(newPath)
-                else if (cur?.startsWith("$oldPath${File.separator}") == true) setCurrentDir(newPath + cur.removePrefix(oldPath))
+                if (cur == oldPath) setCurrentDir(newPath) else if (cur?.startsWith("$oldPath${File.separator}") == true) setCurrentDir(newPath + cur.removePrefix(oldPath))
                 _toasts.tryEmit(BrowserToast("Folder renamed"))
             }.onFailure { _toasts.tryEmit(BrowserToast(it.message ?: "Folder rename failed")) }
         }
@@ -239,10 +225,21 @@ class BrowserViewModel(
         viewModelScope.launch {
             repository.deleteFolder(path).onSuccess { count ->
                 prefs.removeRootFolder(path)
-                val cur = currentDirFlow.value
-                if (cur == path || cur?.startsWith("$path${File.separator}") == true) setCurrentDir(null)
+                val cur = currentDirFlow.value; if (cur == path || cur?.startsWith("$path${File.separator}") == true) setCurrentDir(null)
                 _toasts.tryEmit(BrowserToast("Deleted folder ($count files)"))
             }.onFailure { _toasts.tryEmit(BrowserToast(it.message ?: "Folder delete failed")) }
+        }
+    }
+
+    fun savePlaybackRule(target: PlaybackRuleTarget, startFromBeginning: Int, clipStartMs: Long?, clipEndMs: Long?) {
+        viewModelScope.launch {
+            if (target.batchVideoPaths.isNotEmpty()) {
+                playbackRules.saveBatchVideoRules(target.batchVideoPaths, startFromBeginning, clipStartMs, clipEndMs); clearSelection()
+                _toasts.tryEmit(BrowserToast("Updated rules for ${target.batchVideoPaths.size} video(s)"))
+            } else if (target.targetKey != null) {
+                playbackRules.saveRule(target.targetKey, target.targetType, startFromBeginning, clipStartMs, clipEndMs)
+                _toasts.tryEmit(BrowserToast("Saved playback rule for ${target.title}"))
+            }
         }
     }
 
@@ -259,7 +256,7 @@ class BrowserViewModel(
             else repository.buildPlaybackQueue(latestEntities, s.snapshot.category, s.snapshot.currentDir, s.viewMode, effectiveSort, s.sortDescending, s.searchQuery, seed, latestBookmarkPaths)
             if (queue.isEmpty()) { _toasts.tryEmit(BrowserToast("No playable media here")); return@launch }
             val idx = clickedVideo?.let { t -> queue.indexOfFirst { it.path == t.path }.coerceAtLeast(0) } ?: 0
-            onReady(FeedLaunchRequest(queue.toImmutableList(), idx, startPositionMs, effectiveSort, s.sortDescending, seed))
+            onReady(FeedLaunchRequest(queue.toImmutableList(), idx, startPositionMs, effectiveSort, s.sortDescending, seed, sourceCategory = s.snapshot.category))
         }
     }
 
@@ -274,16 +271,16 @@ class BrowserViewModel(
             val all = repository.buildPlaybackQueue(latestEntities, LibraryCategory.ALL_VIDEOS, null, BrowserViewMode.ALL_FILES, SortOption.MODIFIED, true, "", shuffleSeedFlow.value, latestBookmarkPaths)
             val idx = all.indexOfFirst { it.path == bm.videoPath }
             if (idx < 0) { _toasts.tryEmit(BrowserToast("Bookmarked file no longer exists")); return@launch }
-            onReady(FeedLaunchRequest(all.toImmutableList(), idx, bm.positionMs, SortOption.MODIFIED, true, shuffleSeedFlow.value))
+            onReady(FeedLaunchRequest(all.toImmutableList(), idx, bm.positionMs, SortOption.MODIFIED, true, shuffleSeedFlow.value, sourceCategory = LibraryCategory.BOOKMARKS))
         }
     }
 
     private data class DataTuple(val entities: List<VideoEntity>, val bookmarks: List<BookmarkItem>, val roots: Set<String>, val dir: String?, val category: LibraryCategory)
     private data class ViewTuple(val viewMode: BrowserViewMode, val layoutMode: LayoutMode, val cols: Int, val sort: SortOption, val desc: Boolean, val showExt: Boolean, val showDur: Boolean)
 
-    class Factory(private val repository: VideoRepository, private val trashVault: TrashVaultRepository, private val prefs: AppPrefs) : ViewModelProvider.Factory {
+    class Factory(private val repository: VideoRepository, private val trashVault: TrashVaultRepository, private val playbackRules: PlaybackRuleStore, private val prefs: AppPrefs) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = BrowserViewModel(repository, trashVault, prefs) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = BrowserViewModel(repository, trashVault, playbackRules, prefs) as T
     }
 
     private companion object {

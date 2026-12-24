@@ -55,6 +55,9 @@ class AppPrefs(context: Context) {
     private val _loopVideo = MutableStateFlow(prefs.getBoolean(KEY_LOOP, true))
     val loopVideo: StateFlow<Boolean> = _loopVideo.asStateFlow()
 
+    private val _startFromBeginning = MutableStateFlow(prefs.getBoolean(KEY_START_FROM_BEGINNING, false))
+    val startFromBeginning: StateFlow<Boolean> = _startFromBeginning.asStateFlow()
+
     private val _aspectMode = MutableStateFlow(readEnum(KEY_ASPECT, AspectMode.FIT))
     val aspectMode: StateFlow<AspectMode> = _aspectMode.asStateFlow()
 
@@ -117,6 +120,7 @@ class AppPrefs(context: Context) {
             .put("app", "LocalReel")
             .put("version", 3)
             .put("loopVideo", _loopVideo.value)
+            .put("startFromBeginning", _startFromBeginning.value)
             .put("edgeGestures", _edgeGestures.value)
             .put("backgroundPlay", _backgroundPlay.value)
             .put("preferSoftwareDecoder", _preferSoftwareDecoder.value)
@@ -130,6 +134,7 @@ class AppPrefs(context: Context) {
     fun importLocalReelBackupJson(raw: String): Int {
         val root = JSONObject(raw)
         if (root.has("loopVideo")) setLoopVideo(root.getBoolean("loopVideo"))
+        if (root.has("startFromBeginning")) setStartFromBeginning(root.getBoolean("startFromBeginning"))
         if (root.has("edgeGestures")) setEdgeGestures(root.getBoolean("edgeGestures"))
         if (root.has("backgroundPlay")) setBackgroundPlay(root.getBoolean("backgroundPlay"))
         if (root.has("preferSoftwareDecoder")) setPreferSoftwareDecoder(root.getBoolean("preferSoftwareDecoder"))
@@ -163,6 +168,7 @@ class AppPrefs(context: Context) {
     fun setShowHiddenFiles(e: Boolean) { prefs.edit().putBoolean(KEY_SHOW_HIDDEN, e).apply(); _showHiddenFiles.value = e }
     fun setRespectNomedia(e: Boolean) { prefs.edit().putBoolean(KEY_RESPECT_NOMEDIA, e).apply(); _respectNomedia.value = e }
     fun setLoopVideo(e: Boolean) { prefs.edit().putBoolean(KEY_LOOP, e).apply(); _loopVideo.value = e }
+    fun setStartFromBeginning(e: Boolean) { prefs.edit().putBoolean(KEY_START_FROM_BEGINNING, e).apply(); _startFromBeginning.value = e }
     fun setAspectMode(m: AspectMode) { prefs.edit().putString(KEY_ASPECT, m.name).apply(); _aspectMode.value = m }
     fun setEdgeGestures(e: Boolean) { prefs.edit().putBoolean(KEY_EDGE_GESTURES, e).apply(); _edgeGestures.value = e }
     fun setEdgeLandscapeOnly(e: Boolean) { prefs.edit().putBoolean(KEY_EDGE_LANDSCAPE_ONLY, e).apply(); _edgeLandscapeOnly.value = e }
@@ -257,7 +263,7 @@ class AppPrefs(context: Context) {
         const val KEY_ROOTS = "root_folders"; const val KEY_SORT = "sort_option_v2"; const val KEY_SORT_DESC = "sort_desc"
         const val KEY_VIEW_MODE = "view_mode"; const val KEY_LAYOUT_MODE = "layout_mode"; const val KEY_GRID_COLS = "grid_cols"
         const val KEY_SHOW_EXT = "show_ext"; const val KEY_SHOW_DUR = "show_dur"; const val KEY_SHOW_HIDDEN = "show_hidden"
-        const val KEY_RESPECT_NOMEDIA = "respect_nomedia"; const val KEY_LOOP = "loop_video"; const val KEY_ASPECT = "aspect_mode"
+        const val KEY_RESPECT_NOMEDIA = "respect_nomedia"; const val KEY_LOOP = "loop_video"; const val KEY_START_FROM_BEGINNING = "start_from_beginning"; const val KEY_ASPECT = "aspect_mode"
         const val KEY_EDGE_GESTURES = "edge_gestures"; const val KEY_EDGE_LANDSCAPE_ONLY = "edge_landscape_only"; const val KEY_BG_PLAY = "bg_play"; const val KEY_SW_DECODER = "sw_decoder"
         const val KEY_PER_DEVICE_DSP = "per_device_dsp"; const val KEY_USER_PRESETS = "user_eq_presets_v1"
         const val KEY_REPO = "github_repo"; const val KEY_LAST_DIR = "last_opened_dir"

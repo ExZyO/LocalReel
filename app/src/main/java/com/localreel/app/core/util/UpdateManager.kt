@@ -9,6 +9,7 @@ import com.localreel.app.core.model.GitHubReleaseInfo
 import com.localreel.app.core.model.GitHubRunInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -23,10 +24,21 @@ object UpdateManager {
     suspend fun fetchLatestRelease(repoSlug: String): Result<GitHubReleaseInfo> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanRepo = repoSlug.trim().removePrefix("https://github.com/").trim('/')
-            val json = JSONObject(httpGet("https://api.github.com/repos/$cleanRepo/releases/latest"))
-            val assets = json.optJSONArray("assets")
-            val preferredAbis = Build.SUPPORTED_ABIS.toList()
+            val releaseObj = runCatching {
+                JSONObject(httpGet("https://api.github.com/repos/$cleanRepo/releases/latest"))
+            }.getOrNull()?.takeIf { hasApkAsset(it) } ?: run {
+                val arr = JSONArray(httpGet("https://api.github.com/repos/$cleanRepo/releases?per_page=5"))
+                var picked: JSONObject? = null
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    if (item.optBoolean("draft", false)) continue
+                    if (hasApkAsset(item)) { picked = item; break }
+                }
+                picked ?: error("No published APK release found")
+            }
 
+            val assets = releaseObj.optJSONArray("assets")
+            val preferredAbis = Build.SUPPORTED_ABIS.toList()
             var bestUrl: String? = null; var bestName: String? = null; var bestSize = 0L
             var uniUrl: String? = null; var uniName: String? = null; var uniSize = 0L
 
@@ -45,10 +57,10 @@ object UpdateManager {
             }
 
             GitHubReleaseInfo(
-                tagName = json.optString("tag_name", ""),
-                title = json.optString("name", json.optString("tag_name", "Release")),
-                body = json.optString("body", ""),
-                publishedAt = json.optString("published_at", "").take(16).replace("T", " "),
+                tagName = releaseObj.optString("tag_name", ""),
+                title = releaseObj.optString("name", releaseObj.optString("tag_name", "Release")),
+                body = releaseObj.optString("body", ""),
+                publishedAt = releaseObj.optString("published_at", "").take(16).replace("T", " "),
                 apkUrl = bestUrl ?: uniUrl,
                 apkName = bestName ?: uniName,
                 apkSizeBytes = if (bestUrl != null) bestSize else uniSize
@@ -79,25 +91,38 @@ object UpdateManager {
         }
     }
 
-    fun isNewerTag(remoteTag: String, installedVersion: String): Boolean {
-        val remote = remoteTag.removePrefix("v").trim()
-        val local = installedVersion.removePrefix("v").trim()
-        if (remote.isEmpty() || remote == local) return false
-        val rBase = remote.substringBefore("-b").split(".").mapNotNull { it.toIntOrNull() }
-        val lBase = local.substringBefore("-b").split(".").mapNotNull { it.toIntOrNull() }
+    /**
+     * Returns >0 if remoteTag is newer, 0 if same version, <0 if installedVersion is newer.
+     * Case-insensitive prefix handling (handles v3.7.0, V3.7.0, LocalReel-v3.7.0-b28, etc.).
+     */
+    fun compareVersions(remoteTag: String, installedVersion: String): Int {
+        val rNorm = remoteTag.trim().replaceFirst(Regex("^[^0-9]*"), "")
+        val lNorm = installedVersion.trim().replaceFirst(Regex("^[^0-9]*"), "")
+        if (rNorm.isEmpty() || lNorm.isEmpty()) return 0
+        if (rNorm.equals(lNorm, ignoreCase = true)) return 0
+
+        val baseRegex = Regex("^(\\d+(?:\\.\\d+)*)")
+        val buildRegex = Regex("(?i)(?:-b|b)(\\d+)")
+
+        val rBase = baseRegex.find(rNorm)?.groupValues?.get(1)?.split(".")?.mapNotNull { it.toIntOrNull() }.orEmpty()
+        val lBase = baseRegex.find(lNorm)?.groupValues?.get(1)?.split(".")?.mapNotNull { it.toIntOrNull() }.orEmpty()
         for (i in 0 until maxOf(rBase.size, lBase.size)) {
             val rv = rBase.getOrElse(i) { 0 }; val lv = lBase.getOrElse(i) { 0 }
-            if (rv != lv) return rv > lv
+            if (rv != lv) return rv.compareTo(lv)
         }
-        val rBeta = remote.substringAfter("-b", "").toIntOrNull()
-        val lBeta = local.substringAfter("-b", "").toIntOrNull()
+
+        val rBuild = buildRegex.find(rNorm)?.groupValues?.get(1)?.toIntOrNull()
+        val lBuild = buildRegex.find(lNorm)?.groupValues?.get(1)?.toIntOrNull()
         return when {
-            rBeta == null && lBeta != null -> true   // clean release > beta
-            rBeta != null && lBeta == null -> true   // CI build > local unnumbered build
-            rBeta != null && lBeta != null -> rBeta > lBeta
-            else -> false
+            rBuild != null && lBuild != null -> rBuild.compareTo(lBuild)
+            rBuild == null && lBuild != null -> 1   // clean tag > -bXX build of same base
+            rBuild != null && lBuild == null -> 1   // CI build > local unnumbered build
+            else -> 0
         }
     }
+
+    fun isNewerTag(remoteTag: String, installedVersion: String): Boolean = compareVersions(remoteTag, installedVersion) > 0
+    fun isSameVersion(remoteTag: String, installedVersion: String): Boolean = compareVersions(remoteTag, installedVersion) == 0
 
     suspend fun downloadAndInstallApk(
         context: Context,
@@ -111,7 +136,7 @@ object UpdateManager {
             val targetFile = File(updatesDir, apkName.ifBlank { "LocalReel-update.apk" })
 
             val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000; readTimeout = 30_000; instanceFollowRedirects = true
+                connectTimeout = 15_000; readTimeout = 30_000; instanceFollowRedirects = true; useCaches = false
                 setRequestProperty("User-Agent", "LocalReel-Android")
             }
             conn.connect()
@@ -130,17 +155,10 @@ object UpdateManager {
                 }
             }
             conn.disconnect()
-
-            withContext(Dispatchers.Main) {
-                launchApkInstaller(context, targetFile)
-            }
+            withContext(Dispatchers.Main) { launchApkInstaller(context, targetFile) }
         }
     }
 
-    /**
-     * Called on Activity ON_RESUME: if the user just granted "Install unknown apps",
-     * immediately opens the downloaded APK installer without making them re-download.
-     */
     fun resumePendingInstallIfReady(context: Context) {
         val apk = pendingInstallApk ?: return
         if (!apk.exists()) { pendingInstallApk = null; return }
@@ -148,6 +166,14 @@ object UpdateManager {
             pendingInstallApk = null
             openSystemInstaller(context, apk)
         }
+    }
+
+    private fun hasApkAsset(obj: JSONObject): Boolean {
+        val arr = obj.optJSONArray("assets") ?: return false
+        for (i in 0 until arr.length()) {
+            if (arr.optJSONObject(i)?.optString("name")?.endsWith(".apk", ignoreCase = true) == true) return true
+        }
+        return false
     }
 
     private fun launchApkInstaller(context: Context, apkFile: File) {
@@ -173,8 +199,9 @@ object UpdateManager {
 
     private fun httpGet(urlStr: String): String {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10_000; readTimeout = 12_000
+            connectTimeout = 10_000; readTimeout = 12_000; useCaches = false
             setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("Cache-Control", "no-cache")
             setRequestProperty("User-Agent", "LocalReel-Android")
         }
         try {

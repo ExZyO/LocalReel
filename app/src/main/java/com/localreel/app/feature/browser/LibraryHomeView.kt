@@ -30,6 +30,8 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Tune
+import com.localreel.app.data.db.PlaybackRuleEntity
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -58,7 +60,9 @@ fun LibraryHomeView(
     vaultCount: Int,
     trashCount: Int,
     bookmarks: ImmutableList<BookmarkItem>,
+    activeRuleKeys: Set<String>,
     onSelectCategory: (LibraryCategory) -> Unit,
+    onCategoryRule: (LibraryCategory) -> Unit,
     onOpenBookmark: (BookmarkItem) -> Unit,
     onDeleteBookmark: (Long) -> Unit,
     modifier: Modifier = Modifier
@@ -94,6 +98,12 @@ fun LibraryHomeView(
                 Spacer(Modifier.width(14.dp))
                 Text(cat.label, color = ReelColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(style.second, color = ReelColors.TextSecondary, fontSize = 12.sp)
+                if (cat != LibraryCategory.FOLDERS && cat != LibraryCategory.PRIVATE_VAULT && cat != LibraryCategory.TRASH_BIN) {
+                    val hasRule = PlaybackRuleEntity.categoryKey(cat.name) in activeRuleKeys
+                    IconButton(onClick = { onCategoryRule(cat) }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Rounded.Tune, "Playback rules", tint = if (hasRule) ReelColors.Accent else ReelColors.TextSecondary, modifier = Modifier.size(18.dp))
+                    }
+                }
             }
         }
 

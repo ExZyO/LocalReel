@@ -66,7 +66,7 @@ class ReelPlayerPool(private val context: Context) {
             released = false
             if (activePath != null) {
                 val rebuilt = acquireOrCreatePlayer()
-                rebuilt.setMediaItem(MediaItem.fromUri(Uri.fromFile(File(activePath))))
+                rebuilt.setMediaItem(toMediaItem(activePath))
                 rebuilt.prepare()
                 if (savedPos > 0L) rebuilt.seekTo(savedPos)
                 boundPlayers[activePath] = rebuilt
@@ -79,7 +79,7 @@ class ReelPlayerPool(private val context: Context) {
 
         for (path in windowPaths.take(MAX_PLAYERS)) {
             val player = boundPlayers[path] ?: acquireOrCreatePlayer().also { created ->
-                created.setMediaItem(MediaItem.fromUri(Uri.fromFile(File(path))))
+                created.setMediaItem(toMediaItem(path))
                 created.prepare()
                 boundPlayers[path] = created
             }
@@ -269,6 +269,7 @@ class ReelPlayerPool(private val context: Context) {
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
             .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
             .experimentalSetDynamicSchedulingEnabled(true)
             .build()
@@ -276,6 +277,9 @@ class ReelPlayerPool(private val context: Context) {
         processors[player] = dspProcessor
         return player
     }
+
+    private fun toMediaItem(path: String): MediaItem =
+        MediaItem.fromUri(if (path.startsWith("content://")) Uri.parse(path) else Uri.fromFile(File(path)))
 
     companion object { const val MAX_PLAYERS = 3 }
 }
