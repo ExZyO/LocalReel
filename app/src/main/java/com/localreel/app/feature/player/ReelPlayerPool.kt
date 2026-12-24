@@ -78,7 +78,7 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
             if (path != null && player != null && YouTubeStreamEngine.isYouTubePath(path) && retriedPaths.add(path)) {
                 YouTubeStreamEngine.invalidateCache(path)
                 preparePlayerForPath(player, path, player.currentPosition.coerceAtLeast(0L), forceRefresh = true)
-            } else if (path != null && player != null && !YouTubeStreamEngine.isYouTubePath(path) && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(path) && error.errorCode in intArrayOf(3000,3002,4000,4001,4002,4003,4004) && audioOnlyPaths.add(path)) {
+            } else if (path != null && player != null && !YouTubeStreamEngine.isYouTubePath(path) && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(path) && audioOnlyPaths.add(path)) {
                 val wasPlaying = player.playWhenReady
                 preparePlayerForPath(player, path, player.currentPosition.coerceAtLeast(0L))
                 player.playWhenReady = wasPlaying
