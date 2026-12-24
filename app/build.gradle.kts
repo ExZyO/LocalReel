@@ -78,6 +78,10 @@ android {
     }
 
     packaging {
+        jniLibs {
+            // nextlib-media3ext and ass-kt both bundle libass/libc++_shared
+            pickFirsts += setOf("**/libass.so", "**/libc++_shared.so")
+        }
         resources {
             excludes += setOf(
                 "/META-INF/{AL2.0,LGPL2.1}",
