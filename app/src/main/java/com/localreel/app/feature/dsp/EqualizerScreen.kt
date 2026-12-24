@@ -42,6 +42,7 @@ import com.localreel.app.core.model.AudioRouteState
 import com.localreel.app.core.model.DspSettings
 import com.localreel.app.core.model.ParametricBand
 import com.localreel.app.core.ui.ReelColors
+import com.localreel.app.core.ui.reelPagerTransform
 import com.localreel.app.core.util.PowerampImporter
 import com.localreel.app.data.prefs.AppPrefs
 import kotlinx.coroutines.launch
@@ -79,6 +80,8 @@ fun EqualizerScreen(
         }
 
         HorizontalPager(state = pagerState, modifier = Modifier.weight(1f).fillMaxWidth()) { page ->
+            val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+            Box(modifier = Modifier.fillMaxSize().reelPagerTransform(pageOffset)) {
             when (page) {
                 0 -> EqMainPage(
                     dsp = dsp, curveDb = curveDb, prefs = prefs,
