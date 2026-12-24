@@ -116,6 +116,7 @@ fun EqualizerScreen(
                     }
                 )
             }
+            }
         }
     }
 
