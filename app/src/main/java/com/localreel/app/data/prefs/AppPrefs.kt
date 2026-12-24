@@ -57,6 +57,14 @@ class AppPrefs(context: Context) {
         _fillScreen.value = enabled
     }
 
+    fun getLastOpenedDir(): String? = prefs.getString(KEY_LAST_DIR, null)
+
+    fun setLastOpenedDir(path: String?) {
+        prefs.edit().apply {
+            if (path == null) remove(KEY_LAST_DIR) else putString(KEY_LAST_DIR, path)
+        }.apply()
+    }
+
     private fun readRoots(): Set<String> =
         prefs.getStringSet(KEY_ROOTS, emptySet())?.toSet().orEmpty()
 
@@ -71,5 +79,6 @@ class AppPrefs(context: Context) {
         const val KEY_FLATTEN = "flatten_folders"
         const val KEY_LOOP = "loop_video"
         const val KEY_FILL_SCREEN = "fill_screen"
+        const val KEY_LAST_DIR = "last_opened_dir"
     }
 }
