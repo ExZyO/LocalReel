@@ -11,7 +11,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ModalBottomSheet
+import com.localreel.app.core.ui.ReelSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,7 +54,7 @@ fun ClipExportSheet(
     var exportedFile by remember { mutableStateOf<File?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    ModalBottomSheet(onDismissRequest = { if (busyLabel == null) onDismiss() }, containerColor = ReelColors.Surface) {
+    ReelSheet(onDismissRequest = { if (busyLabel == null) onDismiss() }, containerColor = ReelColors.Surface) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
