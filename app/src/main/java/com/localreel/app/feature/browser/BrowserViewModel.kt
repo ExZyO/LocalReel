@@ -100,9 +100,20 @@ class BrowserViewModel(
         val debouncedSearch = searchQueryFlow.debounce { q -> if (q.isEmpty()) 0L else 100L }
         val controlFlow = combine(libraryHomeFlow, debouncedSearch, shuffleSeedFlow) { h, q, seed -> Triple(h, q, seed) }
 
+        var lastSnapKey: List<Any?>? = null; var lastSnapshot: BrowserSnapshot? = null
+        var lastCountsEntities: List<VideoEntity>? = null; var lastCounts = intArrayOf(0, 0, 0, 0)
+        var lastBm: List<BookmarkItem>? = null; var lastBmImm: ImmutableList<BookmarkItem> = persistentListOf()
+        var lastTrash: List<TrashItem>? = null; var lastTrashImm: ImmutableList<TrashItem> = persistentListOf()
+        var lastVault: List<VaultItem>? = null; var lastVaultImm: ImmutableList<VaultItem> = persistentListOf()
+        var lastPls: List<CustomPlaylistItem>? = null; var lastPlsImm: ImmutableList<CustomPlaylistItem> = persistentListOf()
         combine(dataFlow, extraFlow, viewPrefsFlow, controlFlow) { data, extra, vp, (showHome, query, seed) ->
             val activePl = extra.activePlId?.let { id -> extra.playlists.firstOrNull { it.id == id } }
-            val snapshot = if (data.category == LibraryCategory.PLAYLISTS && activePl != null) {
+            // Snapshot inputs only: layout/cols/ext/duration prefs don't affect it, so
+            // changing those reuses the cached snapshot instead of resorting/remapping.
+            val snapKey = listOf<Any?>(data.entities, data.roots, data.category, data.dir, vp.viewMode, vp.sort, vp.desc, query, seed, data.bookmarks, activePl)
+            val cachedSnap = lastSnapshot
+            val snapshot = if (cachedSnap != null && lastSnapKey?.let { k -> k.indices.all { i -> if (i == 0 || i == 9) k[i] === snapKey[i] else k[i] == snapKey[i] } } == true) cachedSnap
+            else if (data.category == LibraryCategory.PLAYLISTS && activePl != null) {
                 val byPath = data.entities.associateBy { it.path }
                 val localItems = activePl.videoPaths.mapNotNull { byPath[it] }
                 val base = repository.buildSnapshot(localItems, data.roots, LibraryCategory.ALL_VIDEOS, null, BrowserViewMode.ALL_FILES, vp.sort, vp.desc, query, seed, latestBookmarkPaths)
@@ -116,8 +127,19 @@ class BrowserViewModel(
             } else {
                 repository.buildSnapshot(data.entities, data.roots, data.category, data.dir, vp.viewMode, vp.sort, vp.desc, query, seed, latestBookmarkPaths)
             }
+            lastSnapKey = snapKey; lastSnapshot = snapshot
+            if (lastCountsEntities !== data.entities) {
+                lastCountsEntities = data.entities
+                var top = 0; var low = 0; var recent = 0; var long = 0
+                for (e in data.entities) { if (e.rating >= 4) top++; if (e.rating in 1..2) low++; if (e.lastPlayedAt > 0L) recent++; if (e.durationMs >= 5L * 60L * 1000L) long++ }
+                lastCounts = intArrayOf(top, low, recent, long)
+            }
+            if (lastBm !== data.bookmarks) { lastBm = data.bookmarks; lastBmImm = data.bookmarks.toImmutableList() }
+            if (lastTrash !== extra.trash) { lastTrash = extra.trash; lastTrashImm = extra.trash.toImmutableList() }
+            if (lastVault !== extra.vault) { lastVault = extra.vault; lastVaultImm = extra.vault.toImmutableList() }
+            if (lastPls !== extra.playlists) { lastPls = extra.playlists; lastPlsImm = extra.playlists.toImmutableList() }
             _uiState.update { state ->
-                val validSelected = state.selectedPaths.filter { p -> snapshot.videos.any { it.path == p } }.toImmutableSet()
+                val validSelected = if (state.selectedPaths.isEmpty()) state.selectedPaths else { val visible = snapshot.videos.mapTo(HashSet(snapshot.videos.size)) { it.path }; state.selectedPaths.filter { it in visible }.toImmutableSet() }
                 state.copy(
                     snapshot = snapshot,
                     showLibraryHome = showHome && query.isBlank(),
@@ -128,11 +150,10 @@ class BrowserViewModel(
                     searchQuery = query, shuffleSeed = seed,
                     selectedPaths = validSelected,
                     selectionMode = state.selectionMode && snapshot.videos.isNotEmpty(),
-                    bookmarks = data.bookmarks.toImmutableList(), trashItems = extra.trash.toImmutableList(),
-                    vaultItems = extra.vault.toImmutableList(), playlists = extra.playlists.toImmutableList(), activePlaylistId = activePl?.id,
-                    totalLibraryVideos = data.entities.size, topRatedCount = data.entities.count { it.rating >= 4 },
-                    lowRatedCount = data.entities.count { it.rating in 1..2 }, recentCount = data.entities.count { it.lastPlayedAt > 0L },
-                    longCount = data.entities.count { it.durationMs >= 5L * 60L * 1000L }
+                    bookmarks = lastBmImm, trashItems = lastTrashImm,
+                    vaultItems = lastVaultImm, playlists = lastPlsImm, activePlaylistId = activePl?.id,
+                    totalLibraryVideos = data.entities.size, topRatedCount = lastCounts[0],
+                    lowRatedCount = lastCounts[1], recentCount = lastCounts[2], longCount = lastCounts[3]
                 )
             }
         }.flowOn(Dispatchers.Default).launchIn(viewModelScope)
