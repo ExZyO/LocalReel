@@ -62,6 +62,7 @@ suspend fun PointerInputScope.detectFeedGestures(
         val holdDeadlineMs = SystemClock.uptimeMillis() + HOLD_ACTIVATION_MS
 
         fun tryStartHold(originX: Float): Boolean {
+            if (totalTravelPx >= holdTravelLimitPx) return false
             if (isPagerScrolling()) { yieldedToPager = true; return false }
             holdSpeedActive = true; holdSpeedIndex = DEFAULT_HOLD_INDEX; holdOriginX = originX
             onHoldSpeedStart(HOLD_SPEED_STEPS[holdSpeedIndex]); return true
@@ -121,10 +122,13 @@ suspend fun PointerInputScope.detectFeedGestures(
             if (!yieldedToPager) {
                 if (isPagerScrolling()) {
                     yieldedToPager = true
-                } else if (inSafeBand && dispX >= horizExitTriggerPx && dispX > abs(dispY) * 1.45f) {
+                } else if (inSafeBand && dispX >= horizExitTriggerPx && dispX > abs(dispY) * 1.2f) {
                     horizExiting = true
                     horizProgress = (dispX / (size.width * 0.48f).coerceAtLeast(180f)).coerceIn(0f, 1f)
                     onExitDragProgress(horizProgress); change.consume()
+                } else if (inSafeBand && dispX > 0f && dispX > abs(dispY) * 1.2f) {
+                    // Rightward-dominant: keep the horizontal exit gesture alive.
+                    // Vertical-dominant movement still yields to the pager below.
                 } else if (edgeCandidate != null && abs(dispY) >= edgeTriggerPx) {
                     val elapsedMs = (change.uptimeMillis - down.uptimeMillis).coerceAtLeast(1L)
                     val dpPerMs = (abs(dispY) / density) / elapsedMs
