@@ -78,7 +78,6 @@ import com.localreel.app.core.model.MainTab
 import com.localreel.app.core.model.VideoItem
 import com.localreel.app.core.ui.PlaybackRuleTarget
 import com.localreel.app.core.ui.ReelColors
-import com.localreel.app.core.util.Formatters
 import com.localreel.app.core.util.PowerampImporter
 import com.localreel.app.core.util.StorageAccess
 import com.localreel.app.core.util.VaultAuthHelper
@@ -133,7 +132,6 @@ fun BrowserScreen(
 
     BackHandler(enabled = activeTab != MainTab.LIBRARY || !state.showLibraryHome || state.selectionMode || state.searchQuery.isNotEmpty()) { if (activeTab != MainTab.LIBRARY) { if (activeTab == MainTab.SEARCH) viewModel.updateSearchQuery(""); activeTab = MainTab.LIBRARY } else viewModel.navigateUp() }
 
-    val letterIndexMap = remember(state.snapshot.folders, state.snapshot.videos) { HashMap<Char, Int>(32).apply { state.snapshot.folders.forEachIndexed { i, f -> putIfAbsent(Formatters.indexBucket(f.name), i) }; val off = state.snapshot.folders.size; state.snapshot.videos.forEachIndexed { i, v -> putIfAbsent(Formatters.indexBucket(v.displayName), off + i) } } }
 
     val bottomDockHeight = if (nowPlayingVideo != null) 144.dp else 82.dp
     val isSpecialCat = state.snapshot.category == LibraryCategory.TRASH_BIN || state.snapshot.category == LibraryCategory.PRIVATE_VAULT || (state.snapshot.category == LibraryCategory.PLAYLISTS && state.activePlaylistId == null)
@@ -240,8 +238,7 @@ fun BrowserScreen(
                                             onAddVideoToPlaylist = { v -> playlistAddPaths = listOf(v.path) },
                                             onRemoveVideoFromPlaylist = if (state.activePlaylistId != null) { v -> viewModel.removeFromActivePlaylist(v.path) } else null,
                                             onShareVideo = { v -> StorageAccess.shareFile(context, v.path) }, onLockVaultVideo = { v -> viewModel.lockInVault(listOf(v.path)) },
-                                            onRenameVideo = { renameVideoTarget = it }, onDeleteVideo = { deleteVideoTargets = listOf(it) },
-                                            onFastScrollChar = { ch -> val t = letterIndexMap[ch] ?: return@BrowserMediaContent; scope.launch { if (state.layoutMode == LayoutMode.GRID) gridState.scrollToItem(t) else listState.scrollToItem(t) } }
+                                            onRenameVideo = { renameVideoTarget = it }, onDeleteVideo = { deleteVideoTargets = listOf(it) }
                                         )
                                     }
                                 }

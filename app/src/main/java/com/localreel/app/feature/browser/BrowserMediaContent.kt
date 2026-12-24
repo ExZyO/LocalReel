@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import com.localreel.app.core.model.FolderItem
 import com.localreel.app.core.model.LayoutMode
 import com.localreel.app.core.model.VideoItem
-import com.localreel.app.core.util.Formatters
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -81,7 +80,6 @@ fun BrowserMediaContent(
     onLockVaultVideo: (VideoItem) -> Unit,
     onRenameVideo: (VideoItem) -> Unit,
     onDeleteVideo: (VideoItem) -> Unit,
-    onFastScrollChar: (Char) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -96,18 +94,6 @@ fun BrowserMediaContent(
 
     var livePinchScale by remember { mutableFloatStateOf(1f) }
     val animatedScale by animateFloatAsState(livePinchScale, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium), label = "pinchScale")
-
-    val activeChar by remember(state.snapshot.folders, state.snapshot.videos, state.layoutMode) {
-        derivedStateOf {
-            val first = if (state.layoutMode == LayoutMode.GRID) gridState.firstVisibleItemIndex else listState.firstVisibleItemIndex
-            val fCount = state.snapshot.folders.size
-            when {
-                first < fCount -> Formatters.indexBucket(state.snapshot.folders[first].name)
-                first - fCount in state.snapshot.videos.indices -> Formatters.indexBucket(state.snapshot.videos[first - fCount].displayName)
-                else -> null
-            }
-        }
-    }
 
     val contentBlock: @Composable () -> Unit = {
     Box(
@@ -218,9 +204,26 @@ fun BrowserMediaContent(
             }
         }
 
-        if (state.snapshot.folders.size + state.snapshot.videos.size > 6) {
-            AlphabetFastScroller(activeChar = activeChar, onSelectChar = onFastScrollChar, modifier = Modifier.align(Alignment.CenterEnd).padding(bottom = bottomDockHeight + 56.dp))
-        }
+        ReelFastScrollbar(
+            totalItems = state.snapshot.folders.size + state.snapshot.videos.size,
+            columns = state.gridColumns.coerceIn(2, 4),
+            gridState = if (state.layoutMode == LayoutMode.GRID) gridState else null,
+            listState = if (state.layoutMode == LayoutMode.GRID) null else listState,
+            labelForIndex = { idx ->
+                val fCount = state.snapshot.folders.size
+                val name = if (idx < fCount) state.snapshot.folders[idx].name
+                    else state.snapshot.videos.getOrNull(idx - fCount)?.displayName ?: ""
+                val modified = if (idx < fCount) 0L else state.snapshot.videos.getOrNull(idx - fCount)?.lastModified ?: 0L
+                when (state.sortOption) {
+                    com.localreel.app.core.model.SortOption.NAME ->
+                        name.trim().firstOrNull()?.let { if (it.isLetter()) it.uppercaseChar().toString() else "#" } ?: "#"
+                    com.localreel.app.core.model.SortOption.MODIFIED ->
+                        if (modified > 0L) java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.US).format(java.util.Date(modified)) else "Recent"
+                    else -> "${idx + 1} / ${fCount + state.snapshot.videos.size}"
+                }
+            },
+            modifier = Modifier.padding(top = 8.dp, bottom = bottomDockHeight + 56.dp)
+        )
     }
     }
     if (!canSwipeBack) PullToRefreshBox(isRefreshing = state.isScanning, onRefresh = onRefresh, modifier = modifier) { contentBlock() }
