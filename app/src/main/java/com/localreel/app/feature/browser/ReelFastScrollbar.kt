@@ -135,7 +135,7 @@ fun BoxScope.ReelFastScrollbar(
             ) { Text(bubbleLabel, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = ReelColors.Accent) }
         }
         Box(
-            Modifier.align(Alignment.CenterEnd).width(28.dp).fillMaxHeight()
+            Modifier.align(Alignment.CenterEnd).width(44.dp).fillMaxHeight()
                 .onSizeChanged { trackHeightPx = it.height.toFloat() }
                 .pointerInput(totalItems, columns) {
                     detectTapGestures { offset ->
