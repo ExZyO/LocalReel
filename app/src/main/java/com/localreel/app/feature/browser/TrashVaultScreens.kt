@@ -160,7 +160,6 @@ fun PrivateVaultView(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .background(ReelColors.Surface)
-                            )
                             .clickable { onPlayItem(item) }
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
