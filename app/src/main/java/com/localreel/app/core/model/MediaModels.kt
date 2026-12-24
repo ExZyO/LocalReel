@@ -18,6 +18,7 @@ data class VideoItem(
     val lastPositionMs: Long,
     val playCount: Int,
     val lastPlayedAt: Long,
+    val rating: Int,
     val sizeLabel: String,
     val durationLabel: String,
     val modifiedLabel: String,
@@ -74,12 +75,7 @@ data class VaultItem(
 )
 
 @Immutable
-data class ChapterItem(
-    val index: Int,
-    val title: String,
-    val startMs: Long,
-    val timeLabel: String
-)
+data class ChapterItem(val index: Int, val title: String, val startMs: Long, val timeLabel: String)
 
 @Immutable
 data class BrowserSnapshot(
@@ -121,14 +117,36 @@ data class MediaTechInfo(
     val decoderMode: String
 )
 
+/**
+ * Matches Poweramp's exact parametric EQ band schema:
+ * type: 0=Low Shelf, 1=High Shelf, 2=Low Pass, 3=Peaking, 4=High Pass, 5=Band Pass
+ * channels: 0=L+R, 1=Left, 2=Right
+ */
+@Immutable
+data class ParametricBand(
+    val type: Int = 3,
+    val channels: Int = 0,
+    val frequency: Float = 1000f,
+    val q: Float = 0.707f,
+    val gain: Float = 0f,
+    val color: Int = 0
+)
+
 @Immutable
 data class DspSettings(
     val eqEnabled: Boolean = false,
+    val toneEnabled: Boolean = true,
+    val limiterEnabled: Boolean = true,
+    val parametricMode: Boolean = false,
+    val preampDb: Float = 0f,
     val presetName: String = "Flat",
     val bandsDb: List<Float> = List(10) { 0f },
+    val parametricBands: List<ParametricBand> = emptyList(),
     val bassBoost: Float = 0f,
     val trebleBoost: Float = 0f,
+    val balance: Float = 0f,
     val stereoExpand: Float = 0f,
+    val mono: Boolean = false,
     val volumeBoost: Int = 0,
     val autoLevel: Boolean = false,
     val nightMode: Boolean = false,

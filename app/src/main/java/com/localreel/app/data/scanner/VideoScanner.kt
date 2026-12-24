@@ -76,7 +76,8 @@ class VideoScanner(private val dao: VideoDao) {
                             customOrder = prev?.customOrder ?: nextOrder++,
                             lastPositionMs = prev?.lastPositionMs ?: 0L,
                             playCount = prev?.playCount ?: 0,
-                            lastPlayedAt = prev?.lastPlayedAt ?: 0L
+                            lastPlayedAt = prev?.lastPlayedAt ?: 0L,
+                            rating = prev?.rating ?: 0
                         )
                     }
             }

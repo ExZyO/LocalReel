@@ -27,6 +27,8 @@ import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +51,8 @@ import kotlinx.collections.immutable.ImmutableList
 fun LibraryHomeView(
     totalCount: Int,
     folderCount: Int,
+    topRatedCount: Int,
+    lowRatedCount: Int,
     recentCount: Int,
     longCount: Int,
     vaultCount: Int,
@@ -62,6 +66,8 @@ fun LibraryHomeView(
     val entries = listOf(
         Triple(LibraryCategory.FOLDERS, Icons.Rounded.Folder, Color(0xFF4F8CFF) to "$folderCount root(s)"),
         Triple(LibraryCategory.ALL_VIDEOS, Icons.Rounded.Movie, Color(0xFF60A5FA) to "$totalCount files"),
+        Triple(LibraryCategory.TOP_RATED, Icons.Rounded.ThumbUp, Color(0xFFFBBF24) to "$topRatedCount rated"),
+        Triple(LibraryCategory.LOW_RATED, Icons.Rounded.ThumbDown, Color(0xFF94A3B8) to "$lowRatedCount rated"),
         Triple(LibraryCategory.RECENTLY_PLAYED, Icons.Rounded.History, Color(0xFF34D399) to "$recentCount played"),
         Triple(LibraryCategory.RECENTLY_ADDED, Icons.Rounded.LibraryAdd, Color(0xFF818CF8) to "Newest"),
         Triple(LibraryCategory.MOST_PLAYED, Icons.Rounded.LocalFireDepartment, Color(0xFFF472B6) to "Top watched"),
@@ -78,12 +84,8 @@ fun LibraryHomeView(
     ) {
         items(entries, key = { it.first.name }) { (cat, icon, style) ->
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(ReelColors.Surface)
-                    .clickable { onSelectCategory(cat) }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ReelColors.Surface)
+                    .clickable { onSelectCategory(cat) }.padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(modifier = Modifier.size(36.dp).background(style.first.copy(alpha = 0.2f), CircleShape), contentAlignment = Alignment.Center) {
@@ -102,12 +104,8 @@ fun LibraryHomeView(
             }
             items(bookmarks.take(8), key = { "bm_${it.id}" }) { bm ->
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(ReelColors.SurfaceElevated)
-                        .clickable { onOpenBookmark(bm) }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ReelColors.SurfaceElevated)
+                        .clickable { onOpenBookmark(bm) }.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Rounded.Bookmark, null, tint = ReelColors.AccentAmber, modifier = Modifier.size(18.dp))
@@ -116,9 +114,7 @@ fun LibraryHomeView(
                         Text(bm.videoName, color = ReelColors.TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (bm.note.isNotBlank()) "${bm.positionLabel} • ${bm.note}" else "Jump to ${bm.positionLabel}", color = ReelColors.TextSecondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    IconButton(onClick = { onDeleteBookmark(bm.id) }) {
-                        Icon(Icons.Rounded.DeleteOutline, "Remove", tint = ReelColors.TextSecondary, modifier = Modifier.size(18.dp))
-                    }
+                    IconButton(onClick = { onDeleteBookmark(bm.id) }) { Icon(Icons.Rounded.DeleteOutline, "Remove", tint = ReelColors.TextSecondary, modifier = Modifier.size(18.dp)) }
                 }
             }
         }

@@ -6,10 +6,15 @@ import com.localreel.app.core.model.AudioRouteType
 import com.localreel.app.core.model.BrowserViewMode
 import com.localreel.app.core.model.DspSettings
 import com.localreel.app.core.model.LayoutMode
+import com.localreel.app.core.model.ParametricBand
 import com.localreel.app.core.model.SortOption
+import com.localreel.app.core.util.PowerampImporter
+import com.localreel.app.feature.dsp.EqPreset
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 
 class AppPrefs(context: Context) {
     private val prefs = context.applicationContext
@@ -31,6 +36,9 @@ class AppPrefs(context: Context) {
 
     private val _layoutMode = MutableStateFlow(readEnum(KEY_LAYOUT_MODE, LayoutMode.GRID))
     val layoutMode: StateFlow<LayoutMode> = _layoutMode.asStateFlow()
+
+    private val _gridColumns = MutableStateFlow(prefs.getInt(KEY_GRID_COLS, 2).coerceIn(2, 4))
+    val gridColumns: StateFlow<Int> = _gridColumns.asStateFlow()
 
     private val _showFileExt = MutableStateFlow(prefs.getBoolean(KEY_SHOW_EXT, false))
     val showFileExt: StateFlow<Boolean> = _showFileExt.asStateFlow()
@@ -65,14 +73,15 @@ class AppPrefs(context: Context) {
     private val _dspSettings = MutableStateFlow(readDspForPrefix(dspPrefix(activeRoute)))
     val dspSettings: StateFlow<DspSettings> = _dspSettings.asStateFlow()
 
+    private val _userPresets = MutableStateFlow(readUserPresets())
+    val userPresets: StateFlow<List<EqPreset>> = _userPresets.asStateFlow()
+
     private val _githubRepo = MutableStateFlow(prefs.getString(KEY_REPO, "ExZyO/LocalReel") ?: "ExZyO/LocalReel")
     val githubRepo: StateFlow<String> = _githubRepo.asStateFlow()
 
     fun onAudioRouteChanged(route: AudioRouteType) {
         activeRoute = route
-        if (_perDeviceProfiles.value) {
-            _dspSettings.value = readDspForPrefix(dspPrefix(route))
-        }
+        if (_perDeviceProfiles.value) _dspSettings.value = readDspForPrefix(dspPrefix(route))
     }
 
     fun setPerDeviceProfiles(enabled: Boolean) {
@@ -87,82 +96,153 @@ class AppPrefs(context: Context) {
         writeDspForPrefix(dspPrefix(activeRoute), next)
     }
 
-    fun addRootFolder(path: String) {
-        val next = _rootFolders.value + path
-        prefs.edit().putStringSet(KEY_ROOTS, next).apply()
-        _rootFolders.value = next
+    fun saveUserPreset(preset: EqPreset) {
+        val clean = preset.copy(category = "User", isUser = true)
+        val next = _userPresets.value.filterNot { it.name.equals(clean.name, ignoreCase = true) } + clean
+        _userPresets.value = next
+        writeUserPresets(next)
     }
 
-    fun removeRootFolder(path: String) {
-        val next = _rootFolders.value - path
-        prefs.edit().putStringSet(KEY_ROOTS, next).apply()
-        _rootFolders.value = next
+    fun deleteUserPreset(name: String) {
+        val next = _userPresets.value.filterNot { it.name.equals(name, ignoreCase = true) }
+        _userPresets.value = next
+        writeUserPresets(next)
     }
 
+    fun exportLocalReelBackupJson(): String {
+        val root = JSONObject()
+            .put("app", "LocalReel")
+            .put("version", 3)
+            .put("loopVideo", _loopVideo.value)
+            .put("edgeGestures", _edgeGestures.value)
+            .put("backgroundPlay", _backgroundPlay.value)
+            .put("preferSoftwareDecoder", _preferSoftwareDecoder.value)
+            .put("perDeviceProfiles", _perDeviceProfiles.value)
+            .put("gridColumns", _gridColumns.value)
+            .put("activeDsp", dspToJson(_dspSettings.value))
+            .put("userPresets", JSONArray(serializePresetsJson(_userPresets.value)))
+        return root.toString(2)
+    }
+
+    fun importLocalReelBackupJson(raw: String): Int {
+        val root = JSONObject(raw)
+        if (root.has("loopVideo")) setLoopVideo(root.getBoolean("loopVideo"))
+        if (root.has("edgeGestures")) setEdgeGestures(root.getBoolean("edgeGestures"))
+        if (root.has("backgroundPlay")) setBackgroundPlay(root.getBoolean("backgroundPlay"))
+        if (root.has("preferSoftwareDecoder")) setPreferSoftwareDecoder(root.getBoolean("preferSoftwareDecoder"))
+        if (root.has("perDeviceProfiles")) setPerDeviceProfiles(root.getBoolean("perDeviceProfiles"))
+        if (root.has("gridColumns")) setGridColumns(root.getInt("gridColumns"))
+        root.optJSONObject("activeDsp")?.let { obj -> updateDsp { jsonToDsp(obj) } }
+        val presetsArr = root.optJSONArray("userPresets")
+        var count = 0
+        if (presetsArr != null) {
+            PowerampImporter.parsePowerampEqJson(presetsArr.toString()).forEach {
+                saveUserPreset(it); count++
+            }
+        }
+        return count
+    }
+
+    fun addRootFolder(path: String) { val n = _rootFolders.value + path; prefs.edit().putStringSet(KEY_ROOTS, n).apply(); _rootFolders.value = n }
+    fun removeRootFolder(path: String) { val n = _rootFolders.value - path; prefs.edit().putStringSet(KEY_ROOTS, n).apply(); _rootFolders.value = n }
     fun replaceRootFolder(oldPath: String, newPath: String) {
         if (oldPath !in _rootFolders.value) return
-        val next = (_rootFolders.value - oldPath) + newPath
-        prefs.edit().putStringSet(KEY_ROOTS, next).apply()
-        _rootFolders.value = next
+        val n = (_rootFolders.value - oldPath) + newPath; prefs.edit().putStringSet(KEY_ROOTS, n).apply(); _rootFolders.value = n
     }
 
-    fun setSortOption(option: SortOption) { prefs.edit().putString(KEY_SORT, option.name).apply(); _sortOption.value = option }
-    fun setSortDescending(desc: Boolean) { prefs.edit().putBoolean(KEY_SORT_DESC, desc).apply(); _sortDescending.value = desc }
-    fun setViewMode(mode: BrowserViewMode) { prefs.edit().putString(KEY_VIEW_MODE, mode.name).apply(); _viewMode.value = mode }
-    fun setLayoutMode(mode: LayoutMode) { prefs.edit().putString(KEY_LAYOUT_MODE, mode.name).apply(); _layoutMode.value = mode }
-    fun setShowFileExt(enabled: Boolean) { prefs.edit().putBoolean(KEY_SHOW_EXT, enabled).apply(); _showFileExt.value = enabled }
-    fun setShowDurationBadge(enabled: Boolean) { prefs.edit().putBoolean(KEY_SHOW_DUR, enabled).apply(); _showDurationBadge.value = enabled }
-    fun setShowHiddenFiles(enabled: Boolean) { prefs.edit().putBoolean(KEY_SHOW_HIDDEN, enabled).apply(); _showHiddenFiles.value = enabled }
-    fun setRespectNomedia(enabled: Boolean) { prefs.edit().putBoolean(KEY_RESPECT_NOMEDIA, enabled).apply(); _respectNomedia.value = enabled }
-    fun setLoopVideo(enabled: Boolean) { prefs.edit().putBoolean(KEY_LOOP, enabled).apply(); _loopVideo.value = enabled }
-    fun setAspectMode(mode: AspectMode) { prefs.edit().putString(KEY_ASPECT, mode.name).apply(); _aspectMode.value = mode }
-    fun setEdgeGestures(enabled: Boolean) { prefs.edit().putBoolean(KEY_EDGE_GESTURES, enabled).apply(); _edgeGestures.value = enabled }
-    fun setBackgroundPlay(enabled: Boolean) { prefs.edit().putBoolean(KEY_BG_PLAY, enabled).apply(); _backgroundPlay.value = enabled }
-    fun setPreferSoftwareDecoder(enabled: Boolean) { prefs.edit().putBoolean(KEY_SW_DECODER, enabled).apply(); _preferSoftwareDecoder.value = enabled }
-    fun setGithubRepo(repo: String) {
-        val clean = repo.trim().ifBlank { "ExZyO/LocalReel" }
-        prefs.edit().putString(KEY_REPO, clean).apply()
-        _githubRepo.value = clean
-    }
-
+    fun setSortOption(o: SortOption) { prefs.edit().putString(KEY_SORT, o.name).apply(); _sortOption.value = o }
+    fun setSortDescending(d: Boolean) { prefs.edit().putBoolean(KEY_SORT_DESC, d).apply(); _sortDescending.value = d }
+    fun setViewMode(m: BrowserViewMode) { prefs.edit().putString(KEY_VIEW_MODE, m.name).apply(); _viewMode.value = m }
+    fun setLayoutMode(m: LayoutMode) { prefs.edit().putString(KEY_LAYOUT_MODE, m.name).apply(); _layoutMode.value = m }
+    fun setGridColumns(cols: Int) { val c = cols.coerceIn(2, 4); prefs.edit().putInt(KEY_GRID_COLS, c).apply(); _gridColumns.value = c }
+    fun setShowFileExt(e: Boolean) { prefs.edit().putBoolean(KEY_SHOW_EXT, e).apply(); _showFileExt.value = e }
+    fun setShowDurationBadge(e: Boolean) { prefs.edit().putBoolean(KEY_SHOW_DUR, e).apply(); _showDurationBadge.value = e }
+    fun setShowHiddenFiles(e: Boolean) { prefs.edit().putBoolean(KEY_SHOW_HIDDEN, e).apply(); _showHiddenFiles.value = e }
+    fun setRespectNomedia(e: Boolean) { prefs.edit().putBoolean(KEY_RESPECT_NOMEDIA, e).apply(); _respectNomedia.value = e }
+    fun setLoopVideo(e: Boolean) { prefs.edit().putBoolean(KEY_LOOP, e).apply(); _loopVideo.value = e }
+    fun setAspectMode(m: AspectMode) { prefs.edit().putString(KEY_ASPECT, m.name).apply(); _aspectMode.value = m }
+    fun setEdgeGestures(e: Boolean) { prefs.edit().putBoolean(KEY_EDGE_GESTURES, e).apply(); _edgeGestures.value = e }
+    fun setBackgroundPlay(e: Boolean) { prefs.edit().putBoolean(KEY_BG_PLAY, e).apply(); _backgroundPlay.value = e }
+    fun setPreferSoftwareDecoder(e: Boolean) { prefs.edit().putBoolean(KEY_SW_DECODER, e).apply(); _preferSoftwareDecoder.value = e }
+    fun setGithubRepo(r: String) { val c = r.trim().ifBlank { "ExZyO/LocalReel" }; prefs.edit().putString(KEY_REPO, c).apply(); _githubRepo.value = c }
     fun getLastOpenedDir(): String? = prefs.getString(KEY_LAST_DIR, null)
-    fun setLastOpenedDir(path: String?) {
-        prefs.edit().apply { if (path == null) remove(KEY_LAST_DIR) else putString(KEY_LAST_DIR, path) }.apply()
-    }
+    fun setLastOpenedDir(path: String?) { prefs.edit().apply { if (path == null) remove(KEY_LAST_DIR) else putString(KEY_LAST_DIR, path) }.apply() }
 
-    private fun dspPrefix(route: AudioRouteType): String =
-        if (_perDeviceProfiles.value) "dsp_${route.name}_" else "dsp_GLOBAL_"
+    private fun dspPrefix(route: AudioRouteType): String = if (_perDeviceProfiles.value) "dsp_${route.name}_" else "dsp_GLOBAL_"
 
     private fun readDspForPrefix(p: String): DspSettings {
-        val rawBands = prefs.getString("${p}bands", null)?.split(",")?.mapNotNull { it.toFloatOrNull() }?.takeIf { it.size == 10 }
-            ?: List(10) { 0f }
-        return DspSettings(
-            eqEnabled = prefs.getBoolean("${p}eq_on", false),
-            presetName = prefs.getString("${p}preset", "Flat") ?: "Flat",
-            bandsDb = rawBands,
-            bassBoost = prefs.getFloat("${p}bass", 0f).coerceIn(0f, 1f),
-            trebleBoost = prefs.getFloat("${p}treble", 0f).coerceIn(0f, 1f),
-            stereoExpand = prefs.getFloat("${p}stereo", 0f).coerceIn(0f, 1f),
-            volumeBoost = prefs.getInt("${p}boost", 0).coerceIn(0, 100),
-            autoLevel = prefs.getBoolean("${p}agc", false),
-            nightMode = prefs.getBoolean("${p}night", false),
-            skipSilence = prefs.getBoolean("${p}skip_silence", false)
-        )
+        val raw = prefs.getString("${p}json_v2", null)
+        if (!raw.isNullOrBlank()) return runCatching { jsonToDsp(JSONObject(raw)) }.getOrDefault(DspSettings())
+        return DspSettings()
     }
 
     private fun writeDspForPrefix(p: String, s: DspSettings) {
-        prefs.edit()
-            .putBoolean("${p}eq_on", s.eqEnabled)
-            .putString("${p}preset", s.presetName)
-            .putString("${p}bands", s.bandsDb.joinToString(","))
-            .putFloat("${p}bass", s.bassBoost)
-            .putFloat("${p}treble", s.trebleBoost)
-            .putFloat("${p}stereo", s.stereoExpand)
-            .putInt("${p}boost", s.volumeBoost.coerceIn(0, 100))
-            .putBoolean("${p}agc", s.autoLevel)
-            .putBoolean("${p}night", s.nightMode)
-            .putBoolean("${p}skip_silence", s.skipSilence)
-            .apply()
+        prefs.edit().putString("${p}json_v2", dspToJson(s).toString()).apply()
+    }
+
+    private fun dspToJson(s: DspSettings): JSONObject = JSONObject()
+        .put("eqEnabled", s.eqEnabled).put("toneEnabled", s.toneEnabled).put("limiterEnabled", s.limiterEnabled)
+        .put("parametricMode", s.parametricMode).put("preampDb", s.preampDb.toDouble()).put("presetName", s.presetName)
+        .put("bandsDb", JSONArray(s.bandsDb.map { it.toDouble() }))
+        .put("parametricBands", JSONArray().apply {
+            s.parametricBands.forEach { b ->
+                put(JSONObject().put("type", b.type).put("channels", b.channels).put("frequency", b.frequency.toDouble())
+                    .put("q", b.q.toDouble()).put("gain", b.gain.toDouble()).put("color", b.color))
+            }
+        })
+        .put("bassBoost", s.bassBoost.toDouble()).put("trebleBoost", s.trebleBoost.toDouble())
+        .put("balance", s.balance.toDouble()).put("stereoExpand", s.stereoExpand.toDouble()).put("mono", s.mono)
+        .put("volumeBoost", s.volumeBoost).put("autoLevel", s.autoLevel).put("nightMode", s.nightMode).put("skipSilence", s.skipSilence)
+
+    private fun jsonToDsp(o: JSONObject): DspSettings {
+        val gArr = o.optJSONArray("bandsDb")
+        val bands = if (gArr != null && gArr.length() == 10) List(10) { gArr.optDouble(it, 0.0).toFloat() } else List(10) { 0f }
+        val pArr = o.optJSONArray("parametricBands")
+        val pBands = buildList {
+            if (pArr != null) for (i in 0 until pArr.length()) {
+                val b = pArr.optJSONObject(i) ?: continue
+                add(ParametricBand(b.optInt("type", 3), b.optInt("channels", 0), b.optDouble("frequency", 1000.0).toFloat(), b.optDouble("q", 0.707).toFloat(), b.optDouble("gain", 0.0).toFloat(), b.optInt("color", 0)))
+            }
+        }
+        return DspSettings(
+            eqEnabled = o.optBoolean("eqEnabled", false), toneEnabled = o.optBoolean("toneEnabled", true),
+            limiterEnabled = o.optBoolean("limiterEnabled", true), parametricMode = o.optBoolean("parametricMode", false),
+            preampDb = o.optDouble("preampDb", 0.0).toFloat(), presetName = o.optString("presetName", "Flat"),
+            bandsDb = bands, parametricBands = pBands,
+            bassBoost = o.optDouble("bassBoost", 0.0).toFloat(), trebleBoost = o.optDouble("trebleBoost", 0.0).toFloat(),
+            balance = o.optDouble("balance", 0.0).toFloat(), stereoExpand = o.optDouble("stereoExpand", 0.0).toFloat(),
+            mono = o.optBoolean("mono", false), volumeBoost = o.optInt("volumeBoost", 0).coerceIn(0, 100),
+            autoLevel = o.optBoolean("autoLevel", false), nightMode = o.optBoolean("nightMode", false), skipSilence = o.optBoolean("skipSilence", false)
+        )
+    }
+
+    private fun readUserPresets(): List<EqPreset> {
+        val raw = prefs.getString(KEY_USER_PRESETS, null) ?: return emptyList()
+        return runCatching { PowerampImporter.parsePowerampEqJson(raw) }.getOrDefault(emptyList())
+    }
+
+    private fun writeUserPresets(list: List<EqPreset>) {
+        prefs.edit().putString(KEY_USER_PRESETS, serializePresetsJson(list)).apply()
+    }
+
+    private fun serializePresetsJson(list: List<EqPreset>): String {
+        val arr = JSONArray()
+        list.forEach { p ->
+            val bArr = JSONArray()
+            if (p.parametric) {
+                p.parametricBands.forEach { b ->
+                    bArr.put(JSONObject().put("type", b.type).put("channels", b.channels).put("frequency", b.frequency.toDouble())
+                        .put("q", b.q.toDouble()).put("gain", b.gain.toDouble()).put("color", b.color))
+                }
+            } else {
+                val freqs = floatArrayOf(32f, 64f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f)
+                p.bandsDb.forEachIndexed { idx, g ->
+                    bArr.put(JSONObject().put("type", 3).put("channels", 0).put("frequency", freqs.getOrElse(idx) { 1000f }.toDouble()).put("q", 1.41).put("gain", g.toDouble()).put("color", 0))
+                }
+            }
+            arr.put(JSONObject().put("name", p.name).put("preamp", p.preampDb.toDouble()).put("parametric", p.parametric).put("bands", bArr))
+        }
+        return arr.toString()
     }
 
     private fun readRoots(): Set<String> = prefs.getStringSet(KEY_ROOTS, emptySet())?.toSet().orEmpty()
@@ -170,22 +250,12 @@ class AppPrefs(context: Context) {
         enumValues<T>().firstOrNull { it.name == prefs.getString(key, default.name) } ?: default
 
     private companion object {
-        const val KEY_ROOTS = "root_folders"
-        const val KEY_SORT = "sort_option_v2"
-        const val KEY_SORT_DESC = "sort_desc"
-        const val KEY_VIEW_MODE = "view_mode"
-        const val KEY_LAYOUT_MODE = "layout_mode"
-        const val KEY_SHOW_EXT = "show_ext"
-        const val KEY_SHOW_DUR = "show_dur"
-        const val KEY_SHOW_HIDDEN = "show_hidden"
-        const val KEY_RESPECT_NOMEDIA = "respect_nomedia"
-        const val KEY_LOOP = "loop_video"
-        const val KEY_ASPECT = "aspect_mode"
-        const val KEY_EDGE_GESTURES = "edge_gestures"
-        const val KEY_BG_PLAY = "bg_play"
-        const val KEY_SW_DECODER = "sw_decoder"
-        const val KEY_PER_DEVICE_DSP = "per_device_dsp"
-        const val KEY_REPO = "github_repo"
-        const val KEY_LAST_DIR = "last_opened_dir"
+        const val KEY_ROOTS = "root_folders"; const val KEY_SORT = "sort_option_v2"; const val KEY_SORT_DESC = "sort_desc"
+        const val KEY_VIEW_MODE = "view_mode"; const val KEY_LAYOUT_MODE = "layout_mode"; const val KEY_GRID_COLS = "grid_cols"
+        const val KEY_SHOW_EXT = "show_ext"; const val KEY_SHOW_DUR = "show_dur"; const val KEY_SHOW_HIDDEN = "show_hidden"
+        const val KEY_RESPECT_NOMEDIA = "respect_nomedia"; const val KEY_LOOP = "loop_video"; const val KEY_ASPECT = "aspect_mode"
+        const val KEY_EDGE_GESTURES = "edge_gestures"; const val KEY_BG_PLAY = "bg_play"; const val KEY_SW_DECODER = "sw_decoder"
+        const val KEY_PER_DEVICE_DSP = "per_device_dsp"; const val KEY_USER_PRESETS = "user_eq_presets_v1"
+        const val KEY_REPO = "github_repo"; const val KEY_LAST_DIR = "last_opened_dir"
     }
 }

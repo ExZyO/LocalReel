@@ -5,7 +5,13 @@ import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.runtime.rememberCoroutineScope
+import com.localreel.app.LocalReelApp
+import com.localreel.app.core.util.PowerampImporter
+import kotlinx.coroutines.launch
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -135,7 +141,19 @@ fun FeedModalsHost(
         )
     }
     if (showSpeed) SpeedSelectorSheet(playbackSpeed, onSelectSpeed, onDismissAll)
-    if (showEq) ModalBottomSheet(onDismissRequest = onDismissAll, containerColor = ReelColors.Background) { EqualizerScreen(prefs, routeState) }
+    if (showEq) {
+        val ctx = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val app = ctx.applicationContext as LocalReelApp
+        val eqImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) scope.launch {
+                PowerampImporter.importFromUri(ctx, uri, prefs, app.database.videoDao(), app.database.bookmarkDao())
+            }
+        }
+        ModalBottomSheet(onDismissRequest = onDismissAll, containerColor = ReelColors.Background) {
+            EqualizerScreen(prefs, routeState, onRequestImportFile = { eqImporter.launch(arrayOf("*/*")) })
+        }
+    }
     if (showSleep) SleepTimerSheet(sleepMinutesLeft, onSelectSleep, onDismissAll)
     if (showBookmarks && activeVideo != null) BookmarksSheet(positionMs, bookmarks, onAddBookmark, onJumpTime, onDeleteBookmark, onDismissAll)
     if (showChapters && chapters.isNotEmpty()) ChaptersSheet(chapters, positionMs, onJumpTime, onDismissAll)

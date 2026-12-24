@@ -43,6 +43,12 @@ interface VideoDao {
     @Query("UPDATE videos SET playCount = playCount + 1, lastPlayedAt = :playedAt WHERE path = :path")
     suspend fun incrementPlayCount(path: String, playedAt: Long)
 
+    @Query("UPDATE videos SET rating = :rating WHERE path = :path")
+    suspend fun updateRating(path: String, rating: Int)
+
+    @Query("UPDATE videos SET rating = :rating, playCount = :playCount, lastPlayedAt = :playedAt, lastPositionMs = :lastPosMs WHERE path = :path")
+    suspend fun applyImportedStats(path: String, rating: Int, playCount: Int, playedAt: Long, lastPosMs: Long)
+
     @Transaction
     suspend fun replaceRenamed(oldPath: String, updated: VideoEntity) {
         deleteByPath(oldPath); upsert(updated)

@@ -4,6 +4,7 @@ enum class SortOption(val label: String) {
     MODIFIED("Date Modified"),
     NAME("Title"),
     PLAYED_TIME("Recently Played"),
+    RATING("Rating"),
     DURATION("Length"),
     SIZE("Size"),
     CUSTOM("Custom Order"),
@@ -37,6 +38,8 @@ enum class AudioRouteType(val label: String) {
 enum class LibraryCategory(val label: String) {
     FOLDERS("Folders"),
     ALL_VIDEOS("All Videos"),
+    TOP_RATED("Top Rated"),
+    LOW_RATED("Low Rated"),
     RECENTLY_PLAYED("Recently Played"),
     RECENTLY_ADDED("Recently Added"),
     MOST_PLAYED("Most Played"),

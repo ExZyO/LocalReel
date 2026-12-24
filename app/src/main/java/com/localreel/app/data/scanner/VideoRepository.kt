@@ -59,6 +59,10 @@ class VideoRepository(
         dao.incrementPlayCount(path, System.currentTimeMillis())
     }
 
+    suspend fun setRating(path: String, rating: Int) = withContext(Dispatchers.IO) {
+        dao.updateRating(path, rating.coerceIn(0, 5))
+    }
+
     suspend fun addBookmark(videoPath: String, videoName: String, positionMs: Long, note: String = "") =
         withContext(Dispatchers.IO) {
             bookmarkDao.insert(BookmarkEntity(videoPath = videoPath, videoName = videoName, positionMs = positionMs.coerceAtLeast(0L), note = note.trim(), createdAt = System.currentTimeMillis()))
@@ -92,7 +96,8 @@ class VideoRepository(
                     customOrder = existing?.customOrder ?: 0,
                     lastPositionMs = existing?.lastPositionMs ?: 0L,
                     playCount = existing?.playCount ?: 0,
-                    lastPlayedAt = existing?.lastPlayedAt ?: 0L
+                    lastPlayedAt = existing?.lastPlayedAt ?: 0L,
+                    rating = existing?.rating ?: 0
                 )
                 dao.replaceRenamed(oldPath, updated)
                 bookmarkDao.remapVideoPath(oldPath, updated.path, updated.name)

@@ -9,7 +9,8 @@ import androidx.room.PrimaryKey
     indices = [
         Index(value = ["parentPath", "lastModified"]),
         Index(value = ["rootPath", "customOrder"]),
-        Index(value = ["lastPlayedAt"])
+        Index(value = ["lastPlayedAt"]),
+        Index(value = ["rating"])
     ]
 )
 data class VideoEntity(
@@ -23,5 +24,6 @@ data class VideoEntity(
     val customOrder: Int,
     val lastPositionMs: Long = 0L,
     val playCount: Int = 0,
-    val lastPlayedAt: Long = 0L
+    val lastPlayedAt: Long = 0L,
+    val rating: Int = 0
 )

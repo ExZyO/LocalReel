@@ -249,7 +249,14 @@ fun VerticalFeedScreen(
                             }
                         },
                         onRename = { renameTarget = current }, onDelete = { deleteTarget = current },
-                        onOpenTracks = { activeModal = FeedModal.TRACKS }, onOpenInfo = { activeModal = FeedModal.INFO },
+                        onOpenTracks = { activeModal = FeedModal.TRACKS },
+                        onRateVideo = { stars ->
+                            val idx = queue.indexOfFirst { it.path == current.path }
+                            if (idx >= 0) queue[idx] = current.copy(rating = stars)
+                            scope.launch { repository.setRating(current.path, stars) }
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        },
+                        onOpenInfo = { activeModal = FeedModal.INFO },
                         onShare = { StorageAccess.shareFile(context, current.path) },
                         onScrubStart = { f -> scrubbingPosMs = (f * durationMs.coerceAtLeast(1L)).toLong() },
                         onScrubMove = { f -> val p = (f * durationMs.coerceAtLeast(1L)).toLong(); scrubbingPosMs = p; playerPool.seekPrecision(current.path, p, exactFrame = scrubFineMode) },

@@ -248,6 +248,7 @@ class TrashVaultRepository(
         lastPositionMs = 0L,
         playCount = 1,
         lastPlayedAt = v.lockedAt,
+        rating = 0,
         sizeLabel = v.sizeLabel,
         durationLabel = v.durationLabel,
         modifiedLabel = Formatters.formatDate(v.lockedAt),

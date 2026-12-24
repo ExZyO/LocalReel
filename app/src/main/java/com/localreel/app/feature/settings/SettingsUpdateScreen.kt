@@ -54,7 +54,7 @@ import com.localreel.app.data.prefs.AppPrefs
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsUpdateScreen(prefs: AppPrefs, onManageFolders: () -> Unit, onRescan: () -> Unit, modifier: Modifier = Modifier) {
+fun SettingsUpdateScreen(prefs: AppPrefs, onManageFolders: () -> Unit, onRescan: () -> Unit, onImportPoweramp: () -> Unit = {}, onNotify: (String) -> Unit = {}, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val installedVersion = remember { StorageAccess.getInstalledVersion(context) }
@@ -167,6 +167,26 @@ fun SettingsUpdateScreen(prefs: AppPrefs, onManageFolders: () -> Unit, onRescan:
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = onManageFolders, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)) { Text("Manage Folders", color = ReelColors.TextPrimary) }
                 Button(onClick = onRescan, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)) { Text("Rescan Now", color = ReelColors.Accent) }
+            }
+        }
+
+        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ReelColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Poweramp & LocalReel Backup / EQ Import", color = ReelColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text("Import Poweramp Parametric/Graphic EQ (.json), Poweramp Backups (.poweramp-backup for ratings, bookmarks & play history), or LocalReel backups.", color = ReelColors.TextSecondary, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = onImportPoweramp, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.Accent)) {
+                    Text("Import File", color = ReelColors.Background, fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    onClick = {
+                        scope.launch {
+                            com.localreel.app.core.util.PowerampImporter.saveTextToDownloads(context, "LocalReel-backup.json", prefs.exportLocalReelBackupJson())
+                                .onSuccess { onNotify("Saved Downloads/LocalReel/${it.name}") }
+                                .onFailure { onNotify(it.message ?: "Export failed") }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)
+                ) { Text("Export Backup", color = ReelColors.TextPrimary) }
             }
         }
     }

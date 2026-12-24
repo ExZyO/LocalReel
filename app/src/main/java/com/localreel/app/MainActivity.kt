@@ -19,6 +19,13 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -217,24 +224,42 @@ private fun LocalReelRoot(
 
     LaunchedEffect(Unit) { if (app.prefs.rootFolders.value.isNotEmpty()) browserVm.triggerRescan() }
 
-    val feedRequest = activeFeed
-    if (feedRequest != null) {
-        VerticalFeedScreen(
-            app = app, request = feedRequest, isInPipMode = isInPipMode,
-            onEnterPip = onEnterPip, onUpdatePipState = onUpdatePipState,
-            onClose = { onUpdatePipState(false, 16, 9); activeFeed = null }
-        )
-    } else {
-        BrowserScreen(
-            viewModel = browserVm, routeState = routeState,
-            nowPlayingVideo = nowPlayingVideo, isPlayingNow = isPlayingNow,
-            onMiniPlayerClick = { savedSession?.let { activeFeed = it } },
-            onMiniPlayPause = {
-                app.toggleActivePlayPause()
-                if (app.prefs.backgroundPlay.value) BackgroundPlaybackService.startOrUpdate(context)
-            },
-            onLaunchFeed = { activeFeed = it }
-        )
+    AnimatedContent(
+        targetState = activeFeed,
+        transitionSpec = {
+            if (targetState != null) {
+                (fadeIn(tween(200)) + scaleIn(tween(220), initialScale = 0.90f)) togetherWith
+                    (fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 1.05f))
+            } else {
+                (fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 1.04f)) togetherWith
+                    (fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.90f))
+            }
+        },
+        label = "playerZoomMorph"
+    ) { feedRequest ->
+        if (feedRequest != null) {
+            VerticalFeedScreen(
+                app = app, request = feedRequest, isInPipMode = isInPipMode,
+                onEnterPip = onEnterPip, onUpdatePipState = onUpdatePipState,
+                onClose = { onUpdatePipState(false, 16, 9); activeFeed = null }
+            )
+        } else {
+            BrowserScreen(
+                app = app, viewModel = browserVm, routeState = routeState,
+                nowPlayingVideo = nowPlayingVideo, isPlayingNow = isPlayingNow,
+                onMiniPlayerClick = { savedSession?.let { activeFeed = it } },
+                onMiniPlayPause = {
+                    app.toggleActivePlayPause()
+                    if (app.prefs.backgroundPlay.value) BackgroundPlaybackService.startOrUpdate(context)
+                },
+                onMiniSkip = { delta ->
+                    app.skipActiveQueue(delta)
+                    if (app.prefs.backgroundPlay.value) BackgroundPlaybackService.startOrUpdate(context)
+                },
+                onMiniDismiss = { app.stopBackgroundPlayback(); app.clearActiveSession() },
+                onLaunchFeed = { activeFeed = it }
+            )
+        }
     }
 }
 

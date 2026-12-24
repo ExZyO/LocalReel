@@ -50,6 +50,11 @@ import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -97,7 +102,7 @@ fun FeedOverlayHud(
     onToggleLockRotation: () -> Unit, onCycleAspect: () -> Unit, onTogglePlayPause: () -> Unit,
     onStepFrame: (Int) -> Unit, onPrevNext: (Int) -> Unit, onLockInVault: () -> Unit,
     onRename: () -> Unit, onDelete: () -> Unit, onOpenTracks: () -> Unit,
-    onOpenInfo: () -> Unit, onShare: () -> Unit,
+    onRateVideo: (Int) -> Unit, onOpenInfo: () -> Unit, onShare: () -> Unit,
     onScrubStart: (Float) -> Unit, onScrubMove: (Float) -> Unit, onScrubFineModeChanged: (Boolean) -> Unit, onScrubEnd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -178,6 +183,10 @@ fun FeedOverlayHud(
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(horizontal = if (isLandscape) 18.dp else 12.dp, vertical = 8.dp)
         ) {
+            if (!fromVault && !isLandscape) {
+                ScrubbableStarRating(rating = video.rating, onRate = onRateVideo)
+                Spacer(Modifier.height(4.dp))
+            }
             val safeDur = durationMs.coerceAtLeast(1L)
             val fraction = (positionMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -235,5 +244,33 @@ private fun QuickChip(icon: ImageVector, label: String, active: Boolean, onClick
     ) {
         Icon(icon, label, tint = if (active) ReelColors.Accent else Color.White, modifier = Modifier.size(14.dp))
         Text(label, color = if (active) ReelColors.Accent else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun ScrubbableStarRating(rating: Int, onRate: (Int) -> Unit) {
+    var widthPx by remember { androidx.compose.runtime.mutableIntStateOf(1) }
+    Row(
+        modifier = Modifier
+            .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    val stars = ((change.position.x / widthPx.toFloat()) * 5f).toInt().coerceIn(0, 4) + 1
+                    onRate(stars)
+                }
+            },
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        for (i in 1..5) {
+            val filled = i <= rating
+            Icon(
+                imageVector = if (filled) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                contentDescription = "Rate $i stars",
+                tint = if (filled) ReelColors.AccentAmber else Color(0x88FFFFFF),
+                modifier = Modifier.size(22.dp).clickable { onRate(if (rating == i) 0 else i) }
+            )
+        }
     }
 }

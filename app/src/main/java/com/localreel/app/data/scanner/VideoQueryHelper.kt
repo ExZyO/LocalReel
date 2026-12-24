@@ -31,6 +31,8 @@ object VideoQueryHelper {
         if (category != LibraryCategory.FOLDERS) {
             val filtered = when (category) {
                 LibraryCategory.ALL_VIDEOS -> allEntities
+                LibraryCategory.TOP_RATED -> allEntities.filter { it.rating >= 4 }.sortedByDescending { it.rating }
+                LibraryCategory.LOW_RATED -> allEntities.filter { it.rating in 1..2 }.sortedBy { it.rating }
                 LibraryCategory.RECENTLY_PLAYED -> allEntities.filter { it.lastPlayedAt > 0L }.sortedByDescending { it.lastPlayedAt }
                 LibraryCategory.RECENTLY_ADDED -> allEntities.sortedByDescending { it.lastModified }.take(120)
                 LibraryCategory.MOST_PLAYED -> allEntities.filter { it.playCount > 0 }.sortedByDescending { it.playCount }
@@ -108,6 +110,7 @@ object VideoQueryHelper {
             SortOption.MODIFIED -> items.sortedBy { it.lastModified }
             SortOption.NAME -> items.sortedBy { it.name.lowercase(Locale.ROOT) }
             SortOption.PLAYED_TIME -> items.sortedBy { it.lastPlayedAt }
+            SortOption.RATING -> items.sortedBy { it.rating }
             SortOption.DURATION -> items.sortedBy { it.durationMs }
             SortOption.SIZE -> items.sortedBy { it.sizeBytes }
             SortOption.CUSTOM -> return items.sortedWith(compareBy<VideoItem> { it.customOrder }.thenByDescending { it.lastModified })
@@ -132,6 +135,7 @@ object VideoQueryHelper {
             lastPositionMs = lastPositionMs,
             playCount = playCount,
             lastPlayedAt = lastPlayedAt,
+            rating = rating,
             sizeLabel = Formatters.formatSize(sizeBytes),
             durationLabel = Formatters.formatDuration(durationMs),
             modifiedLabel = Formatters.formatDate(lastModified),
@@ -203,6 +207,7 @@ object VideoQueryHelper {
             SortOption.MODIFIED -> list.sortedBy { it.lastModified }
             SortOption.NAME -> list.sortedBy { it.name.lowercase(Locale.ROOT) }
             SortOption.PLAYED_TIME -> list.sortedBy { it.lastPlayedAt }
+            SortOption.RATING -> list.sortedBy { it.rating }
             SortOption.DURATION -> list.sortedBy { it.durationMs }
             SortOption.SIZE -> list.sortedBy { it.sizeBytes }
             SortOption.CUSTOM -> return list.sortedWith(compareBy<VideoEntity> { it.customOrder }.thenByDescending { it.lastModified })

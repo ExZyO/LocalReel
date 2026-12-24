@@ -93,6 +93,12 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
         _isActivePlaying.value = true
     }
 
+    fun clearActiveSession() {
+        _activeSession.value = null
+        _currentPlayingVideo.value = null
+        _isActivePlaying.value = false
+    }
+
     fun stopBackgroundPlayback() {
         prefs.setBackgroundPlay(false)
         playerPool.pauseAll()

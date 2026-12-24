@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [VideoEntity::class, BookmarkEntity::class, TrashEntity::class, VaultEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class LocalReelDatabase : RoomDatabase() {

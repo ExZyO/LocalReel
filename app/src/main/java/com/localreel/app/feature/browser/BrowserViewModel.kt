@@ -48,6 +48,7 @@ data class BrowserUiState(
     val sortDescending: Boolean = true,
     val viewMode: BrowserViewMode = BrowserViewMode.HIERARCHY,
     val layoutMode: LayoutMode = LayoutMode.GRID,
+    val gridColumns: Int = 2,
     val showFileExt: Boolean = false,
     val showDurationBadge: Boolean = true,
     val searchQuery: String = "",
@@ -59,6 +60,8 @@ data class BrowserUiState(
     val trashItems: ImmutableList<TrashItem> = persistentListOf(),
     val vaultItems: ImmutableList<VaultItem> = persistentListOf(),
     val totalLibraryVideos: Int = 0,
+    val topRatedCount: Int = 0,
+    val lowRatedCount: Int = 0,
     val recentCount: Int = 0,
     val longCount: Int = 0
 )
@@ -91,8 +94,8 @@ class BrowserViewModel(
             DataTuple(e, b, r, d, c)
         }
         val extraFlow = combine(trashVault.trashFlow, trashVault.vaultFlow) { tr, va -> tr to va }
-        val viewPrefsFlow = combine(prefs.viewMode, prefs.layoutMode, prefs.sortOption, prefs.sortDescending, combine(prefs.showFileExt, prefs.showDurationBadge) { x, y -> x to y }) { vm, lm, s, desc, (ext, dur) ->
-            ViewTuple(vm, lm, s, desc, ext, dur)
+        val viewPrefsFlow = combine(prefs.viewMode, combine(prefs.layoutMode, prefs.gridColumns) { l, c -> l to c }, prefs.sortOption, prefs.sortDescending, combine(prefs.showFileExt, prefs.showDurationBadge) { x, y -> x to y }) { vm, (lm, cols), s, desc, (ext, dur) ->
+            ViewTuple(vm, lm, cols, s, desc, ext, dur)
         }
         val controlFlow = combine(libraryHomeFlow, searchQueryFlow, shuffleSeedFlow) { h, q, seed -> Triple(h, q, seed) }
 
@@ -105,7 +108,7 @@ class BrowserViewModel(
                     showLibraryHome = showHome && query.isBlank(),
                     rootFolders = data.roots.toImmutableSet(),
                     sortOption = vp.sort, sortDescending = vp.desc,
-                    viewMode = vp.viewMode, layoutMode = vp.layoutMode,
+                    viewMode = vp.viewMode, layoutMode = vp.layoutMode, gridColumns = vp.cols,
                     showFileExt = vp.showExt, showDurationBadge = vp.showDur,
                     searchQuery = query, shuffleSeed = seed,
                     selectedPaths = validSelected,
@@ -114,6 +117,8 @@ class BrowserViewModel(
                     trashItems = trash.toImmutableList(),
                     vaultItems = vault.toImmutableList(),
                     totalLibraryVideos = data.entities.size,
+                    topRatedCount = data.entities.count { it.rating >= 4 },
+                    lowRatedCount = data.entities.count { it.rating in 1..2 },
                     recentCount = data.entities.count { it.lastPlayedAt > 0L },
                     longCount = data.entities.count { it.durationMs >= 5L * 60L * 1000L }
                 )
@@ -141,16 +146,14 @@ class BrowserViewModel(
     }
 
     fun addRootFolder(path: String) {
-        val wasEmpty = prefs.rootFolders.value.isEmpty()
-        prefs.addRootFolder(path)
+        val wasEmpty = prefs.rootFolders.value.isEmpty(); prefs.addRootFolder(path)
         if (wasEmpty) { libraryHomeFlow.value = false; categoryFlow.value = LibraryCategory.FOLDERS; setCurrentDir(path) }
         triggerRescan()
     }
 
     fun removeRootFolder(path: String) {
         prefs.removeRootFolder(path)
-        val cur = currentDirFlow.value
-        if (cur == path || cur?.startsWith("$path${File.separator}") == true) setCurrentDir(null)
+        val cur = currentDirFlow.value; if (cur == path || cur?.startsWith("$path${File.separator}") == true) setCurrentDir(null)
         triggerRescan()
     }
 
@@ -167,6 +170,20 @@ class BrowserViewModel(
         setCurrentDir(parent?.takeIf { p -> roots.any { p == it || p.startsWith("$it${File.separator}") } })
         return true
     }
+
+    fun pinchZoomStep(zoomIn: Boolean) {
+        val isList = prefs.layoutMode.value == LayoutMode.LIST
+        val cols = prefs.gridColumns.value
+        if (zoomIn) { // Spread fingers -> larger cards (4 -> 3 -> 2 -> List)
+            if (!isList && cols > 2) prefs.setGridColumns(cols - 1)
+            else if (!isList) prefs.setLayoutMode(LayoutMode.LIST)
+        } else { // Pinch fingers -> denser grid (List -> 2 -> 3 -> 4)
+            if (isList) { prefs.setLayoutMode(LayoutMode.GRID); prefs.setGridColumns(2) }
+            else if (cols < 4) prefs.setGridColumns(cols + 1)
+        }
+    }
+
+    fun emitToast(msg: String) { _toasts.tryEmit(BrowserToast(msg)) }
 
     fun setSort(option: SortOption, descending: Boolean) {
         if (option == SortOption.SHUFFLE) shuffleSeedFlow.value = System.currentTimeMillis()
@@ -193,26 +210,16 @@ class BrowserViewModel(
     fun moveToTrash(paths: Collection<String>) {
         if (paths.isEmpty()) return
         viewModelScope.launch {
-            val moved = trashVault.moveToTrash(paths)
-            clearSelection()
+            val moved = trashVault.moveToTrash(paths); clearSelection()
             if (moved.isNotEmpty()) _toasts.tryEmit(BrowserToast("Moved ${moved.size} file(s) to Trash", undoTrashPaths = moved))
         }
     }
 
-    fun undoTrash(trashPaths: List<String>) {
-        viewModelScope.launch {
-            val count = trashVault.restoreFromTrash(trashPaths)
-            if (count > 0) _toasts.tryEmit(BrowserToast("Restored $count file(s)"))
-        }
-    }
+    fun undoTrash(trashPaths: List<String>) { viewModelScope.launch { val c = trashVault.restoreFromTrash(trashPaths); if (c > 0) _toasts.tryEmit(BrowserToast("Restored $c file(s)")) } }
 
     fun lockInVault(paths: Collection<String>) {
         if (paths.isEmpty()) return
-        viewModelScope.launch {
-            val count = trashVault.lockInVault(paths)
-            clearSelection()
-            if (count > 0) _toasts.tryEmit(BrowserToast("Locked $count file(s) in Private Vault"))
-        }
+        viewModelScope.launch { val c = trashVault.lockInVault(paths); clearSelection(); if (c > 0) _toasts.tryEmit(BrowserToast("Locked $c file(s) in Private Vault")) }
     }
 
     fun renameFolder(oldPath: String, newName: String) {
@@ -271,7 +278,7 @@ class BrowserViewModel(
     }
 
     private data class DataTuple(val entities: List<VideoEntity>, val bookmarks: List<BookmarkItem>, val roots: Set<String>, val dir: String?, val category: LibraryCategory)
-    private data class ViewTuple(val viewMode: BrowserViewMode, val layoutMode: LayoutMode, val sort: SortOption, val desc: Boolean, val showExt: Boolean, val showDur: Boolean)
+    private data class ViewTuple(val viewMode: BrowserViewMode, val layoutMode: LayoutMode, val cols: Int, val sort: SortOption, val desc: Boolean, val showExt: Boolean, val showDur: Boolean)
 
     class Factory(private val repository: VideoRepository, private val trashVault: TrashVaultRepository, private val prefs: AppPrefs) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
