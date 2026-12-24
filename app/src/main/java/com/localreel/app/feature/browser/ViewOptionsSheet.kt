@@ -14,7 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import com.localreel.app.core.ui.FlatToggleChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
+import com.localreel.app.core.ui.ReelSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,7 +48,7 @@ fun ViewOptionsSheet(
     val showHidden by prefs.showHiddenFiles.collectAsStateWithLifecycle()
     val respectNomedia by prefs.respectNomedia.collectAsStateWithLifecycle()
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
+    ReelSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
