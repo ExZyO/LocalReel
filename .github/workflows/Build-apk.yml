@@ -58,7 +58,7 @@ jobs:
         env:
           CUSTOM_NOTE: ${{ inputs.whats_new }}
         run: |
-          BASE_VER=$(grep -oP 'val baseVersionName\s*=\s*"\K[^"]+' app/build.gradle.kts || echo "4.3.7")
+          BASE_VER=$(grep -oP 'val baseVersionName\s*=\s*"\K[^"]+' app/build.gradle.kts) || { echo "::error::baseVersionName not found in app/build.gradle.kts"; exit 1; }
           if [ "${{ github.ref_type }}" = "tag" ]; then
             TAG="${{ github.ref_name }}"
           else
@@ -73,7 +73,7 @@ jobs:
             CHANGES=$(git log -n 20 --pretty=format:'- %s (`%h`)' --no-merges)
           fi
           if [ -z "${CHANGES}" ]; then
-            CHANGES="- Rebuild (`${GITHUB_SHA:0:7}`)"
+            CHANGES="- Rebuild (${GITHUB_SHA:0:7})"
           fi
 
           {
