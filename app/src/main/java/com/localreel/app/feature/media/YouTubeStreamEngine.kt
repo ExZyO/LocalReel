@@ -268,21 +268,6 @@ object YouTubeStreamEngine {
         return 0L
     }
 
-    private fun lockupDurationMs(lockup: JSONObject): Long {
-        val overlays = lockup.optJSONObject("contentImage")?.optJSONObject("thumbnailViewModel")?.optJSONArray("overlays") ?: return 0L
-        for (i in 0 until overlays.length()) {
-            val badges = overlays.optJSONObject(i)?.optJSONObject("thumbnailBottomOverlayViewModel")?.optJSONArray("badges") ?: continue
-            for (j in 0 until badges.length()) {
-                val text = badges.optJSONObject(j)?.optJSONObject("thumbnailBadgeViewModel")?.optString("text").orEmpty()
-                val parts = text.split(":").mapNotNull { it.toLongOrNull() }
-                if (parts.size in 2..3 && parts.size == text.count { it == ':' } + 1) {
-                    return parts.fold(0L) { acc, v -> acc * 60 + v } * 1000L
-                }
-            }
-        }
-        return 0L
-    }
-
     private fun readRunsOrSimple(obj: JSONObject?): String {
         obj ?: return ""
         val simple = obj.optString("simpleText")
