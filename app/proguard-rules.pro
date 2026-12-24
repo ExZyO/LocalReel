@@ -9,3 +9,21 @@
     public static int v(...);
     public static int i(...);
 }
+
+-keep class org.mozilla.javascript.** { *; }
+-keep class org.mozilla.classfile.ClassFileWriter
+-dontwarn org.mozilla.javascript.tools.**
+
+# libass-android (ass-media)
+-keep class io.github.peerless2012.ass.** { *; }
+-dontwarn io.github.peerless2012.ass.**
+-keepclassmembers class androidx.media3.extractor.mkv.MatroskaExtractor {
+    androidx.media3.extractor.ExtractorOutput extractorOutput;
+    androidx.media3.common.util.ParsableByteArray subtitleSample;
+}
+
+# SMBJ + BouncyCastle + SLF4J
+-keep class com.hierynomus.** { *; }
+-dontwarn com.hierynomus.**
+-dontwarn org.slf4j.**
+-dontwarn org.bouncycastle.**
