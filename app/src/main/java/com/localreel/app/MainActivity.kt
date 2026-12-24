@@ -119,13 +119,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() { super.onResume(); com.localreel.app.core.util.UpdateManager.suppressPip = false }
     override fun onDestroy() { runCatching { unregisterReceiver(pipReceiver) }; super.onDestroy() }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(BackgroundPlaybackService.EXTRA_OPEN_PLAYER, false)) openPlayerSignal++
         extractViewUri(intent)?.let { externalMediaUri = it }
     }
-    override fun onUserLeaveHint() { super.onUserLeaveHint(); if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && pipPlaying && !inPipMode) enterPipNow(pipW, pipH) }
+    override fun onUserLeaveHint() { super.onUserLeaveHint(); if (pipPlaying && !inPipMode && !com.localreel.app.core.util.UpdateManager.suppressPip) enterPipNow(pipW, pipH) }
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) { super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig); inPipMode = isInPictureInPictureMode }
 
     private fun extractViewUri(intent: Intent?): Uri? = if (intent?.action == Intent.ACTION_VIEW) intent.data else null
@@ -139,7 +140,7 @@ class MainActivity : ComponentActivity() {
             RemoteAction(AndroidIcon.createWithResource(this, android.R.drawable.ic_media_next), "Next", "Next", pipPending(PIP_ACTION_NEXT, 3))
         )
         return PictureInPictureParams.Builder().setAspectRatio(ratio).setActions(actions).apply {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) { setAutoEnterEnabled(playing); setSeamlessResizeEnabled(true) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) { setAutoEnterEnabled(false); setSeamlessResizeEnabled(true) }
         }.build()
     }
 
@@ -205,7 +206,7 @@ private fun LocalReelRoot(
 
     if (!hasAccess) { PermissionGateScreen { context.startActivity(StorageAccess.buildManageAllFilesIntent(context)) }; return }
 
-    val browserVm: BrowserViewModel = viewModel(factory = remember(app) { BrowserViewModel.Factory(app.repository, app.trashVault, app.playbackRules, app.playlists, app.prefs) })
+    val browserVm: BrowserViewModel = viewModel(factory = remember(app) { BrowserViewModel.Factory(app.repository, app.trashVault, app.playbackRules, app.playlists, app.prefs, app.networkServers) })
     LaunchedEffect(Unit) { if (app.prefs.rootFolders.value.isNotEmpty()) browserVm.triggerRescan(silent = true); app.checkForUpdateSilently() }
 
     // Dual-layer Poweramp live stack: Browser stays mounted underneath during interactive 1:1 transitions!

@@ -25,6 +25,9 @@ import com.localreel.app.data.scanner.VideoRepository
 import com.localreel.app.data.scanner.VideoScanner
 import com.localreel.app.feature.player.BackgroundPlaybackService
 import com.localreel.app.feature.player.ReelPlayerPool
+import com.localreel.app.feature.network.NetworkServerStore
+import com.localreel.app.core.model.DspSettings
+import com.localreel.app.feature.dsp.PerTrackEqStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -57,8 +60,12 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
     val trashVault: TrashVaultRepository by lazy {
         TrashVaultRepository(this, database.videoDao(), database.bookmarkDao(), database.trashDao(), database.vaultDao())
     }
+    val networkServers: NetworkServerStore by lazy { NetworkServerStore(this) }
+    val trackEq: PerTrackEqStore by lazy { PerTrackEqStore(this) }
+    val castController: com.localreel.app.feature.cast.CastController by lazy { com.localreel.app.feature.cast.CastController(this, appScope, networkServers) }
+    fun resolveDspForPath(path: String?): DspSettings = trackEq.resolveEffectiveDsp(path, prefs.dspSettings.value, prefs.userPresets.value)
     val playerPool: ReelPlayerPool by lazy {
-        ReelPlayerPool(this).apply {
+        ReelPlayerPool(this, networkServers).apply {
             onActivePlaybackEnded = { handleActiveTrackEnded() }
             onActiveStateEvent = { handleActivePlayerStateChanged() }
             onStreamError = { msg -> _streamErrors.tryEmit(msg) }
@@ -103,14 +110,16 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        runCatching { androidx.media3.cast.Cast.getSingletonInstance(this).initialize() }
         appScope.launch {
             audioOutputMonitor.routeState.collect { state ->
                 prefs.onAudioRouteChanged(state)
-                playerPool.applyActiveDsp(prefs.dspSettings.value)
+                playerPool.applyActiveDsp(resolveDspForPath(_currentPlayingVideo.value?.path))
             }
         }
+        appScope.launch { trackEq.assignments.collect { playerPool.applyActiveDsp(resolveDspForPath(_currentPlayingVideo.value?.path)) } }
         appScope.launch {
-            prefs.dspSettings.collect { dsp -> playerPool.applyActiveDsp(dsp) }
+            prefs.dspSettings.collect { playerPool.applyActiveDsp(resolveDspForPath(_currentPlayingVideo.value?.path)) }
         }
     }
 
@@ -157,7 +166,7 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
         if (nextIdx == req.startIndex && delta != 0) return false
 
         // Save outgoing progress before switching (reset to 0 if track finished)
-        if (prevVideo != null && !req.fromVault && !prevVideo.path.startsWith("content://") && !YouTubeStreamEngine.isYouTubePath(prevVideo.path)) {
+        if (prevVideo != null && !req.fromVault && !prevVideo.path.startsWith("content://") && !YouTubeStreamEngine.isYouTubePath(prevVideo.path) && !NetworkServerStore.isNetworkPath(prevVideo.path)) {
             val savePos = if (finishedPrevious) 0L else (playerPool.getBoundPlayer(prevVideo.path)?.currentPosition ?: 0L)
             appScope.launch { repository.saveProgress(prevVideo.path, savePos) }
         }
@@ -174,14 +183,14 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
         }
         playerPool.syncWindow(
             window, nextVideo.path, true, prefs.loopVideo.value, activePlaybackSpeed, false,
-            prefs.dspSettings.value, prefs.preferSoftwareDecoder.value
+            resolveDspForPath(nextVideo.path), prefs.preferSoftwareDecoder.value, useLibass = prefs.libassSubtitles.value
         )
 
         val rule = playbackRules.resolveEffective(nextVideo.path, req.sourceCategory, prefs.startFromBeginning.value, req.sourcePlaylistId)
         val startMs = rule.clipStartMs ?: 0L
         if (startMs > 0L) playerPool.seekPrecision(nextVideo.path, startMs, exactFrame = false)
 
-        if (!req.fromVault && !nextVideo.path.startsWith("content://") && !YouTubeStreamEngine.isYouTubePath(nextVideo.path)) {
+        if (!req.fromVault && !nextVideo.path.startsWith("content://") && !YouTubeStreamEngine.isYouTubePath(nextVideo.path) && !NetworkServerStore.isNetworkPath(nextVideo.path)) {
             appScope.launch { repository.recordPlayStart(nextVideo.path) }
         }
 
@@ -204,7 +213,7 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
         if (!isFeedForeground) {
             val advanced = skipActiveQueue(1, finishedPrevious = true)
             if (!advanced) {
-                if (req != null && !req.fromVault && !video.path.startsWith("content://") && !YouTubeStreamEngine.isYouTubePath(video.path)) {
+                if (req != null && !req.fromVault && !video.path.startsWith("content://") && !YouTubeStreamEngine.isYouTubePath(video.path) && !NetworkServerStore.isNetworkPath(video.path)) {
                     appScope.launch { repository.saveProgress(video.path, 0L) }
                 }
                 _isActivePlaying.value = false
