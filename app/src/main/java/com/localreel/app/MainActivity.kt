@@ -209,15 +209,16 @@ private fun LocalReelRoot(
     LaunchedEffect(Unit) { if (app.prefs.rootFolders.value.isNotEmpty()) browserVm.triggerRescan(silent = true); app.checkForUpdateSilently() }
 
     // Dual-layer Poweramp live stack: Browser stays mounted underneath during interactive 1:1 transitions!
-    val reveal = playerReveal.value
+    val reveal = playerReveal.value.coerceIn(0f, 1f)
     Box(modifier = Modifier.fillMaxSize().background(ReelColors.Background)) {
         if (!isInPipMode) {
             Box(
                 modifier = Modifier.fillMaxSize().graphicsLayer {
                     // Exact Poweramp Z-Axis Fly-Through: parent expands forward (1.0 -> 1.22) as player opens
-                    val s = 1f + reveal * 0.22f
+                    val r = reveal.coerceIn(0f, 1f)
+                    val s = 1f + r * 0.22f
                     scaleX = s; scaleY = s
-                    alpha = (1f - reveal * 0.88f).coerceIn(0.12f, 1f)
+                    alpha = (1f - r * 0.88f).coerceIn(0.12f, 1f)
                 }
             ) {
                 BrowserScreen(
@@ -247,13 +248,13 @@ private fun LocalReelRoot(
         if (feedRequest != null) {
             Box(
                 modifier = Modifier.fillMaxSize().graphicsLayer {
-                    val r = if (isInPipMode) 1f else reveal
+                    val r = if (isInPipMode) 1f else reveal.coerceIn(0f, 1f)
                     val s = 0.72f + r * 0.28f
                     scaleX = s; scaleY = s
                     translationX = (1f - r) * 180f
                     translationY = (1f - r) * 90f
                     alpha = (0.15f + r * 0.85f).coerceIn(0f, 1f)
-                }.clip(RoundedCornerShape(if (isInPipMode) 0.dp else ((1f - reveal) * 32f).dp))
+                }.clip(RoundedCornerShape(if (isInPipMode) 0.dp else ((1f - reveal.coerceIn(0f, 1f)) * 32f).dp))
             ) {
                 VerticalFeedScreen(
                     app = app, request = feedRequest, isInPipMode = isInPipMode,

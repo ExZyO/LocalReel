@@ -166,7 +166,7 @@ fun BrowserScreen(
                     MainTab.SETTINGS -> SettingsUpdateScreen(viewModel.prefs, viewModel.playbackRules, { showManageFolders = true }, viewModel::triggerRescan, { importPicker.launch(arrayOf("*/*")) }, viewModel::emitToast)
                     MainTab.LIBRARY, MainTab.SEARCH -> {
                         Box(modifier = Modifier.fillMaxSize()) {
-                            Column(modifier = Modifier.fillMaxSize().graphicsLayer { val s = 1f - animDragExit * 0.18f; scaleX = s; scaleY = s; translationX = animDragExit * 220f; translationY = animDragExit * 80f; alpha = (1f - animDragExit * 0.45f).coerceIn(0.55f, 1f) }) {
+                            Column(modifier = Modifier.fillMaxSize().graphicsLayer { val d = animDragExit.coerceIn(0f, 1f); val s = 1f - d * 0.18f; scaleX = s; scaleY = s; translationX = d * 220f; translationY = d * 80f; alpha = (1f - d * 0.45f).coerceIn(0.55f, 1f) }) {
                                 BrowserTopBar(
                                     title = if (tab == MainTab.SEARCH) "Search" else if (state.showLibraryHome) "Library" else state.snapshot.title,
                                     breadcrumb = if (tab == MainTab.SEARCH) "${state.snapshot.videos.size} results" else "${state.snapshot.breadcrumb} • ${state.snapshot.totalVideoCount} files",
