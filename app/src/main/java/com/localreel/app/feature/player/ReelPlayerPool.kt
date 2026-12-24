@@ -1,7 +1,6 @@
 package com.localreel.app.feature.player
 
 import android.content.Context
-import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.runtime.mutableStateMapOf
@@ -14,6 +13,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.localreel.app.core.model.MediaTechInfo
 import com.localreel.app.core.model.TrackChoice
 import com.localreel.app.core.util.Formatters
@@ -25,8 +26,7 @@ class ReelPlayerPool(private val context: Context) {
 
     private val boundPlayers = mutableStateMapOf<String, ExoPlayer>()
     private val idlePlayers = ArrayDeque<ExoPlayer>(MAX_PLAYERS)
-    private var loudnessEnhancer: LoudnessEnhancer? = null
-    private var enhancerSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+    private val processors = HashMap<ExoPlayer, ReelAudioProcessor>(MAX_PLAYERS)
     private var released = false
 
     fun syncWindow(
@@ -36,7 +36,9 @@ class ReelPlayerPool(private val context: Context) {
         loopEnabled: Boolean,
         playbackSpeed: Float,
         isMuted: Boolean,
-        volumeBoostPercent: Int
+        volumeBoostPercent: Int,
+        autoLevel: Boolean,
+        nightMode: Boolean
     ) {
         if (released) return
         val repeatMode = if (loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
@@ -57,11 +59,16 @@ class ReelPlayerPool(private val context: Context) {
                 player.setPlaybackSpeed(playbackSpeed)
                 if (shouldPlayActive && player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
                 player.playWhenReady = shouldPlayActive
-                applyLoudnessBoost(player, if (isMuted) 0 else volumeBoostPercent)
+                processors[player]?.updateSettings(
+                    boost = if (isMuted) 0 else volumeBoostPercent,
+                    autoLevel = !isMuted && autoLevel,
+                    nightMode = !isMuted && nightMode
+                )
             } else {
                 player.volume = 0f
                 player.setPlaybackSpeed(1f)
                 player.playWhenReady = false
+                processors[player]?.updateSettings(0, autoLevel = false, nightMode = false)
                 if (player.currentPosition > 0L) player.seekTo(0L)
             }
         }
@@ -80,10 +87,10 @@ class ReelPlayerPool(private val context: Context) {
 
     fun releaseAll() {
         released = true
-        releaseEnhancer()
         boundPlayers.values.forEach { runCatching { it.release() } }
         boundPlayers.clear()
         while (idlePlayers.isNotEmpty()) runCatching { idlePlayers.removeFirst().release() }
+        processors.clear()
     }
 
     fun reopenIfNeeded() { released = false }
@@ -147,35 +154,12 @@ class ReelPlayerPool(private val context: Context) {
         )
     }
 
-    @OptIn(UnstableApi::class)
-    private fun applyLoudnessBoost(player: ExoPlayer, boostPercent: Int) {
-        val sessionId = player.audioSessionId
-        if (boostPercent <= 0 || sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) {
-            loudnessEnhancer?.let { runCatching { it.enabled = false } }
-            return
-        }
-        runCatching {
-            if (loudnessEnhancer == null || enhancerSessionId != sessionId) {
-                releaseEnhancer()
-                loudnessEnhancer = LoudnessEnhancer(sessionId)
-                enhancerSessionId = sessionId
-            }
-            loudnessEnhancer?.setTargetGain((boostPercent * 15).coerceIn(0, 1500))
-            loudnessEnhancer?.enabled = true
-        }
-    }
-
-    private fun releaseEnhancer() {
-        loudnessEnhancer?.let { runCatching { it.release() } }
-        loudnessEnhancer = null
-        enhancerSessionId = C.AUDIO_SESSION_ID_UNSET
-    }
-
     private fun recycle(player: ExoPlayer) {
         player.playWhenReady = false
         player.clearVideoSurface()
         player.stop()
         player.clearMediaItems()
+        processors[player]?.resetEnvelope()
         idlePlayers.addLast(player)
     }
 
@@ -183,7 +167,20 @@ class ReelPlayerPool(private val context: Context) {
     private fun acquireOrCreatePlayer(): ExoPlayer {
         if (idlePlayers.isNotEmpty()) return idlePlayers.removeFirst()
 
-        val renderersFactory = NextRenderersFactory(context.applicationContext)
+        val dspProcessor = ReelAudioProcessor()
+        val renderersFactory = object : NextRenderersFactory(context.applicationContext) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioOutputPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                    .setAudioProcessors(arrayOf(dspProcessor))
+                    .build()
+            }
+        }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
             .setEnableAudioFloatOutput(true)
@@ -198,13 +195,16 @@ class ReelPlayerPool(private val context: Context) {
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
 
-        return ExoPlayer.Builder(context.applicationContext, renderersFactory)
+        val player = ExoPlayer.Builder(context.applicationContext, renderersFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
             .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
             .experimentalSetDynamicSchedulingEnabled(true)
             .build()
+
+        processors[player] = dspProcessor
+        return player
     }
 
     companion object {
