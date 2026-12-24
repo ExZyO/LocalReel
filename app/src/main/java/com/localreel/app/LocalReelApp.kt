@@ -132,8 +132,19 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
 
     fun toggleActivePlayPause(forcePlay: Boolean? = null) {
         val path = _currentPlayingVideo.value?.path ?: return
-        val player = playerPool.getBoundPlayer(path) ?: return
-        val next = forcePlay ?: !player.playWhenReady
+        var player = playerPool.getBoundPlayer(path)
+        val next = forcePlay ?: !(player?.playWhenReady ?: _isActivePlaying.value)
+        if (player == null) {
+            if (!next) { _isActivePlaying.value = false; return }
+            // Feed closed with background play off releases the pool; rebuild
+            // the active player so mini-player play actually plays audio.
+            val req = _activeSession.value ?: return
+            playerPool.reopenIfNeeded()
+            val idx = req.startIndex.coerceIn(0, (req.videos.size - 1).coerceAtLeast(0))
+            val window = req.videos.subList((idx - 1).coerceAtLeast(0), (idx + 2).coerceAtMost(req.videos.size)).map { it.path }.toSet()
+            playerPool.syncWindow(window, path, true, prefs.loopVideo.value, activePlaybackSpeed, false, resolveDspForPath(path), false, useLibass = prefs.libassSubtitles.value)
+            player = playerPool.getBoundPlayer(path) ?: return
+        }
         if (next && player.playbackState == Player.STATE_ENDED) {
             val rule = playbackRules.resolveEffective(path, _activeSession.value?.sourceCategory, prefs.startFromBeginning.value, _activeSession.value?.sourcePlaylistId)
             player.seekTo(rule.clipStartMs ?: 0L)
