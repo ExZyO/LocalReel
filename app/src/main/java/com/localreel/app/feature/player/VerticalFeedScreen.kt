@@ -80,17 +80,19 @@ fun VerticalFeedScreen(
     var isPaused by remember { mutableStateOf(false) }; var pauseBurstVisible by remember { mutableStateOf(false) }
     var isMuted by remember { mutableStateOf(false) }; var uiHidden by remember { mutableStateOf(false) }
     var isTouchLocked by remember { mutableStateOf(false) }; var mirrored by remember { mutableStateOf(false) }
-    var playbackSpeed by remember { mutableFloatStateOf(1f) }; var isSkippingSilence by remember { mutableStateOf(false) }
+    var playbackSpeed by remember { mutableFloatStateOf(1f) }
+    var holdSpeed by remember { mutableStateOf<Float?>(null) }
+    var isSkippingSilence by remember { mutableStateOf(false) }
     var orientationMode by remember { mutableStateOf(OrientationMode.AUTO) }
     var videoW by remember { mutableIntStateOf(16) }; var videoH by remember { mutableIntStateOf(9) }
 
     var abPointA by remember { mutableStateOf<Long?>(null) }; var abPointB by remember { mutableStateOf<Long?>(null) }
     var sleepEndAtMs by remember { mutableStateOf<Long?>(null) }; var resumeBannerMs by remember { mutableStateOf<Long?>(null) }
     var seekFeedbackSec by remember { mutableStateOf<Int?>(null) }; var seekFeedbackToken by remember { mutableIntStateOf(0) }
-    var gestureScrubPosMs by remember { mutableStateOf<Long?>(null) }; var gestureScrubStartMs by remember { mutableLongStateOf(0L) }
-    var gestureFineMode by remember { mutableStateOf(false) }
     var edgeHudKind by remember { mutableStateOf<EdgeAdjustKind?>(null) }; var edgeHudValue by remember { mutableFloatStateOf(0.5f) }
-    var subtitleText by remember { mutableStateOf("") }; var scrubbingPosMs by remember { mutableStateOf<Long?>(null) }
+    var subtitleText by remember { mutableStateOf("") }
+    var scrubbingPosMs by remember { mutableStateOf<Long?>(null) }
+    var scrubFineMode by remember { mutableStateOf(false) }
     var chapters by remember { mutableStateOf<List<ChapterItem>>(emptyList()) }
     var waveformBars by remember { mutableStateOf<FloatArray?>(null) }
     var previewBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -109,19 +111,19 @@ fun VerticalFeedScreen(
 
     var positionMs by remember(activeVideo?.path) { mutableLongStateOf(0L) }
     var durationMs by remember(activeVideo?.path) { mutableLongStateOf(activeVideo?.durationMs ?: 0L) }
-    val scrubTargetMs = gestureScrubPosMs ?: scrubbingPosMs
+    val effectiveSpeed = holdSpeed ?: playbackSpeed
 
     BackHandler { if (isTouchLocked) isTouchLocked = false else { if (!backgroundPlay) playerPool.pauseAll(); onClose() } }
     FeedSystemEffects(uiHidden || isInPipMode, isPaused, orientationMode)
     FeedLifecycleSync(app, activeVideo, backgroundPlay, isInPipMode) { poolEpoch++ }
     FeedMediaMetadataEffects(
-        app, request, currentIndex, activeVideo, scrubTargetMs,
-        onResetClipUi = { isPaused = false; subtitleText = ""; scrubbingPosMs = null; abPointA = null; abPointB = null; isSkippingSilence = false },
+        app, request, currentIndex, activeVideo, scrubbingPosMs,
+        onResetClipUi = { isPaused = false; holdSpeed = null; subtitleText = ""; scrubbingPosMs = null; scrubFineMode = false; abPointA = null; abPointB = null; isSkippingSilence = false },
         onChaptersLoaded = { chapters = it }, onWaveformLoaded = { waveformBars = it },
         onResumeBanner = { resumeBannerMs = it }, onPreviewBitmap = { previewBitmap = it }
     )
     FeedProgressLoop(
-        app, activeVideo?.path, playbackSpeed, dspSettings.skipSilence, scrubTargetMs != null,
+        app, activeVideo?.path, playbackSpeed, holdSpeed != null, dspSettings.skipSilence, scrubbingPosMs != null,
         loopEnabled, abPointA, abPointB, sleepEndAtMs, poolEpoch,
         onPosition = { positionMs = it }, onDuration = { durationMs = it }, onSkippingSilence = { isSkippingSilence = it },
         onSleepTriggered = { isPaused = true; sleepEndAtMs = null },
@@ -137,8 +139,8 @@ fun VerticalFeedScreen(
 
     val windowPaths = remember(currentIndex, queue.size, activeVideo?.path, poolEpoch) { buildWindowPaths(queue, currentIndex) }
     val modalPaused = renameTarget != null || deleteTarget != null
-    LaunchedEffect(windowPaths, activeVideo?.path, isPaused, modalPaused, loopEnabled, playbackSpeed, isMuted, dspSettings, preferSw, poolEpoch) {
-        playerPool.syncWindow(windowPaths, activeVideo?.path, !isPaused && !modalPaused, loopEnabled, playbackSpeed, isMuted, dspSettings, preferSw)
+    LaunchedEffect(windowPaths, activeVideo?.path, isPaused, modalPaused, loopEnabled, effectiveSpeed, isMuted, dspSettings, preferSw, poolEpoch) {
+        playerPool.syncWindow(windowPaths, activeVideo?.path, !isPaused && !modalPaused, loopEnabled, effectiveSpeed, isMuted, dspSettings, preferSw)
     }
 
     if (queue.isEmpty()) { LaunchedEffect(Unit) { onClose() }; return }
@@ -146,12 +148,15 @@ fun VerticalFeedScreen(
     val sleepMinutesLeft = sleepEndAtMs?.let { ((it - System.currentTimeMillis()) / 60_000L).toInt().coerceAtLeast(1) }
     val chapterFractions = remember(chapters, durationMs) { if (durationMs > 0L) chapters.map { (it.startMs.toFloat() / durationMs).coerceIn(0f, 1f) } else emptyList() }
     val currentChapterTitle = remember(chapters, positionMs) { chapters.lastOrNull { it.startMs <= positionMs + 500L }?.title }
-    val scrubChapterTitle = remember(chapters, scrubTargetMs) { scrubTargetMs?.let { t -> chapters.lastOrNull { it.startMs <= t + 500L }?.title } }
+    val scrubChapterTitle = remember(chapters, scrubbingPosMs) { scrubbingPosMs?.let { t -> chapters.lastOrNull { it.startMs <= t + 500L }?.title } }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         VerticalPager(
-            state = pagerState, userScrollEnabled = !isTouchLocked && !isInPipMode && gestureScrubPosMs == null,
-            beyondViewportPageCount = 1, key = { idx -> queue.getOrNull(idx)?.path ?: idx }, modifier = Modifier.fillMaxSize()
+            state = pagerState,
+            userScrollEnabled = !isTouchLocked && !isInPipMode && holdSpeed == null && edgeHudKind == null,
+            beyondViewportPageCount = 1,
+            key = { idx -> queue.getOrNull(idx)?.path ?: idx },
+            modifier = Modifier.fillMaxSize()
         ) { page ->
             val item = queue.getOrNull(page) ?: return@VerticalPager
             FeedPageContent(
@@ -168,17 +173,20 @@ fun VerticalFeedScreen(
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 },
                 onSetUiHidden = { h -> if (uiHidden != h) { uiHidden = h; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } },
-                onScrubStart = { fine ->
-                    val cur = playerPool.getBoundPlayer(item.path)?.currentPosition ?: positionMs
-                    gestureScrubStartMs = cur; gestureScrubPosMs = cur; gestureFineMode = fine
+                onHoldSpeedStart = { sp ->
+                    holdSpeed = sp
+                    playerPool.setSpeedImmediate(item.path, sp)
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                },
+                onHoldSpeedChange = { sp ->
+                    holdSpeed = sp
+                    playerPool.setSpeedImmediate(item.path, sp)
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 },
-                onScrubDelta = { d, fine ->
-                    val next = ((gestureScrubPosMs ?: positionMs) + d).coerceIn(0L, durationMs.coerceAtLeast(1L))
-                    gestureScrubPosMs = next; gestureFineMode = fine; positionMs = next
-                    playerPool.seekPrecision(item.path, next, exactFrame = fine)
+                onHoldSpeedEnd = {
+                    holdSpeed = null
+                    playerPool.setSpeedImmediate(item.path, playbackSpeed)
                 },
-                onScrubEnd = { gestureScrubPosMs = null; gestureFineMode = false },
                 onEdgeStart = { k -> edgeHudKind = k; edgeHudValue = readEdgeInitialLevel(context, audioManager, k) },
                 onEdgeDelta = { k, d ->
                     val (nb, nBoost) = applyEdgeLevelWithBoost(context, audioManager, k, edgeHudValue, dspSettings.volumeBoost, d)
@@ -196,11 +204,11 @@ fun VerticalFeedScreen(
             else AnimatedVisibility(visible = !uiHidden, enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
                 activeVideo?.let { current ->
                     FeedOverlayHud(
-                        current, currentIndex, queue.size, activeSort, isPaused, playbackSpeed, isMuted, loopEnabled,
+                        current, currentIndex, queue.size, activeSort, isPaused, effectiveSpeed, isMuted, loopEnabled,
                         aspectMode, backgroundPlay, mirrored, dspSettings.nightMode, dspSettings.skipSilence, preferSw,
                         orientationMode == OrientationMode.LOCKED, request.fromVault, abLabel, sleepMinutesLeft,
                         currentChapterTitle, chapters.size, chapterFractions, waveformBars,
-                        scrubTargetMs ?: positionMs, durationMs, scrubbingPosMs != null,
+                        scrubbingPosMs ?: positionMs, durationMs, scrubbingPosMs != null,
                         onBack = { if (!backgroundPlay) playerPool.pauseAll(); onClose() },
                         onOpenSort = { activeModal = FeedModal.SORT }, onEnterPip = { onEnterPip(videoW, videoH) },
                         onToggleBackgroundPlay = { prefs.setBackgroundPlay(!backgroundPlay) },
@@ -244,18 +252,18 @@ fun VerticalFeedScreen(
                         onOpenTracks = { activeModal = FeedModal.TRACKS }, onOpenInfo = { activeModal = FeedModal.INFO },
                         onShare = { StorageAccess.shareFile(context, current.path) },
                         onScrubStart = { f -> scrubbingPosMs = (f * durationMs.coerceAtLeast(1L)).toLong() },
-                        onScrubMove = { f -> val p = (f * durationMs.coerceAtLeast(1L)).toLong(); scrubbingPosMs = p; playerPool.seekPrecision(current.path, p, false) },
-                        onScrubEnd = { scrubbingPosMs?.let { t -> playerPool.seekPrecision(current.path, t, true); positionMs = t }; scrubbingPosMs = null }
+                        onScrubMove = { f -> val p = (f * durationMs.coerceAtLeast(1L)).toLong(); scrubbingPosMs = p; playerPool.seekPrecision(current.path, p, exactFrame = scrubFineMode) },
+                        onScrubFineModeChanged = { fine -> scrubFineMode = fine; if (fine) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+                        onScrubEnd = { scrubbingPosMs?.let { t -> playerPool.seekPrecision(current.path, t, true); positionMs = t }; scrubbingPosMs = null; scrubFineMode = false }
                     )
                 }
             }
 
             ResumePlaybackBanner(resumeBannerMs, !isTouchLocked, { activeVideo?.let { playerPool.seekPrecision(it.path, 0L, false) }; positionMs = 0L; resumeBannerMs = null }, Modifier.align(Alignment.BottomCenter))
             GestureFeedbackLayer(
-                isPaused, pauseBurstVisible, isSkippingSilence, seekFeedbackSec, gestureScrubPosMs,
-                (gestureScrubPosMs ?: gestureScrubStartMs) - gestureScrubStartMs, gestureFineMode,
-                previewBitmap, scrubChapterTitle, edgeHudKind, edgeHudValue, dspSettings.volumeBoost,
-                scrubbingPosMs, durationMs, subtitleText, uiHidden
+                isPaused, pauseBurstVisible, holdSpeed, isSkippingSilence, seekFeedbackSec,
+                scrubbingPosMs, scrubFineMode, previewBitmap, scrubChapterTitle,
+                edgeHudKind, edgeHudValue, dspSettings.volumeBoost, durationMs, subtitleText, uiHidden
             )
             SnackbarHost(snackbarHost, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 110.dp))
         }

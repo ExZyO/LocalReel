@@ -27,9 +27,10 @@ import androidx.compose.ui.unit.dp
 import com.localreel.app.core.ui.ReelColors
 
 /**
- * 120Hz interactive seekbar supporting:
- * - Slim expanding video scrubber with embedded Chapter Marker ticks
- * - Poweramp-style 64-bar Audio Waveform seekbar when `waveformBars` is provided
+ * 120Hz progress-bar scrubber with:
+ * - Normal horizontal drag for smooth full-timeline seeking
+ * - Slide finger UP while dragging (>42.dp) for exact FRAME-BY-FRAME precision (~6s full width)
+ * - Embedded Chapter Marker ticks & optional 64-bar Audio Waveform seekbar
  */
 @Composable
 fun ReelScrubberBar(
@@ -40,12 +41,14 @@ fun ReelScrubberBar(
     onScrubEnd: () -> Unit,
     modifier: Modifier = Modifier,
     chapterFractions: List<Float> = emptyList(),
-    waveformBars: FloatArray? = null
+    waveformBars: FloatArray? = null,
+    fineScrubDurationMs: Long = 0L,
+    onFineModeChanged: (Boolean) -> Unit = {}
 ) {
     var widthPx by remember { mutableIntStateOf(1) }
-    val trackHeight by animateDpAsState(if (isDragging) 7.dp else 3.5.dp, spring(), label = "trackH")
+    val trackHeight by animateDpAsState(if (isDragging) 7.5.dp else 3.5.dp, spring(), label = "trackH")
     val thumbScale by animateFloatAsState(if (isDragging) 1.35f else 0.9f, spring(), label = "thumbS")
-    val barHeight = if (waveformBars != null) 34.dp else 28.dp
+    val barHeight = if (waveformBars != null) 38.dp else 34.dp
 
     Box(
         modifier = modifier
@@ -58,20 +61,45 @@ fun ReelScrubberBar(
                     onScrubEnd()
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(fineScrubDurationMs) {
+                val fineLiftPx = 42.dp.toPx()
                 var currentFrac = fraction
+                var startY = 0f
+                var inFine = false
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
+                        startY = offset.y
+                        inFine = false
                         currentFrac = (offset.x / widthPx.toFloat()).coerceIn(0f, 1f)
+                        onFineModeChanged(false)
                         onScrubStart(currentFrac)
                     },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
-                        currentFrac = (currentFrac + dragAmount / widthPx.toFloat()).coerceIn(0f, 1f)
+                        val liftUp = startY - change.position.y
+                        val nextFine = fineScrubDurationMs > 0L && liftUp > fineLiftPx
+                        if (nextFine != inFine) {
+                            inFine = nextFine
+                            onFineModeChanged(nextFine)
+                        }
+                        val normDx = dragAmount / widthPx.toFloat()
+                        val fracDelta = if (inFine) {
+                            val fineSpan = minOf(fineScrubDurationMs.toFloat(), 6_000f)
+                            normDx * (fineSpan / fineScrubDurationMs.toFloat())
+                        } else {
+                            normDx
+                        }
+                        currentFrac = (currentFrac + fracDelta).coerceIn(0f, 1f)
                         onScrubMove(currentFrac)
                     },
-                    onDragEnd = onScrubEnd,
-                    onDragCancel = onScrubEnd
+                    onDragEnd = {
+                        if (inFine) { inFine = false; onFineModeChanged(false) }
+                        onScrubEnd()
+                    },
+                    onDragCancel = {
+                        if (inFine) { inFine = false; onFineModeChanged(false) }
+                        onScrubEnd()
+                    }
                 )
             },
         contentAlignment = Alignment.Center
@@ -89,12 +117,10 @@ fun ReelScrubberBar(
                     val h = size.height * amp
                     val y = (size.height - h) / 2f
                     val x = i * slotW + (slotW - barW) / 2f
-                    val color = if (i <= playedIdx) ReelColors.Accent else Color(0x55FFFFFF)
-                    drawRoundRect(color, Offset(x, y), Size(barW, h), cr)
+                    drawRoundRect(if (i <= playedIdx) ReelColors.Accent else Color(0x55FFFFFF), Offset(x, y), Size(barW, h), cr)
                 }
-                // Chapter ticks on waveform
                 chapterFractions.forEach { cf ->
-                    val cx = (size.width * cf.coerceIn(0f, 1f))
+                    val cx = size.width * cf.coerceIn(0f, 1f)
                     drawLine(ReelColors.AccentAmber, Offset(cx, 0f), Offset(cx, size.height), strokeWidth = 2.dp.toPx())
                 }
             }
@@ -107,7 +133,6 @@ fun ReelScrubberBar(
                 drawRoundRect(Color(0x4DFFFFFF), Offset(0f, y), Size(size.width, h), r)
                 drawRoundRect(ReelColors.Accent, Offset(0f, y), Size(fillW, h), r)
 
-                // Chapter tick markers
                 chapterFractions.forEach { cf ->
                     val cx = size.width * cf.coerceIn(0f, 1f)
                     drawRect(Color.Black, Offset(cx - 1.5f, y), Size(3f, h))

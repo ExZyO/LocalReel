@@ -88,6 +88,7 @@ fun FeedProgressLoop(
     app: LocalReelApp,
     activePath: String?,
     baseSpeed: Float,
+    holdSpeedActive: Boolean,
     skipSilenceEnabled: Boolean,
     isScrubbing: Boolean,
     loopEnabled: Boolean,
@@ -101,7 +102,7 @@ fun FeedProgressLoop(
     onSleepTriggered: () -> Unit,
     onAutoNext: () -> Unit
 ) {
-    LaunchedEffect(activePath, baseSpeed, skipSilenceEnabled, loopEnabled, abPointA, abPointB, sleepEndAtMs, poolEpoch) {
+    LaunchedEffect(activePath, baseSpeed, holdSpeedActive, skipSilenceEnabled, loopEnabled, abPointA, abPointB, sleepEndAtMs, poolEpoch) {
         val path = activePath ?: return@LaunchedEffect
         var tick = 0
         var lastSkipState = false
@@ -114,7 +115,7 @@ fun FeedProgressLoop(
                 if (dur > 0L) onDuration(dur)
 
                 // Smart Auto-Skip Silence speed boost
-                val shouldSkip = skipSilenceEnabled && player.playWhenReady && app.playerPool.isActiveSilent(path)
+                val shouldSkip = !holdSpeedActive && skipSilenceEnabled && player.playWhenReady && app.playerPool.isActiveSilent(path)
                 if (shouldSkip != lastSkipState) {
                     lastSkipState = shouldSkip
                     onSkippingSilence(shouldSkip)

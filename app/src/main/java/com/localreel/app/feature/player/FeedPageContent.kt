@@ -23,9 +23,9 @@ fun FeedPageContent(
     onTapTogglePlay: () -> Unit,
     onDoubleTapSeek: (Int) -> Unit,
     onSetUiHidden: (Boolean) -> Unit,
-    onScrubStart: (Boolean) -> Unit,
-    onScrubDelta: (Long, Boolean) -> Unit,
-    onScrubEnd: () -> Unit,
+    onHoldSpeedStart: (Float) -> Unit,
+    onHoldSpeedChange: (Float) -> Unit,
+    onHoldSpeedEnd: () -> Unit,
     onEdgeStart: (EdgeAdjustKind) -> Unit,
     onEdgeDelta: (EdgeAdjustKind, Float) -> Unit,
     onEdgeEnd: () -> Unit,
@@ -38,15 +38,23 @@ fun FeedPageContent(
             .background(Color.Black)
             .pointerInput(edgeGesturesEnabled, isTouchLocked) {
                 detectFeedGestures(
-                    edgeGesturesEnabled, isTouchLocked, onSetUiHidden,
-                    onScrubStart, onScrubDelta, onScrubEnd,
-                    onEdgeStart, onEdgeDelta, onEdgeEnd
+                    edgeGesturesEnabled = edgeGesturesEnabled,
+                    isTouchLocked = isTouchLocked,
+                    onSetHidden = onSetUiHidden,
+                    onHoldSpeedStart = onHoldSpeedStart,
+                    onHoldSpeedChange = onHoldSpeedChange,
+                    onHoldSpeedEnd = onHoldSpeedEnd,
+                    onEdgeAdjustStart = onEdgeStart,
+                    onEdgeAdjustDelta = onEdgeDelta,
+                    onEdgeAdjustEnd = onEdgeEnd
                 )
             }
             .pointerInput(item.path, isTouchLocked) {
                 detectTapGestures(
                     onTap = { onTapTogglePlay() },
-                    onDoubleTap = { offset -> if (!isTouchLocked) onDoubleTapSeek(if (offset.x < size.width / 2f) -10 else 10) }
+                    onDoubleTap = { offset ->
+                        if (!isTouchLocked) onDoubleTapSeek(if (offset.x < size.width / 2f) -10 else 10)
+                    }
                 )
             }
     ) {

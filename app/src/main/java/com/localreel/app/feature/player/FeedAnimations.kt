@@ -53,39 +53,73 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.localreel.app.core.ui.ReelColors
 import com.localreel.app.core.util.Formatters
+import java.util.Locale
 
 @Composable
 fun GestureFeedbackLayer(
     isPaused: Boolean,
     pauseBurstVisible: Boolean,
+    holdSpeed: Float?,
     isSkippingSilence: Boolean,
     seekFeedbackDeltaSec: Int?,
-    gestureScrubPosMs: Long?,
-    gestureScrubDeltaMs: Long,
-    gestureFineFrameMode: Boolean,
+    scrubbingPositionMs: Long?,
+    scrubFineFrameMode: Boolean,
     scrubPreviewBitmap: ImageBitmap?,
     scrubChapterTitle: String?,
     edgeHudKind: EdgeAdjustKind?,
     edgeHudValue: Float,
     edgeBoostPercent: Int,
-    scrubbingPositionMs: Long?,
     durationMs: Long,
     subtitleText: String,
     uiHidden: Boolean,
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier.fillMaxSize()) {
-        // Smart Auto-Skip Silence live badge
+        // Hold-for-2x + Slide-to-Change-Speed interactive HUD pill
         AnimatedVisibility(
-            visible = isSkippingSilence && !isPaused,
+            visible = holdSpeed != null,
+            enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(tween(90)),
+            exit = fadeOut(tween(120)),
+            modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars).padding(top = 56.dp)
+        ) {
+            val sp = holdSpeed ?: 2f
+            Column(
+                modifier = Modifier
+                    .background(Color(0xD80A0C12), RoundedCornerShape(20.dp))
+                    .border(1.dp, ReelColors.Accent.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Rounded.FastForward, null, tint = ReelColors.Accent, modifier = Modifier.size(18.dp))
+                    Text(String.format(Locale.US, "%.2gx speed", sp), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf(0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f).forEach { mark ->
+                        val active = kotlin.math.abs(sp - mark) < 0.05f
+                        Text(
+                            text = if (mark % 1f == 0f) "${mark.toInt()}x" else "${mark}x",
+                            color = if (active) ReelColors.Accent else Color(0x88FFFFFF),
+                            fontSize = if (active) 11.5.sp else 10.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
+                        )
+                    }
+                }
+                Text("Slide ← → to adjust speed", color = Color(0x99FFFFFF), fontSize = 9.5.sp)
+            }
+        }
+
+        // Smart Auto-Skip Silence badge
+        AnimatedVisibility(
+            visible = isSkippingSilence && !isPaused && holdSpeed == null,
             enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.9f),
             exit = fadeOut(tween(150)),
             modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars).padding(top = 96.dp)
         ) {
             Row(
                 modifier = Modifier.background(Color(0xC00A0C12), RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Icon(Icons.Rounded.GraphicEq, null, tint = ReelColors.AccentGreen, modifier = Modifier.size(16.dp))
                 Text("Skipping silence • 2.5x", color = ReelColors.AccentGreen, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
@@ -94,7 +128,7 @@ fun GestureFeedbackLayer(
 
         // Spring Play/Pause pop
         AnimatedVisibility(
-            visible = (isPaused || pauseBurstVisible) && gestureScrubPosMs == null && scrubbingPositionMs == null,
+            visible = (isPaused || pauseBurstVisible) && scrubbingPositionMs == null && holdSpeed == null,
             enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)) + fadeIn(tween(110)),
             exit = scaleOut(tween(150), targetScale = 1.25f) + fadeOut(tween(150)),
             modifier = Modifier.align(Alignment.Center)
@@ -104,47 +138,38 @@ fun GestureFeedbackLayer(
             }
         }
 
-        // Live Scrub Frame-Preview + Timestamp Card (works for BOTH gesture scrub & bottom scrubber!)
-        val activeScrubMs = gestureScrubPosMs ?: scrubbingPositionMs
+        // Progress-bar Live Scrub Frame-Preview + Fine Frame-by-Frame Precision Card
         AnimatedVisibility(
-            visible = activeScrubMs != null,
+            visible = scrubbingPositionMs != null,
             enter = fadeIn(tween(80)) + scaleIn(initialScale = 0.94f),
             exit = fadeOut(tween(120)),
-            modifier = Modifier
-                .align(if (gestureScrubPosMs != null) Alignment.Center else Alignment.BottomCenter)
-                .then(if (gestureScrubPosMs == null) Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 118.dp) else Modifier)
+            modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 122.dp)
         ) {
-            val pos = activeScrubMs ?: 0L
+            val pos = scrubbingPositionMs ?: 0L
             Column(
                 modifier = Modifier
                     .background(Color(0xD80A0C12), RoundedCornerShape(16.dp))
-                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(16.dp))
+                    .border(1.dp, if (scrubFineFrameMode) ReelColors.AccentGreen else Color(0x33FFFFFF), RoundedCornerShape(16.dp))
                     .padding(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (scrubPreviewBitmap != null) {
                     Image(
-                        bitmap = scrubPreviewBitmap,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.width(172.dp).height(98.dp).clip(RoundedCornerShape(10.dp))
+                        bitmap = scrubPreviewBitmap, contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.width(176.dp).height(100.dp).clip(RoundedCornerShape(10.dp))
                     )
                     Spacer(Modifier.height(6.dp))
                 }
                 Text(
-                    text = if (gestureFineFrameMode) Formatters.formatPreciseTime(pos) else "${Formatters.formatDuration(pos).ifEmpty { "0:00" }} / ${Formatters.formatDuration(durationMs).ifEmpty { "0:00" }}",
-                    color = Color.White,
-                    fontSize = if (gestureScrubPosMs != null) 22.sp else 16.sp,
-                    fontWeight = FontWeight.Bold
+                    text = if (scrubFineFrameMode) Formatters.formatPreciseTime(pos)
+                    else "${Formatters.formatDuration(pos).ifEmpty { "0:00" }} / ${Formatters.formatDuration(durationMs).ifEmpty { "0:00" }}",
+                    color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold
                 )
-                if (gestureScrubPosMs != null) {
-                    Text("[${Formatters.formatSignedDelta(gestureScrubDeltaMs)}]", color = ReelColors.Accent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        text = if (gestureFineFrameMode) "FRAME-BY-FRAME PRECISION" else "Slide down for frame precision",
-                        color = if (gestureFineFrameMode) ReelColors.AccentGreen else Color(0xB3FFFFFF),
-                        fontSize = 10.sp
-                    )
-                }
+                Text(
+                    text = if (scrubFineFrameMode) "FRAME-BY-FRAME PRECISION" else "Slide up for frame precision",
+                    color = if (scrubFineFrameMode) ReelColors.AccentGreen else Color(0xB3FFFFFF),
+                    fontSize = 10.sp, fontWeight = FontWeight.Medium
+                )
                 if (!scrubChapterTitle.isNullOrBlank()) {
                     Text(scrubChapterTitle, color = ReelColors.AccentAmber, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

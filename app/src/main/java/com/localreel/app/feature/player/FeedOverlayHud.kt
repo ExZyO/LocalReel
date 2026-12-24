@@ -98,7 +98,7 @@ fun FeedOverlayHud(
     onStepFrame: (Int) -> Unit, onPrevNext: (Int) -> Unit, onLockInVault: () -> Unit,
     onRename: () -> Unit, onDelete: () -> Unit, onOpenTracks: () -> Unit,
     onOpenInfo: () -> Unit, onShare: () -> Unit,
-    onScrubStart: (Float) -> Unit, onScrubMove: (Float) -> Unit, onScrubEnd: () -> Unit,
+    onScrubStart: (Float) -> Unit, onScrubMove: (Float) -> Unit, onScrubFineModeChanged: (Boolean) -> Unit, onScrubEnd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -186,7 +186,9 @@ fun FeedOverlayHud(
                     fraction, isScrubbing, onScrubStart, onScrubMove, onScrubEnd,
                     modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
                     chapterFractions = chapterFractions,
-                    waveformBars = waveformBars
+                    waveformBars = waveformBars,
+                    fineScrubDurationMs = safeDur,
+                    onFineModeChanged = onScrubFineModeChanged
                 )
                 Text(Formatters.formatDuration(durationMs).ifEmpty { video.durationLabel.ifEmpty { "0:00" } }, color = Color(0xCCFFFFFF), fontSize = 11.5.sp)
             }
