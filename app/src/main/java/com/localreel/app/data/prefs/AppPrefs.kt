@@ -90,6 +90,8 @@ class AppPrefs(context: Context) {
     private val _userPresets = MutableStateFlow(readUserPresets())
     val userPresets: StateFlow<List<EqPreset>> = _userPresets.asStateFlow()
 
+    private val _sponsorBlockEnabled = MutableStateFlow(prefs.getBoolean(KEY_SPONSOR_BLOCK, true)); val sponsorBlockEnabled: StateFlow<Boolean> = _sponsorBlockEnabled.asStateFlow()
+    private val _libassSubtitles = MutableStateFlow(prefs.getBoolean(KEY_LIBASS, true)); val libassSubtitles: StateFlow<Boolean> = _libassSubtitles.asStateFlow()
     private val _githubRepo = MutableStateFlow(prefs.getString(KEY_REPO, "ExZyO/LocalReel") ?: "ExZyO/LocalReel")
     val githubRepo: StateFlow<String> = _githubRepo.asStateFlow()
 
@@ -132,7 +134,7 @@ class AppPrefs(context: Context) {
             .put("loopVideo", _loopVideo.value)
             .put("startFromBeginning", _startFromBeginning.value)
             .put("edgeGestures", _edgeGestures.value)
-            .put("backgroundPlay", _backgroundPlay.value)
+            .put("backgroundPlay", _backgroundPlay.value).put("sponsorBlockEnabled", _sponsorBlockEnabled.value)
             .put("preferSoftwareDecoder", _preferSoftwareDecoder.value)
             .put("subtitleSizeSp", _subtitleSizeSp.value)
             .put("subtitleBox", _subtitleBox.value)
@@ -149,6 +151,7 @@ class AppPrefs(context: Context) {
         if (root.has("startFromBeginning")) setStartFromBeginning(root.getBoolean("startFromBeginning"))
         if (root.has("edgeGestures")) setEdgeGestures(root.getBoolean("edgeGestures"))
         if (root.has("backgroundPlay")) setBackgroundPlay(root.getBoolean("backgroundPlay"))
+        if (root.has("sponsorBlockEnabled")) setSponsorBlockEnabled(root.getBoolean("sponsorBlockEnabled"))
         if (root.has("preferSoftwareDecoder")) setPreferSoftwareDecoder(root.getBoolean("preferSoftwareDecoder"))
         if (root.has("subtitleSizeSp")) setSubtitleSizeSp(root.getInt("subtitleSizeSp"))
         if (root.has("subtitleBox")) setSubtitleBox(root.getBoolean("subtitleBox"))
@@ -186,6 +189,8 @@ class AppPrefs(context: Context) {
     fun setAspectMode(m: AspectMode) { prefs.edit().putString(KEY_ASPECT, m.name).apply(); _aspectMode.value = m }
     fun setEdgeGestures(e: Boolean) { prefs.edit().putBoolean(KEY_EDGE_GESTURES, e).apply(); _edgeGestures.value = e }
     fun setEdgeLandscapeOnly(e: Boolean) { prefs.edit().putBoolean(KEY_EDGE_LANDSCAPE_ONLY, e).apply(); _edgeLandscapeOnly.value = e }
+    fun setLibassSubtitles(e: Boolean) { prefs.edit().putBoolean(KEY_LIBASS, e).apply(); _libassSubtitles.value = e }
+    fun setSponsorBlockEnabled(e: Boolean) { prefs.edit().putBoolean(KEY_SPONSOR_BLOCK, e).apply(); _sponsorBlockEnabled.value = e }
     fun setBackgroundPlay(e: Boolean) { prefs.edit().putBoolean(KEY_BG_PLAY, e).apply(); _backgroundPlay.value = e }
     fun setPreferSoftwareDecoder(e: Boolean) { prefs.edit().putBoolean(KEY_SW_DECODER, e).apply(); _preferSoftwareDecoder.value = e }
     fun setSubtitleSizeSp(sp: Int) { val v = sp.coerceIn(12, 24); prefs.edit().putInt(KEY_SUB_SIZE, v).apply(); _subtitleSizeSp.value = v }
@@ -294,6 +299,6 @@ class AppPrefs(context: Context) {
         const val KEY_RESPECT_NOMEDIA = "respect_nomedia"; const val KEY_LOOP = "loop_video"; const val KEY_START_FROM_BEGINNING = "start_from_beginning"; const val KEY_ASPECT = "aspect_mode"
         const val KEY_EDGE_GESTURES = "edge_gestures"; const val KEY_EDGE_LANDSCAPE_ONLY = "edge_landscape_only"; const val KEY_BG_PLAY = "bg_play"; const val KEY_SW_DECODER = "sw_decoder"
         const val KEY_PER_DEVICE_DSP = "per_device_dsp"; const val KEY_USER_PRESETS = "user_eq_presets_v1"; const val KEY_SUB_SIZE = "sub_size_sp"; const val KEY_SUB_BOX = "sub_box"
-        const val KEY_REPO = "github_repo"; const val KEY_LAST_DIR = "last_opened_dir"
+        const val KEY_REPO = "github_repo"; const val KEY_LAST_DIR = "last_opened_dir"; const val KEY_SPONSOR_BLOCK = "sponsor_block_enabled"; const val KEY_LIBASS = "libass_subtitles"
     }
 }
