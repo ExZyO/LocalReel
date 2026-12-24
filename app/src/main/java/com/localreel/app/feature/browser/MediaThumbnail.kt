@@ -1,12 +1,23 @@
 package com.localreel.app.feature.browser
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.os.Build
+import android.util.LruCache
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -17,7 +28,26 @@ import coil3.size.Precision
 import coil3.video.videoFramePercent
 import com.localreel.app.core.ui.ReelColors
 import com.localreel.app.core.util.Formatters
+import com.localreel.app.core.util.VaultCrypto
+import com.localreel.app.core.util.VaultMediaDataSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+object VaultThumbCache {
+    private val cache = LruCache<String, ImageBitmap>(48)
+    fun get(key: String): ImageBitmap? = cache.get(key)
+    fun put(key: String, bmp: ImageBitmap) { cache.put(key, bmp) }
+    fun clear() { cache.evictAll() }
+}
+
+object RemoteThumbCache {
+    private val cache = LruCache<String, ImageBitmap>(64)
+    fun get(url: String): ImageBitmap? = cache.get(url)
+    fun put(url: String, bmp: ImageBitmap) { cache.put(url, bmp) }
+}
 
 @Composable
 fun VideoThumbImage(
@@ -28,8 +58,34 @@ fun VideoThumbImage(
     sizePx: Int = 360,
     enableCrossfade: Boolean = true
 ) {
-    if (Formatters.isAudioOnly(path)) return
     val context = LocalContext.current
+
+    // 1. Remote HTTPS thumbnail (YouTube streams / playlists)
+    val remoteUrl = when {
+        cacheKey.startsWith("https://") || cacheKey.startsWith("http://") -> cacheKey
+        path.startsWith("https://") || path.startsWith("http://") -> path
+        else -> null
+    }
+    if (remoteUrl != null) {
+        val remoteBmp by produceState<ImageBitmap?>(initialValue = RemoteThumbCache.get(remoteUrl), remoteUrl) {
+            if (value == null) value = fetchRemoteThumb(remoteUrl)?.also { RemoteThumbCache.put(remoteUrl, it) }
+        }
+        remoteBmp?.let { Image(bitmap = it, contentDescription = null, contentScale = contentScale, modifier = modifier) }
+        return
+    }
+
+    if (Formatters.isAudioOnly(path) || path.startsWith("yt://") || path.startsWith("yta://")) return
+
+    // 2. AES-256-CTR Encrypted Private Vault (.lrv) — RAM-only decode
+    if (path.endsWith(VaultCrypto.VAULT_EXT, ignoreCase = true)) {
+        val vaultBmp by produceState<ImageBitmap?>(initialValue = VaultThumbCache.get(cacheKey), path, cacheKey, sizePx) {
+            if (value == null) value = decodeEncryptedVaultThumb(context, path, sizePx)?.also { VaultThumbCache.put(cacheKey, it) }
+        }
+        vaultBmp?.let { Image(bitmap = it, contentDescription = null, contentScale = contentScale, modifier = modifier) }
+        return
+    }
+
+    // 3. Standard local video file
     val request = remember(path, cacheKey, sizePx, enableCrossfade) {
         ImageRequest.Builder(context)
             .data(File(path))
@@ -43,6 +99,41 @@ fun VideoThumbImage(
     }
     AsyncImage(model = request, contentDescription = null, contentScale = contentScale, modifier = modifier)
 }
+
+private suspend fun fetchRemoteThumb(urlStr: String): ImageBitmap? = withContext(Dispatchers.IO) {
+    runCatching {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8_000; readTimeout = 8_000; instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "LocalReel-Android")
+        }
+        try {
+            if (conn.responseCode !in 200..299) return@runCatching null
+            conn.inputStream.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+        } finally { conn.disconnect() }
+    }.getOrNull()
+}
+
+private suspend fun decodeEncryptedVaultThumb(context: Context, path: String, maxDim: Int): ImageBitmap? =
+    withContext(Dispatchers.IO) {
+        val file = File(path)
+        if (!file.exists()) return@withContext null
+        val r = MediaMetadataRetriever()
+        val ds = runCatching { VaultMediaDataSource(context.applicationContext, file) }.getOrNull() ?: return@withContext null
+        try {
+            r.setDataSource(ds)
+            val durMs = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val timeUs = (durMs * 150L).coerceAtLeast(0L)
+            val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                r.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, maxDim, maxDim)
+            } else {
+                r.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { raw ->
+                    val s = maxDim.toFloat() / maxOf(raw.width, raw.height).coerceAtLeast(1)
+                    if (s >= 1f) raw else Bitmap.createScaledBitmap(raw, (raw.width * s).toInt().coerceAtLeast(16), (raw.height * s).toInt().coerceAtLeast(16), true).also { raw.recycle() }
+                }
+            }
+            bmp?.asImageBitmap()
+        } catch (_: Throwable) { null } finally { runCatching { r.release() }; runCatching { ds.close() } }
+    }
 
 @Composable
 fun WaveformPlaceholder(modifier: Modifier = Modifier) {

@@ -205,9 +205,10 @@ private fun LocalReelRoot(
         if (!isInPipMode) {
             Box(
                 modifier = Modifier.fillMaxSize().graphicsLayer {
-                    val s = 1f - reveal * 0.08f
+                    // Exact Poweramp Z-Axis Fly-Through: parent expands forward (1.0 -> 1.22) as player opens
+                    val s = 1f + reveal * 0.22f
                     scaleX = s; scaleY = s
-                    alpha = (1f - reveal * 0.55f).coerceIn(0.35f, 1f)
+                    alpha = (1f - reveal * 0.88f).coerceIn(0.12f, 1f)
                 }
             ) {
                 BrowserScreen(
@@ -236,11 +237,11 @@ private fun LocalReelRoot(
             Box(
                 modifier = Modifier.fillMaxSize().graphicsLayer {
                     val r = if (isInPipMode) 1f else reveal
-                    val s = 0.86f + r * 0.14f
+                    val s = 0.84f + r * 0.16f
                     scaleX = s; scaleY = s
-                    translationY = (1f - r) * 140f
-                    alpha = (r * 1.4f).coerceIn(0f, 1f)
-                }.clip(RoundedCornerShape(if (isInPipMode) 0.dp else ((1f - reveal) * 26f).dp))
+                    translationY = (1f - r) * 72f
+                    alpha = (r * 1.35f).coerceIn(0f, 1f)
+                }.clip(RoundedCornerShape(if (isInPipMode) 0.dp else ((1f - reveal) * 20f).dp))
             ) {
                 VerticalFeedScreen(
                     app = app, request = feedRequest, isInPipMode = isInPipMode,

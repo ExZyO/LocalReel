@@ -46,6 +46,7 @@ fun PlaylistsListView(
     playlists: ImmutableList<CustomPlaylistItem>,
     activeRuleKeys: Set<String>,
     onCreateClick: () -> Unit,
+    onImportYouTubeClick: () -> Unit,
     onOpenPlaylist: (CustomPlaylistItem) -> Unit,
     onRulePlaylist: (CustomPlaylistItem) -> Unit,
     onRenamePlaylist: (CustomPlaylistItem) -> Unit,
@@ -53,10 +54,13 @@ fun PlaylistsListView(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.End) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            Button(onClick = onImportYouTubeClick, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)) {
+                Text("+ YouTube URL", color = ReelColors.Accent, fontWeight = FontWeight.SemiBold)
+            }
             Button(onClick = onCreateClick, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.Accent)) {
                 Icon(Icons.Rounded.Add, null, tint = ReelColors.Background, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(4.dp))
                 Text("New Playlist", color = ReelColors.Background, fontWeight = FontWeight.SemiBold)
             }
         }

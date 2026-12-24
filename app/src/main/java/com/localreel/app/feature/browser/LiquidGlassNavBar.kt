@@ -1,5 +1,6 @@
 package com.localreel.app.feature.browser
 
+import android.os.Build
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -7,7 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,15 +39,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -69,17 +77,17 @@ private val NAV_TABS = listOf(
 )
 
 /**
- * iOS-inspired Liquid Glass floating bottom navigation bar:
- * - Translucent refractive glass surface with specular top/bottom rim highlights
- * - Press & drag horizontally anywhere on the bar: the refractive glass lens scales up,
- *   tracks your finger 1:1 with subtle liquid stretch, ticks haptically across tabs,
- *   and switches to the selected tab on release.
- * - Single tap glides the liquid lens smoothly via bouncy spring physics.
+ * True GPU-blurred iOS Liquid Glass floating bottom navigation bar:
+ * - On Android 12+ (API 31+), renders live hardware-blurred backdrop content via Compose
+ *   GraphicsLayer + BlurEffect(RenderEffect) directly behind the glass capsule
+ * - Finger-tracked refractive liquid glass lens with caustic radial glow, velocity stretch & haptics
  */
 @Composable
 fun LiquidGlassNavBar(
     activeTab: MainTab,
     hasUpdateBadge: Boolean,
+    backdropLayer: GraphicsLayer?,
+    backdropOrigin: Offset,
     onSelectTab: (MainTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -89,6 +97,7 @@ fun LiquidGlassNavBar(
     val activeIdx = NAV_TABS.indexOfFirst { it.tab == activeTab }.coerceAtLeast(0)
 
     var barWidthPx by remember { mutableIntStateOf(1) }
+    var barOrigin by remember { mutableStateOf(Offset.Zero) }
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(activeIdx.toFloat()) }
     var dragVelocityStretch by remember { mutableFloatStateOf(0f) }
@@ -96,11 +105,8 @@ fun LiquidGlassNavBar(
     val targetPos = if (isDragging) dragFraction else activeIdx.toFloat()
     val animatedPos by animateFloatAsState(
         targetValue = targetPos,
-        animationSpec = if (isDragging) {
-            spring(dampingRatio = 0.85f, stiffness = 1200f)
-        } else {
-            spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow)
-        },
+        animationSpec = if (isDragging) spring(dampingRatio = 0.85f, stiffness = 1200f)
+        else spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow),
         label = "glassLensPos"
     )
     val lensScale by animateFloatAsState(
@@ -118,9 +124,11 @@ fun LiquidGlassNavBar(
     val glassShape = RoundedCornerShape(30.dp)
     val lensShape = RoundedCornerShape(24.dp)
     val outerPadPx = with(density) { 5.dp.toPx() }
+    val blurRadiusPx = with(density) { 26.dp.toPx() }
     val innerWidthPx = (barWidthPx - outerPadPx * 2f).coerceAtLeast(1f)
     val slotWidthPx = innerWidthPx / NAV_TABS.size
     val slotWidthDp = with(density) { slotWidthPx.toDp() }
+    val supportsRealBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropLayer != null
 
     Box(
         modifier = modifier
@@ -129,21 +137,7 @@ fun LiquidGlassNavBar(
             .height(60.dp)
             .shadow(16.dp, glassShape, ambientColor = Color.Black, spotColor = Color(0x99000000))
             .clip(glassShape)
-            .background(Brush.verticalGradient(listOf(Color(0xBD1E273E), Color(0xCE101624), Color(0xD80A0E18))))
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(Color(if (isDragging) 0x3D8AB4FF else 0x227B9DFF), Color.Transparent),
-                    center = Offset((animatedPos + 0.5f) * slotWidthPx + outerPadPx, 30f),
-                    radius = (slotWidthPx * 1.35f).coerceAtLeast(120f)
-                )
-            )
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(
-                    listOf(Color(0x52FFFFFF), Color(0x18FFFFFF), Color(0x28FFFFFF))
-                ),
-                shape = glassShape
-            )
+            .onGloballyPositioned { barOrigin = it.positionInRoot() }
             .onSizeChanged { barWidthPx = it.width.coerceAtLeast(1) }
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -164,15 +158,13 @@ fun LiquidGlassNavBar(
                         if (!change.pressed) {
                             change.consume()
                             val finalIdx = xToPos(change.position.x).roundToInt().coerceIn(0, NAV_TABS.lastIndex)
-                            isDragging = false
-                            dragVelocityStretch = 0f
+                            isDragging = false; dragVelocityStretch = 0f
                             latestOnSelect(NAV_TABS[finalIdx].tab)
                             break
                         }
                         val dx = change.position.x - lastX
                         if (!moved && abs(change.position.x - down.position.x) > 8f) {
-                            moved = true
-                            isDragging = true
+                            moved = true; isDragging = true
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                         if (moved) {
@@ -181,79 +173,93 @@ fun LiquidGlassNavBar(
                             dragFraction = curPos
                             dragVelocityStretch = (abs(dx) / 42f).coerceIn(0f, 0.22f)
                             val idx = curPos.roundToInt().coerceIn(0, NAV_TABS.lastIndex)
-                            if (idx != lastHapticIdx) {
-                                lastHapticIdx = idx
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
+                            if (idx != lastHapticIdx) { lastHapticIdx = idx; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
                         }
                         lastX = change.position.x
                     }
-                    isDragging = false
-                    dragVelocityStretch = 0f
+                    isDragging = false; dragVelocityStretch = 0f
                 }
             }
-            .padding(5.dp)
     ) {
-        // Sliding Liquid Glass Refractive Lens
-        Box(
-            modifier = Modifier
-                .offset { IntOffset((animatedPos * slotWidthPx).roundToInt(), 0) }
-                .width(slotWidthDp)
-                .fillMaxHeight()
-                .graphicsLayer {
-                    scaleX = lensScale * (1f + liquidStretch)
-                    scaleY = lensScale * (1f - liquidStretch * 0.45f)
-                }
-                .clip(lensShape)
-                .background(
-                    Brush.verticalGradient(
-                        if (isDragging) listOf(Color(0x46FFFFFF), Color(0x208AB4FF), Color(0x32FFFFFF))
-                        else listOf(Color(0x30FFFFFF), Color(0x167B9DFF), Color(0x20FFFFFF))
-                    )
-                )
-                .border(
-                    width = if (isDragging) 1.25.dp else 0.9.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(Color(0x88FFFFFF), Color(0x14FFFFFF), Color(0x44A5C4FF))
-                    ),
-                    shape = lensShape
-                )
-        )
-
-        // Tab Icons & Labels
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            NAV_TABS.forEachIndexed { idx, spec ->
-                val focused = idx == hoveredIdx
-                val iconScale by animateFloatAsState(
-                    targetValue = if (focused) (if (isDragging) 1.18f else 1.08f) else 0.94f,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                    label = "tabScale_$idx"
-                )
-                Column(
-                    modifier = Modifier.weight(1f).fillMaxHeight().graphicsLayer { scaleX = iconScale; scaleY = iconScale },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Box {
-                        Icon(
-                            imageVector = spec.icon,
-                            contentDescription = spec.label,
-                            tint = if (focused) Color.White else ReelColors.TextSecondary,
-                            modifier = Modifier.size(21.dp)
-                        )
-                        if (spec.tab == MainTab.SETTINGS && hasUpdateBadge) {
-                            Box(modifier = Modifier.align(Alignment.TopEnd).size(7.dp).background(ReelColors.AccentGreen, CircleShape))
+        // Real-time GPU blurred backdrop layer (Android 12+)
+        if (supportsRealBlur && backdropLayer != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { renderEffect = BlurEffect(blurRadiusPx, blurRadiusPx, TileMode.Clamp) }
+                    .drawBehind {
+                        translate(left = backdropOrigin.x - barOrigin.x, top = backdropOrigin.y - barOrigin.y) {
+                            drawLayer(backdropLayer)
                         }
                     }
-                    Text(
-                        text = spec.label,
-                        color = if (focused) ReelColors.Accent else ReelColors.TextSecondary.copy(alpha = 0.85f),
-                        fontSize = 10.sp,
-                        fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium
+            )
+        }
+
+        // Specular liquid glass tint + radial caustic glow + rim border
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        if (supportsRealBlur) listOf(Color(0x681E273E), Color(0x820E1422), Color(0x900A0E18))
+                        else listOf(Color(0xC21E273E), Color(0xD4101624), Color(0xDE0A0E18))
                     )
+                )
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(Color(if (isDragging) 0x448AB4FF else 0x267B9DFF), Color.Transparent),
+                        center = Offset((animatedPos + 0.5f) * slotWidthPx + outerPadPx, 30f),
+                        radius = (slotWidthPx * 1.35f).coerceAtLeast(120f)
+                    )
+                )
+                .border(1.dp, Brush.verticalGradient(listOf(Color(0x5EFFFFFF), Color(0x18FFFFFF), Color(0x2EFFFFFF))), glassShape)
+                .padding(5.dp)
+        ) {
+            // Sliding Refractive Glass Lens
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset((animatedPos * slotWidthPx).roundToInt(), 0) }
+                    .width(slotWidthDp)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        scaleX = lensScale * (1f + liquidStretch)
+                        scaleY = lensScale * (1f - liquidStretch * 0.45f)
+                    }
+                    .clip(lensShape)
+                    .background(
+                        Brush.verticalGradient(
+                            if (isDragging) listOf(Color(0x4CFFFFFF), Color(0x248AB4FF), Color(0x36FFFFFF))
+                            else listOf(Color(0x32FFFFFF), Color(0x187B9DFF), Color(0x22FFFFFF))
+                        )
+                    )
+                    .border(
+                        width = if (isDragging) 1.25.dp else 0.9.dp,
+                        brush = Brush.verticalGradient(listOf(Color(0x90FFFFFF), Color(0x14FFFFFF), Color(0x48A5C4FF))),
+                        shape = lensShape
+                    )
+            )
+
+            Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                NAV_TABS.forEachIndexed { idx, spec ->
+                    val focused = idx == hoveredIdx
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (focused) (if (isDragging) 1.18f else 1.08f) else 0.94f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                        label = "tabScale_$idx"
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxHeight().graphicsLayer { scaleX = iconScale; scaleY = iconScale },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
+                    ) {
+                        Box {
+                            Icon(spec.icon, spec.label, tint = if (focused) Color.White else ReelColors.TextSecondary, modifier = Modifier.size(21.dp))
+                            if (spec.tab == MainTab.SETTINGS && hasUpdateBadge) {
+                                Box(modifier = Modifier.align(Alignment.TopEnd).size(7.dp).background(ReelColors.AccentGreen, CircleShape))
+                            }
+                        }
+                        Text(spec.label, color = if (focused) ReelColors.Accent else ReelColors.TextSecondary.copy(alpha = 0.85f), fontSize = 10.sp, fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium)
+                    }
                 }
             }
         }

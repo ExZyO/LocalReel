@@ -110,7 +110,7 @@ fun FolderListRow(item: FolderItem, onClick: () -> Unit, onRule: () -> Unit, onR
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VideoGridCard(
-    item: VideoItem, selected: Boolean, selectionMode: Boolean, showExt: Boolean, showDuration: Boolean,
+    item: VideoItem, selected: Boolean, isNowPlaying: Boolean, selectionMode: Boolean, showExt: Boolean, showDuration: Boolean,
     onClick: () -> Unit, onLongClick: () -> Unit, onRule: () -> Unit, onAddToPlaylist: () -> Unit, onRemoveFromPlaylist: (() -> Unit)? = null, onShare: () -> Unit, onLockVault: () -> Unit,
     onRename: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier
 ) {
@@ -118,7 +118,7 @@ fun VideoGridCard(
     Column(modifier = modifier.fillMaxWidth().clip(CardShape).combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(bottom = 4.dp)) {
         Box(
             modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(CardShape).background(ReelColors.PlaceholderBg)
-                .then(if (selected) Modifier.border(2.5.dp, ReelColors.Accent, CardShape) else Modifier)
+                .then(if (selected) Modifier.border(2.5.dp, ReelColors.Accent, CardShape) else if (isNowPlaying) Modifier.border(1.8.dp, ReelColors.Accent.copy(alpha = 0.8f), CardShape) else Modifier)
         ) {
             WaveformPlaceholder(Modifier.fillMaxSize())
             VideoThumbImage(item.path, item.thumbKey, Modifier.fillMaxSize())
@@ -150,14 +150,14 @@ fun VideoGridCard(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VideoListRow(
-    item: VideoItem, selected: Boolean, selectionMode: Boolean, showExt: Boolean, showDuration: Boolean,
+    item: VideoItem, selected: Boolean, isNowPlaying: Boolean, selectionMode: Boolean, showExt: Boolean, showDuration: Boolean,
     onClick: () -> Unit, onLongClick: () -> Unit, onRule: () -> Unit, onAddToPlaylist: () -> Unit, onRemoveFromPlaylist: (() -> Unit)? = null, onShare: () -> Unit, onLockVault: () -> Unit,
     onRename: () -> Unit, onDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
-            .background(if (selected) ReelColors.Accent.copy(alpha = 0.16f) else ReelColors.Surface)
+            .background(when { selected -> ReelColors.Accent.copy(alpha = 0.18f); isNowPlaying -> ReelColors.SurfaceElevated; else -> ReelColors.Surface }).then(if (isNowPlaying && !selected) Modifier.border(1.dp, ReelColors.Accent.copy(alpha = 0.45f), RoundedCornerShape(6.dp)) else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

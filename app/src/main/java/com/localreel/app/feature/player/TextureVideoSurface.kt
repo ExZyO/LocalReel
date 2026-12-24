@@ -50,7 +50,7 @@ fun TextureVideoSurface(
 ) {
     val latestCueCallback by rememberUpdatedState(onSubtitleCue)
     val latestDimCallback by rememberUpdatedState(onVideoDimensions)
-    val isAudioOnly = remember(posterPath) { Formatters.isAudioOnly(posterPath) }
+    val isAudioOnly = remember(posterPath) { Formatters.isAudioOnly(posterPath) || com.localreel.app.feature.media.YouTubeStreamEngine.isYouTubeAudioOnlyPath(posterPath) }
 
     var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
     var videoWidth by remember { mutableIntStateOf(0) }

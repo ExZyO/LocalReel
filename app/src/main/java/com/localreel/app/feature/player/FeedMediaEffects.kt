@@ -35,7 +35,7 @@ fun FeedMediaMetadataEffects(
     onResumeBanner: (Long?) -> Unit,
     onPreviewBitmap: (ImageBitmap?) -> Unit
 ) {
-    val previewEngine = remember { ScrubPreviewEngine() }
+    val previewEngine = remember(app) { ScrubPreviewEngine(app) }
     DisposableEffect(Unit) { onDispose { previewEngine.release() } }
 
     LaunchedEffect(currentIndex, activeVideo?.path) {
@@ -46,7 +46,7 @@ fun FeedMediaMetadataEffects(
         val v = activeVideo ?: return@LaunchedEffect
         onChaptersLoaded(ChapterExtractor.extractChapters(v.path))
         onWaveformLoaded(if (Formatters.isAudioOnly(v.path)) WaveformExtractor.extractWaveform(v.path) else null)
-        if (!request.fromVault && !v.path.startsWith("content://")) app.repository.recordPlayStart(v.path)
+        if (!request.fromVault && !v.path.startsWith("content://") && !com.localreel.app.feature.media.YouTubeStreamEngine.isYouTubePath(v.path)) app.repository.recordPlayStart(v.path)
         val rule = app.playbackRules.resolveEffective(v.path, request.sourceCategory, app.prefs.startFromBeginning.value, request.sourcePlaylistId)
         val startBound = rule.clipStartMs ?: 0L
         val endBound = rule.clipEndMs

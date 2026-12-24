@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-val baseVersionName = "4.0.0"
+val baseVersionName = "4.1.0"
 val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
 
 android {
@@ -20,7 +20,7 @@ android {
         minSdk = 26
         targetSdk = 36
         val isTagBuild = System.getenv("GITHUB_REF_TYPE") == "tag"
-        versionCode = ciRunNumber?.let { 400 + it } ?: 400
+        versionCode = ciRunNumber?.let { 410 + it } ?: 410
         versionName = if (ciRunNumber != null && !isTagBuild) "$baseVersionName-b$ciRunNumber" else baseVersionName
 
         vectorDrawables.useSupportLibrary = true
@@ -101,6 +101,7 @@ dependencies {
     implementation(libs.androidx.compose.material.icons)
 
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.session)
     implementation(libs.nextlib.media3ext)
 
     implementation(libs.coil.compose)

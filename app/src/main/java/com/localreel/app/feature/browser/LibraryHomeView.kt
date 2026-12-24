@@ -2,6 +2,8 @@ package com.localreel.app.feature.browser
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,20 +29,25 @@ import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
-import com.localreel.app.data.db.PlaybackRuleEntity
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,7 +55,9 @@ import androidx.compose.ui.unit.sp
 import com.localreel.app.core.model.BookmarkItem
 import com.localreel.app.core.model.LibraryCategory
 import com.localreel.app.core.ui.ReelColors
+import com.localreel.app.data.db.PlaybackRuleEntity
 import kotlinx.collections.immutable.ImmutableList
+import kotlin.math.abs
 
 @Composable
 fun LibraryHomeView(
@@ -63,12 +72,20 @@ fun LibraryHomeView(
     trashCount: Int,
     bookmarks: ImmutableList<BookmarkItem>,
     activeRuleKeys: Set<String>,
+    canSwipeEnterPlayer: Boolean,
+    onSwipeEnterPlayerProgress: (Float) -> Unit,
+    onSwipeEnterPlayerEnd: (Boolean) -> Unit,
+    onOpenYouTubeStream: () -> Unit,
     onSelectCategory: (LibraryCategory) -> Unit,
     onCategoryRule: (LibraryCategory) -> Unit,
     onOpenBookmark: (BookmarkItem) -> Unit,
     onDeleteBookmark: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val latestCanEnter by rememberUpdatedState(canSwipeEnterPlayer)
+    val latestEnterProg by rememberUpdatedState(onSwipeEnterPlayerProgress)
+    val latestEnterEnd by rememberUpdatedState(onSwipeEnterPlayerEnd)
+
     val entries = listOf(
         Triple(LibraryCategory.FOLDERS, Icons.Rounded.Folder, Color(0xFF4F8CFF) to "$folderCount root(s)"),
         Triple(LibraryCategory.PLAYLISTS, Icons.Rounded.PlaylistPlay, Color(0xFF38BDF8) to "$playlistCount playlist(s)"),
@@ -85,10 +102,53 @@ fun LibraryHomeView(
     )
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 140.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                // Exact Poweramp Library gesture: Swipe LEFT from anywhere on Library Home -> 1:1 enter Player!
+                val slop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val sx = down.position.x; val sy = down.position.y
+                    var mode = 0; var prog = 0f; var lastVel = 0f
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                        if (ev.changes.none { it.pressed }) { if (mode == 2) ev.changes.forEach { it.consume() }; break }
+                        val ch = ev.changes.first()
+                        val dx = ch.position.x - sx; val dy = ch.position.y - sy
+                        if (mode == 0) {
+                            if (abs(dy) > slop && abs(dy) >= abs(dx) * 0.9f) mode = 1
+                            else if (dx < -slop * 1.05f && abs(dx) > abs(dy) * 1.45f && latestCanEnter) mode = 2
+                        }
+                        if (mode == 2) {
+                            ch.consume(); lastVel = -ch.positionChange().x
+                            prog = (-dx / (size.width * 0.46f).coerceAtLeast(180f)).coerceIn(0f, 1f)
+                            latestEnterProg(prog)
+                        }
+                    }
+                    if (mode == 2) latestEnterEnd(prog > 0.24f || lastVel > 15f)
+                }
+            },
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 156.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        item(key = "yt_stream_entry") {
+            Row(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface)
+                    .clickable(onClick = onOpenYouTubeStream).padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = Modifier.size(36.dp).background(Color(0x33FF4B5C), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.PlayCircleOutline, null, tint = Color(0xFFFF5C6C), modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Stream YouTube Playlist", color = ReelColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Play playlists or videos live without downloading", color = ReelColors.TextSecondary, fontSize = 11.5.sp)
+                }
+            }
+        }
+
         items(entries, key = { it.first.name }) { (cat, icon, style) ->
             Row(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(ReelColors.Surface)
@@ -117,7 +177,7 @@ fun LibraryHomeView(
             }
             items(bookmarks.take(8), key = { "bm_${it.id}" }) { bm ->
                 Row(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ReelColors.SurfaceElevated)
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.SurfaceElevated)
                         .clickable { onOpenBookmark(bm) }.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

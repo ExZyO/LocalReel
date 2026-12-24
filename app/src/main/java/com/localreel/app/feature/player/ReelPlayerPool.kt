@@ -8,7 +8,6 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -16,21 +15,29 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
+import com.localreel.app.feature.media.YouTubeStreamEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.localreel.app.core.model.DspSettings
 import com.localreel.app.core.model.MediaTechInfo
 import com.localreel.app.core.model.TrackChoice
-import com.localreel.app.core.util.Formatters
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import java.io.File
-import java.util.Locale
 
 class ReelPlayerPool(private val context: Context) {
 
     private val boundPlayers = mutableStateMapOf<String, ExoPlayer>()
     private val idlePlayers = ArrayDeque<ExoPlayer>(MAX_PLAYERS)
     private val processors = HashMap<ExoPlayer, ReelAudioProcessor>(MAX_PLAYERS)
+    private val poolScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val resolveJobs = HashMap<String, Job>(MAX_PLAYERS)
+    private val mediaSourceFactory by lazy { DefaultMediaSourceFactory(VaultAwareDataSourceFactory(context.applicationContext)) }
     private var preferSoftware: Boolean = false
     private var released = false
     private var activeListenerPlayer: ExoPlayer? = null
@@ -68,10 +75,8 @@ class ReelPlayerPool(private val context: Context) {
             released = false
             if (activePath != null) {
                 val rebuilt = acquireOrCreatePlayer()
-                rebuilt.setMediaItem(toMediaItem(activePath))
-                rebuilt.prepare()
-                if (savedPos > 0L) rebuilt.seekTo(savedPos)
                 boundPlayers[activePath] = rebuilt
+                preparePlayerForPath(rebuilt, activePath, savedPos)
             }
         }
 
@@ -81,9 +86,8 @@ class ReelPlayerPool(private val context: Context) {
 
         for (path in windowPaths.take(MAX_PLAYERS)) {
             val player = boundPlayers[path] ?: acquireOrCreatePlayer().also { created ->
-                created.setMediaItem(toMediaItem(path))
-                created.prepare()
                 boundPlayers[path] = created
+                preparePlayerForPath(created, path, 0L)
             }
 
             player.repeatMode = repeatMode
@@ -164,6 +168,7 @@ class ReelPlayerPool(private val context: Context) {
 
     fun releaseAll() {
         released = true
+        resolveJobs.values.forEach { it.cancel() }; resolveJobs.clear()
         attachActiveListener(null)
         boundPlayers.values.forEach { runCatching { it.release() } }
         boundPlayers.clear()
@@ -173,32 +178,7 @@ class ReelPlayerPool(private val context: Context) {
 
     fun reopenIfNeeded() { released = false }
 
-    fun getTracks(player: ExoPlayer?, trackType: Int): List<TrackChoice> {
-        player ?: return emptyList()
-        val result = ArrayList<TrackChoice>()
-        player.currentTracks.groups.forEachIndexed { gIdx, group ->
-            if (group.type != trackType) return@forEachIndexed
-            for (tIdx in 0 until group.length) {
-                if (!group.isTrackSupported(tIdx)) continue
-                val fmt = group.getTrackFormat(tIdx)
-                val lang = fmt.language?.let { Locale.forLanguageTag(it).displayLanguage }?.ifBlank { null }
-                val rawLabel = fmt.label?.ifBlank { null }
-                val spec = when (trackType) {
-                    C.TRACK_TYPE_AUDIO -> buildList {
-                        fmt.sampleMimeType?.substringAfter("/")?.uppercase(Locale.ROOT)?.let(::add)
-                        if (fmt.channelCount > 0) add("${fmt.channelCount}ch")
-                        if (fmt.sampleRate > 0) add("${fmt.sampleRate / 1000}kHz")
-                    }.joinToString(" • ")
-                    else -> fmt.sampleMimeType?.substringAfter("/")?.uppercase(Locale.ROOT).orEmpty()
-                }
-                val title = listOfNotNull(rawLabel ?: lang, spec.ifBlank { null })
-                    .joinToString(" — ")
-                    .ifBlank { "Track ${result.size + 1}" }
-                result += TrackChoice(gIdx, tIdx, title, group.isTrackSelected(tIdx))
-            }
-        }
-        return result
-    }
+    fun getTracks(player: ExoPlayer?, trackType: Int): List<TrackChoice> = PlayerTracksHelper.getTracks(player, trackType)
 
     fun attachExternalSubtitle(path: String, subUri: Uri, label: String) {
         val player = boundPlayers[path] ?: return
@@ -211,36 +191,8 @@ class ReelPlayerPool(private val context: Context) {
         player.prepare(); player.playWhenReady = wasPlaying
     }
 
-    fun selectTrack(player: ExoPlayer?, trackType: Int, choice: TrackChoice?) {
-        player ?: return
-        val builder = player.trackSelectionParameters.buildUpon().clearOverridesOfType(trackType)
-        if (choice == null) builder.setTrackTypeDisabled(trackType, true)
-        else {
-            val group = player.currentTracks.groups.getOrNull(choice.groupIndex) ?: return
-            builder.setTrackTypeDisabled(trackType, false)
-            builder.addOverride(TrackSelectionOverride(group.mediaTrackGroup, choice.trackIndex))
-        }
-        player.trackSelectionParameters = builder.build()
-    }
-
-    @OptIn(UnstableApi::class)
-    fun extractMediaInfo(player: ExoPlayer?): MediaTechInfo {
-        val v = player?.videoFormat; val a = player?.audioFormat
-        val res = if (v != null && v.width > 0 && v.height > 0) "${v.width} × ${v.height}" else "—"
-        val fps = if (v != null && v.frameRate > 0f) String.format(Locale.US, "%.2f fps", v.frameRate) else "—"
-        val vCodec = v?.codecs ?: v?.sampleMimeType?.substringAfter("/")?.uppercase(Locale.ROOT) ?: "—"
-        val aCodec = a?.codecs ?: a?.sampleMimeType?.substringAfter("/")?.uppercase(Locale.ROOT) ?: "—"
-        val aSpec = buildList {
-            if (a != null && a.sampleRate > 0) add("${a.sampleRate} Hz")
-            if (a != null && a.channelCount > 0) add("${a.channelCount} ch")
-        }.joinToString(" • ").ifBlank { "—" }
-
-        return MediaTechInfo(
-            res, fps, vCodec, Formatters.formatBitrate(v?.bitrate ?: -1),
-            aCodec, aSpec, Formatters.formatBitrate(a?.bitrate ?: -1),
-            if (preferSoftware) "SW (NextLib FFmpeg)" else "HW+ (MediaCodec + FFmpeg)"
-        )
-    }
+    fun selectTrack(player: ExoPlayer?, trackType: Int, choice: TrackChoice?) = PlayerTracksHelper.selectTrack(player, trackType, choice)
+    fun extractMediaInfo(player: ExoPlayer?): MediaTechInfo = PlayerTracksHelper.extractMediaInfo(player, preferSoftware)
 
     private fun recycle(player: ExoPlayer) {
         if (activeListenerPlayer === player) attachActiveListener(null)
@@ -278,7 +230,6 @@ class ReelPlayerPool(private val context: Context) {
         val audioAttrs = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
 
-        val mediaSourceFactory = DefaultMediaSourceFactory(VaultAwareDataSourceFactory(context.applicationContext))
         val player = ExoPlayer.Builder(context.applicationContext, renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
@@ -293,8 +244,34 @@ class ReelPlayerPool(private val context: Context) {
         return player
     }
 
+    private fun preparePlayerForPath(player: ExoPlayer, path: String, seekMs: Long) {
+        if (!YouTubeStreamEngine.isYouTubePath(path)) {
+            player.setMediaItem(toMediaItem(path))
+            player.prepare()
+            if (seekMs > 0L) player.seekTo(seekMs)
+            return
+        }
+        resolveJobs.remove(path)?.cancel()
+        resolveJobs[path] = poolScope.launch {
+            YouTubeStreamEngine.resolvePlayableStream(path).onSuccess { stream ->
+                if (boundPlayers[path] !== player) return@onSuccess
+                val vidUrl = stream.videoUrl; val audUrl = stream.audioUrl
+                if (vidUrl != null && audUrl != null) {
+                    val vSrc = mediaSourceFactory.createMediaSource(MediaItem.fromUri(Uri.parse(vidUrl)))
+                    val aSrc = mediaSourceFactory.createMediaSource(MediaItem.fromUri(Uri.parse(audUrl)))
+                    player.setMediaSource(MergingMediaSource(vSrc, aSrc))
+                } else {
+                    val single = vidUrl ?: audUrl ?: return@onSuccess
+                    player.setMediaItem(MediaItem.fromUri(Uri.parse(single)))
+                }
+                player.prepare()
+                if (seekMs > 0L) player.seekTo(seekMs)
+            }
+        }
+    }
+
     private fun toMediaItem(path: String): MediaItem =
-        MediaItem.fromUri(if (path.startsWith("content://")) Uri.parse(path) else Uri.fromFile(File(path)))
+        MediaItem.fromUri(if (path.startsWith("content://") || path.startsWith("http://") || path.startsWith("https://")) Uri.parse(path) else Uri.fromFile(File(path)))
 
     companion object { const val MAX_PLAYERS = 3 }
 }

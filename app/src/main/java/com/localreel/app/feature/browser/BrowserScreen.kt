@@ -47,7 +47,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import com.localreel.app.core.model.SortOption
+import kotlinx.collections.immutable.toImmutableList
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -103,19 +111,17 @@ fun BrowserScreen(
     var renameVideoTarget by remember { mutableStateOf<VideoItem?>(null) }; var renameFolderTarget by remember { mutableStateOf<FolderItem?>(null) }
     var deleteVideoTargets by remember { mutableStateOf<List<VideoItem>>(emptyList()) }; var deleteFolderTarget by remember { mutableStateOf<FolderItem?>(null) }
     var ruleTarget by remember { mutableStateOf<PlaybackRuleTarget?>(null) }; var playlistAddPaths by remember { mutableStateOf<List<String>>(emptyList()) }
-    var showCreatePlaylist by remember { mutableStateOf(false) }; var renamePlaylistTarget by remember { mutableStateOf<CustomPlaylistItem?>(null) }
+    var showCreatePlaylist by remember { mutableStateOf(false) }; var showYouTubeDialog by remember { mutableStateOf(false) }; var renamePlaylistTarget by remember { mutableStateOf<CustomPlaylistItem?>(null) }
+    val backdropLayer = rememberGraphicsLayer(); var backdropOrigin by remember { mutableStateOf(Offset.Zero) }
     var dragExitProgress by remember { mutableFloatStateOf(0f) }
     val animDragExit by animateFloatAsState(dragExitProgress, spring(stiffness = Spring.StiffnessMediumLow), label = "folderPullExit")
 
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            PowerampImporter.importFromUri(context, uri, viewModel.prefs, app.database.videoDao(), app.database.bookmarkDao(), app.database.playbackRuleDao(), app.database.playlistDao())
-                .onSuccess(viewModel::emitToast).onFailure { viewModel.emitToast("Import failed: ${it.message}") }
-        }
+        if (uri != null) scope.launch { PowerampImporter.importFromUri(context, uri, viewModel.prefs, app.database.videoDao(), app.database.bookmarkDao(), app.database.playbackRuleDao(), app.database.playlistDao()).onSuccess(viewModel::emitToast).onFailure { viewModel.emitToast("Import failed: ${it.message}") } }
     }
 
     DisposableEffect(lifecycleOwner) {
-        val obs = LifecycleEventObserver { _, ev -> if (ev == Lifecycle.Event.ON_STOP) vaultUnlocked = false }
+        val obs = LifecycleEventObserver { _, ev -> if (ev == Lifecycle.Event.ON_STOP) { vaultUnlocked = false; VaultThumbCache.clear() } }
         lifecycleOwner.lifecycle.addObserver(obs); onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
     LaunchedEffect(Unit) {
@@ -131,11 +137,7 @@ fun BrowserScreen(
     }
 
     val letterIndexMap = remember(state.snapshot.folders, state.snapshot.videos) {
-        HashMap<Char, Int>(32).apply {
-            state.snapshot.folders.forEachIndexed { i, f -> putIfAbsent(Formatters.indexBucket(f.name), i) }
-            val off = state.snapshot.folders.size
-            state.snapshot.videos.forEachIndexed { i, v -> putIfAbsent(Formatters.indexBucket(v.displayName), off + i) }
-        }
+        HashMap<Char, Int>(32).apply { state.snapshot.folders.forEachIndexed { i, f -> putIfAbsent(Formatters.indexBucket(f.name), i) }; val off = state.snapshot.folders.size; state.snapshot.videos.forEachIndexed { i, v -> putIfAbsent(Formatters.indexBucket(v.displayName), off + i) } }
     }
 
     val bottomDockHeight = if (nowPlayingVideo != null) 144.dp else 82.dp
@@ -148,6 +150,7 @@ fun BrowserScreen(
         snackbarHost = { SnackbarHost(snackbarHost, modifier = Modifier.padding(bottom = bottomDockHeight + 52.dp)) }
     ) { _ ->
         Box(modifier = Modifier.fillMaxSize().background(ReelColors.Background).windowInsetsPadding(WindowInsets.statusBars)) {
+            Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { backdropOrigin = it.positionInRoot() }.drawWithContent { backdropLayer.record { this@drawWithContent.drawContent() }; drawLayer(backdropLayer) }) {
             AnimatedContent(
                 targetState = activeTab, label = "powerampTabMorph",
                 transitionSpec = { (fadeIn(tween(190)) + scaleIn(tween(210), initialScale = 0.94f)) togetherWith (fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 1.04f)) }
@@ -190,6 +193,8 @@ fun BrowserScreen(
                                         LibraryHomeView(
                                             state.totalLibraryVideos, state.rootFolders.size, state.playlists.size, state.topRatedCount, state.lowRatedCount,
                                             state.recentCount, state.longCount, state.vaultItems.size, state.trashItems.size, state.bookmarks, rulesMap.keys,
+                                            canSwipeEnterPlayer = nowPlayingVideo != null, onSwipeEnterPlayerProgress = onInteractiveEnterProgress, onSwipeEnterPlayerEnd = onInteractiveEnterEnd,
+                                            onOpenYouTubeStream = { showYouTubeDialog = true },
                                             onSelectCategory = { c ->
                                                 if (c == LibraryCategory.PRIVATE_VAULT && !vaultUnlocked) { viewModel.selectCategory(c); VaultAuthHelper.authenticate(context, onSuccess = { vaultUnlocked = true }, onError = {}) }
                                                 else viewModel.selectCategory(c)
@@ -201,19 +206,19 @@ fun BrowserScreen(
                                     } else if (target.category == LibraryCategory.PLAYLISTS && target.playlistId == null) {
                                         PlaylistsListView(
                                             state.playlists, rulesMap.keys,
-                                            onCreateClick = { showCreatePlaylist = true }, onOpenPlaylist = viewModel::openCustomPlaylist,
+                                            onCreateClick = { showCreatePlaylist = true }, onImportYouTubeClick = { showYouTubeDialog = true }, onOpenPlaylist = viewModel::openCustomPlaylist,
                                             onRulePlaylist = { pl -> val k = PlaybackRuleEntity.playlistKey(pl.id); ruleTarget = PlaybackRuleTarget(pl.name, "Playlist", k, PlaybackRuleEntity.TYPE_PLAYLIST, existing = rulesMap[k]) },
                                             onRenamePlaylist = { renamePlaylistTarget = it }, onDeletePlaylist = { viewModel.deletePlaylist(it.id) }
                                         )
                                     } else if (target.category == LibraryCategory.TRASH_BIN) {
                                         TrashBinView(state.trashItems, { viewModel.undoTrash(listOf(it.trashPath)) }, { item -> scope.launch { viewModel.trashVault.deleteFromTrashForever(listOf(item.trashPath)) } }, { scope.launch { viewModel.trashVault.emptyTrash() } })
                                     } else if (target.category == LibraryCategory.PRIVATE_VAULT) {
-                                        PrivateVaultView(vaultUnlocked, state.vaultItems, { VaultAuthHelper.authenticate(context, onSuccess = { vaultUnlocked = true }, onError = {}) }, { vaultUnlocked = false }, { item -> viewModel.launchVaultItem(item, state.vaultItems, onLaunchFeed) }, { item -> scope.launch { viewModel.trashVault.unhideFromVault(item.vaultPath) } }, { item -> scope.launch { viewModel.trashVault.deleteFromVaultForever(item.vaultPath) } })
+                                        PrivateVaultView(vaultUnlocked, state.vaultItems, { VaultAuthHelper.authenticate(context, onSuccess = { vaultUnlocked = true }, onError = {}) }, { vaultUnlocked = false; VaultThumbCache.clear() }, { item -> viewModel.launchVaultItem(item, state.vaultItems, onLaunchFeed) }, { item -> scope.launch { viewModel.trashVault.unhideFromVault(item.vaultPath) } }, { item -> scope.launch { viewModel.trashVault.deleteFromVaultForever(item.vaultPath) } })
                                     } else {
                                         BrowserMediaContent(
-                                            state, gridState, listState, bottomDockHeight,
+                                            state, nowPlayingVideo?.path, gridState, listState, bottomDockHeight,
                                             canSwipeBack = tab == MainTab.SEARCH || !state.showLibraryHome, canSwipeEnterPlayer = nowPlayingVideo != null,
-                                            onRefresh = viewModel::triggerRescan, onPinchZoomStep = viewModel::pinchZoomStep,
+                                            onPinchZoomStep = viewModel::pinchZoomStep,
                                             onSwipeBackProgress = { dragExitProgress = it },
                                             onSwipeBackEnd = { commit -> dragExitProgress = 0f; if (commit) { if (tab == MainTab.SEARCH) { viewModel.updateSearchQuery(""); activeTab = MainTab.LIBRARY } else viewModel.navigateUp() } },
                                             onSwipeEnterPlayerProgress = onInteractiveEnterProgress, onSwipeEnterPlayerEnd = onInteractiveEnterEnd,
@@ -258,8 +263,9 @@ fun BrowserScreen(
                 }
             }
 
+            }
             PowerampBottomDock(
-                activeTab, nowPlayingVideo, isPlayingNow, hasUpdateBadge,
+                activeTab, nowPlayingVideo, isPlayingNow, hasUpdateBadge, backdropLayer, backdropOrigin,
                 onSelectTab = { tab -> if (tab == MainTab.LIBRARY && activeTab == MainTab.LIBRARY) { if (state.showLibraryHome) viewModel.selectCategory(LibraryCategory.FOLDERS) else viewModel.openLibraryHome() } else activeTab = tab },
                 onMiniPlayerClick = onMiniPlayerClick, onMiniDragEnterProgress = onInteractiveEnterProgress, onMiniDragEnterEnd = onInteractiveEnterEnd,
                 onMiniPlayPause = onMiniPlayPause, onMiniSkip = onMiniSkip, onMiniDismiss = onMiniDismiss,
@@ -270,11 +276,13 @@ fun BrowserScreen(
 
     BrowserDialogsHost(
         state, viewModel, viewModel.prefs, showViewOptions, showManageFolders, showFolderPicker, showCustomOrder,
-        renameVideoTarget, renameFolderTarget, deleteVideoTargets, deleteFolderTarget, ruleTarget, playlistAddPaths, showCreatePlaylist, renamePlaylistTarget,
+        renameVideoTarget, renameFolderTarget, deleteVideoTargets, deleteFolderTarget, ruleTarget, playlistAddPaths, showCreatePlaylist, showYouTubeDialog, renamePlaylistTarget,
+        onPlayYouTubeNow = { ext -> onLaunchFeed(FeedLaunchRequest(ext.items.toImmutableList(), 0, null, SortOption.CUSTOM, false, 1L, sourceCategory = LibraryCategory.PLAYLISTS)) },
+        onSaveYouTubeAndPlay = { ext -> viewModel.saveAndLaunchYouTubePlaylist(ext, onLaunchFeed) },
         onDismissViewOptions = { showViewOptions = false }, onDismissManage = { showManageFolders = false }, onSwitchManageToPicker = { showManageFolders = false; showFolderPicker = true },
         onDismissPicker = { showFolderPicker = false }, onDismissCustomOrder = { showCustomOrder = false },
         onDismissRenameVideo = { renameVideoTarget = null }, onDismissRenameFolder = { renameFolderTarget = null },
         onDismissDeleteVideos = { deleteVideoTargets = emptyList() }, onDismissDeleteFolder = { deleteFolderTarget = null }, onDismissRule = { ruleTarget = null },
-        onDismissPlaylistAdd = { playlistAddPaths = emptyList() }, onDismissCreatePlaylist = { showCreatePlaylist = false }, onDismissRenamePlaylist = { renamePlaylistTarget = null }
+        onDismissPlaylistAdd = { playlistAddPaths = emptyList() }, onDismissCreatePlaylist = { showCreatePlaylist = false }, onDismissYouTube = { showYouTubeDialog = false }, onDismissRenamePlaylist = { renamePlaylistTarget = null }
     )
 }

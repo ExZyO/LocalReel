@@ -51,7 +51,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import com.localreel.app.core.ui.YouTubePlaylistDialog
+import com.localreel.app.feature.media.ExtractedYouTubePlaylist
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -130,6 +134,8 @@ fun PowerampBottomDock(
     nowPlayingVideo: VideoItem?,
     isPlayingNow: Boolean,
     hasUpdateBadge: Boolean = false,
+    backdropLayer: GraphicsLayer? = null,
+    backdropOrigin: Offset = Offset.Zero,
     onSelectTab: (MainTab) -> Unit,
     onMiniPlayerClick: () -> Unit,
     onMiniDragEnterProgress: (Float) -> Unit,
@@ -220,6 +226,8 @@ fun PowerampBottomDock(
         LiquidGlassNavBar(
             activeTab = activeTab,
             hasUpdateBadge = hasUpdateBadge,
+            backdropLayer = backdropLayer,
+            backdropOrigin = backdropOrigin,
             onSelectTab = onSelectTab
         )
     }
@@ -246,12 +254,13 @@ fun BrowserDialogsHost(
     showViewOptions: Boolean, showManageFolders: Boolean, showFolderPicker: Boolean, showCustomOrder: Boolean,
     renameVideoTarget: VideoItem?, renameFolderTarget: FolderItem?,
     deleteVideoTargets: List<VideoItem>, deleteFolderTarget: FolderItem?, ruleTarget: PlaybackRuleTarget?,
-    playlistAddPaths: List<String>, showCreatePlaylist: Boolean, renamePlaylistTarget: CustomPlaylistItem?,
+    playlistAddPaths: List<String>, showCreatePlaylist: Boolean, showYouTubeDialog: Boolean, renamePlaylistTarget: CustomPlaylistItem?,
+    onPlayYouTubeNow: (ExtractedYouTubePlaylist) -> Unit, onSaveYouTubeAndPlay: (ExtractedYouTubePlaylist) -> Unit,
     onDismissViewOptions: () -> Unit, onDismissManage: () -> Unit, onSwitchManageToPicker: () -> Unit,
     onDismissPicker: () -> Unit, onDismissCustomOrder: () -> Unit,
     onDismissRenameVideo: () -> Unit, onDismissRenameFolder: () -> Unit,
     onDismissDeleteVideos: () -> Unit, onDismissDeleteFolder: () -> Unit, onDismissRule: () -> Unit,
-    onDismissPlaylistAdd: () -> Unit, onDismissCreatePlaylist: () -> Unit, onDismissRenamePlaylist: () -> Unit
+    onDismissPlaylistAdd: () -> Unit, onDismissCreatePlaylist: () -> Unit, onDismissYouTube: () -> Unit, onDismissRenamePlaylist: () -> Unit
 ) {
     if (showViewOptions) ViewOptionsSheet(prefs, viewModel::setSort, viewModel::triggerRescan, onDismissViewOptions)
     if (showManageFolders) ManageFoldersDialog(state.rootFolders, onSwitchManageToPicker, viewModel::removeRootFolder, onDismissManage)
@@ -274,5 +283,6 @@ fun BrowserDialogsHost(
         AddToPlaylistSheet(playlistAddPaths.size, state.playlists, { viewModel.addToPlaylist(it, playlistAddPaths) }, { viewModel.createPlaylist(it, playlistAddPaths) }, onDismissPlaylistAdd)
     }
     if (showCreatePlaylist) CreatePlaylistDialog(onDismiss = onDismissCreatePlaylist) { name -> onDismissCreatePlaylist(); viewModel.createPlaylist(name) }
+    if (showYouTubeDialog) YouTubePlaylistDialog(onDismiss = onDismissYouTube, onPlayNow = onPlayYouTubeNow, onSaveAndPlay = onSaveYouTubeAndPlay)
     renamePlaylistTarget?.let { pl -> CreatePlaylistDialog("Rename Playlist", pl.name, onDismiss = onDismissRenamePlaylist) { name -> onDismissRenamePlaylist(); viewModel.renamePlaylist(pl.id, name) } }
 }

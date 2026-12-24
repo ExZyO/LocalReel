@@ -20,6 +20,8 @@ import com.localreel.app.core.ui.PlaybackRuleTarget
 import com.localreel.app.data.scanner.CustomPlaylistItem
 import com.localreel.app.data.scanner.PlaybackRuleStore
 import com.localreel.app.data.scanner.PlaylistRepository
+import com.localreel.app.feature.media.ExtractedYouTubePlaylist
+import com.localreel.app.feature.media.YouTubeStreamEngine
 import com.localreel.app.data.scanner.TrashVaultRepository
 import com.localreel.app.data.scanner.VideoRepository
 import kotlinx.collections.immutable.ImmutableList
@@ -95,9 +97,15 @@ class BrowserViewModel(
             val activePl = extra.activePlId?.let { id -> extra.playlists.firstOrNull { it.id == id } }
             val snapshot = if (data.category == LibraryCategory.PLAYLISTS && activePl != null) {
                 val byPath = data.entities.associateBy { it.path }
-                val plEntities = activePl.videoPaths.mapNotNull { byPath[it] }
-                val base = repository.buildSnapshot(plEntities, data.roots, LibraryCategory.ALL_VIDEOS, null, BrowserViewMode.ALL_FILES, vp.sort, vp.desc, query, seed, latestBookmarkPaths)
-                base.copy(category = LibraryCategory.PLAYLISTS, title = activePl.name, breadcrumb = "Library > Playlists > ${activePl.name}")
+                val localItems = activePl.videoPaths.mapNotNull { byPath[it] }
+                val base = repository.buildSnapshot(localItems, data.roots, LibraryCategory.ALL_VIDEOS, null, BrowserViewMode.ALL_FILES, vp.sort, vp.desc, query, seed, latestBookmarkPaths)
+                val ytItems = activePl.videoPaths.mapIndexedNotNull { i, p ->
+                    val rawP = p.substringBefore("|"); if (!YouTubeStreamEngine.isYouTubePath(rawP)) return@mapIndexedNotNull null
+                    val vid = YouTubeStreamEngine.extractVideoId(rawP) ?: return@mapIndexedNotNull null
+                    YouTubeStreamEngine.buildVideoItem(vid, p.substringAfter("|", "").ifBlank { "YouTube ${i + 1}" }, activePl.name, 0L, YouTubeStreamEngine.isYouTubeAudioOnlyPath(rawP), i)
+                }
+                val combined = (base.videos + ytItems).toImmutableList()
+                base.copy(category = LibraryCategory.PLAYLISTS, title = activePl.name, breadcrumb = "Library > Playlists > ${activePl.name}", videos = combined, totalVideoCount = combined.size)
             } else {
                 repository.buildSnapshot(data.entities, data.roots, data.category, data.dir, vp.viewMode, vp.sort, vp.desc, query, seed, latestBookmarkPaths)
             }
@@ -139,20 +147,19 @@ class BrowserViewModel(
         }
     }
 
-    fun addRootFolder(path: String) {
-        val wasEmpty = prefs.rootFolders.value.isEmpty(); prefs.addRootFolder(path)
-        if (wasEmpty) { libraryHomeFlow.value = false; categoryFlow.value = LibraryCategory.FOLDERS; setCurrentDir(path) }
-        triggerRescan()
-    }
-
-    fun removeRootFolder(path: String) {
-        prefs.removeRootFolder(path)
-        val cur = currentDirFlow.value; if (cur == path || cur?.startsWith("$path${File.separator}") == true) setCurrentDir(null)
-        triggerRescan()
-    }
+    fun addRootFolder(path: String) { val wasEmpty = prefs.rootFolders.value.isEmpty(); prefs.addRootFolder(path); if (wasEmpty) { libraryHomeFlow.value = false; categoryFlow.value = LibraryCategory.FOLDERS; setCurrentDir(path) }; triggerRescan() }
+    fun removeRootFolder(path: String) { prefs.removeRootFolder(path); val cur = currentDirFlow.value; if (cur == path || cur?.startsWith("$path${File.separator}") == true) setCurrentDir(null); triggerRescan() }
 
     fun openFolder(path: String) { clearSelection(); libraryHomeFlow.value = false; activePlaylistIdFlow.value = null; categoryFlow.value = LibraryCategory.FOLDERS; setCurrentDir(path) }
     fun openCustomPlaylist(pl: CustomPlaylistItem) { clearSelection(); libraryHomeFlow.value = false; categoryFlow.value = LibraryCategory.PLAYLISTS; activePlaylistIdFlow.value = pl.id }
+    fun saveAndLaunchYouTubePlaylist(extracted: ExtractedYouTubePlaylist, onReady: (FeedLaunchRequest) -> Unit) {
+        viewModelScope.launch {
+            val plId = playlistRepo.createPlaylist(extracted.title, extracted.items.map { "${it.path}|${it.displayName.replace("|", "-")}" })
+            _toasts.tryEmit(BrowserToast("Saved "${extracted.title}" (${extracted.items.size} streams)"))
+            onReady(FeedLaunchRequest(extracted.items.toImmutableList(), 0, null, SortOption.CUSTOM, false, 1L, sourceCategory = LibraryCategory.PLAYLISTS, sourcePlaylistId = plId))
+        }
+    }
+
     fun createPlaylist(name: String, paths: Collection<String> = emptyList()) { viewModelScope.launch { playlistRepo.createPlaylist(name, paths); clearSelection(); _toasts.tryEmit(BrowserToast("Created playlist "$name"")) } }
     fun addToPlaylist(pl: CustomPlaylistItem, paths: Collection<String>) { viewModelScope.launch { val n = playlistRepo.addVideos(pl.id, paths); clearSelection(); _toasts.tryEmit(BrowserToast("Added $n item(s) to ${pl.name}")) } }
     fun renamePlaylist(id: Long, name: String) { viewModelScope.launch { playlistRepo.renamePlaylist(id, name); _toasts.tryEmit(BrowserToast("Playlist renamed")) } }
@@ -198,20 +205,9 @@ class BrowserViewModel(
         viewModelScope.launch { repository.renameVideo(oldPath, newName).onSuccess { playbackRules.remapVideoPath(oldPath, it.path); playlistRepo.remapVideoPath(oldPath, it.path); _toasts.tryEmit(BrowserToast("Renamed to ${it.name}")) }.onFailure { _toasts.tryEmit(BrowserToast(it.message ?: "Rename failed")) } }
     }
 
-    fun moveToTrash(paths: Collection<String>) {
-        if (paths.isEmpty()) return
-        viewModelScope.launch {
-            val moved = trashVault.moveToTrash(paths); clearSelection()
-            if (moved.isNotEmpty()) _toasts.tryEmit(BrowserToast("Moved ${moved.size} file(s) to Trash", undoTrashPaths = moved))
-        }
-    }
-
+    fun moveToTrash(paths: Collection<String>) { if (paths.isNotEmpty()) viewModelScope.launch { val m = trashVault.moveToTrash(paths); clearSelection(); if (m.isNotEmpty()) _toasts.tryEmit(BrowserToast("Moved ${m.size} file(s) to Trash", undoTrashPaths = m)) } }
     fun undoTrash(trashPaths: List<String>) { viewModelScope.launch { val c = trashVault.restoreFromTrash(trashPaths); if (c > 0) _toasts.tryEmit(BrowserToast("Restored $c file(s)")) } }
-
-    fun lockInVault(paths: Collection<String>) {
-        if (paths.isEmpty()) return
-        viewModelScope.launch { val c = trashVault.lockInVault(paths); clearSelection(); if (c > 0) _toasts.tryEmit(BrowserToast("Locked $c file(s) in Private Vault")) }
-    }
+    fun lockInVault(paths: Collection<String>) { if (paths.isNotEmpty()) viewModelScope.launch { val c = trashVault.lockInVault(paths); clearSelection(); if (c > 0) _toasts.tryEmit(BrowserToast("Encrypted $c file(s) in Vault")) } }
 
     fun renameFolder(oldPath: String, newName: String) {
         viewModelScope.launch {
@@ -264,17 +260,15 @@ class BrowserViewModel(
     }
 
     fun launchVaultItem(clicked: VaultItem, allVault: List<VaultItem>, onReady: (FeedLaunchRequest) -> Unit) {
-        val queue = allVault.map { trashVault.vaultItemToVideoItem(it) }
-        val idx = queue.indexOfFirst { it.path == clicked.vaultPath }.coerceAtLeast(0)
-        onReady(FeedLaunchRequest(queue.toImmutableList(), idx, null, SortOption.MODIFIED, true, 1L, fromVault = true))
+        val q = allVault.map { trashVault.vaultItemToVideoItem(it) }; onReady(FeedLaunchRequest(q.toImmutableList(), q.indexOfFirst { it.path == clicked.vaultPath }.coerceAtLeast(0), null, SortOption.MODIFIED, true, 1L, fromVault = true))
     }
 
     fun launchBookmark(bm: BookmarkItem, onReady: (FeedLaunchRequest) -> Unit) {
         viewModelScope.launch {
             val all = repository.buildPlaybackQueue(latestEntities, LibraryCategory.ALL_VIDEOS, null, BrowserViewMode.ALL_FILES, SortOption.MODIFIED, true, "", shuffleSeedFlow.value, latestBookmarkPaths)
             val idx = all.indexOfFirst { it.path == bm.videoPath }
-            if (idx < 0) { _toasts.tryEmit(BrowserToast("Bookmarked file no longer exists")); return@launch }
-            onReady(FeedLaunchRequest(all.toImmutableList(), idx, bm.positionMs, SortOption.MODIFIED, true, shuffleSeedFlow.value, sourceCategory = LibraryCategory.BOOKMARKS))
+            if (idx < 0) _toasts.tryEmit(BrowserToast("Bookmarked file no longer exists"))
+            else onReady(FeedLaunchRequest(all.toImmutableList(), idx, bm.positionMs, SortOption.MODIFIED, true, shuffleSeedFlow.value, sourceCategory = LibraryCategory.BOOKMARKS))
         }
     }
 
