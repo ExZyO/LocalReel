@@ -1,5 +1,7 @@
 package com.localreel.app.feature.player
 
+import com.localreel.app.core.ui.reelPagerTransform
+
 import android.content.Context
 import android.content.res.Configuration
 import android.media.AudioManager
@@ -156,6 +158,8 @@ fun VerticalFeedScreen(
             beyondViewportPageCount = 1, key = { idx -> queue.getOrNull(idx)?.path?.let { vm.stableKeyFor(it) } ?: idx }, modifier = Modifier.fillMaxSize()
         ) { page ->
             val item = queue.getOrNull(page) ?: return@VerticalPager
+            val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+            Box(modifier = Modifier.fillMaxSize().reelPagerTransform(pageOffset)) {
             FeedPageContent(
                 item, playerPool.getBoundPlayer(item.path), if (isInPipMode) AspectMode.FIT else aspectMode, ui.mirrored,
                 edgeGestures && (!edgeLandscapeOnly || isLandscapeNow), ui.isTouchLocked || isInPipMode, ui.uiHidden,
@@ -182,6 +186,7 @@ fun VerticalFeedScreen(
                 onSubtitleCue = { cue -> if (page == currentIndex) vm.update { it.copy(subtitleText = cue) } },
                 onVideoDimensions = { w, h -> if (page == currentIndex) vm.update { it.copy(videoWidth = w, videoHeight = h) } }
             )
+            }
         }
 
         if (!isInPipMode) {
