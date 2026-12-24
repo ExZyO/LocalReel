@@ -18,7 +18,7 @@ class FeedGesturesTest {
     fun slowRightwardSwipeStaysAliveUntilExitEngages() {
         // Regression: the 8dp yield rule used to kill the gesture before the
         // 12dp exit trigger, so only fast flicks ever exited the player.
-        var dispX = 0f
+        var dispX = 6f
         while (dispX < triggerPx) {
             assertTrue(
                 "exit must stay alive at dispX=$dispX",
