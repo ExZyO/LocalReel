@@ -270,7 +270,7 @@ class BackgroundPlaybackService : MediaSessionService() {
             }
             val running = activeInstance
             if (running != null) { running.syncSession(); return }
-            runCatching { ContextCompat.startForegroundService(appCtx, Intent(appCtx, BackgroundPlaybackService::class.java)) }
+            runCatching { appCtx.startService(Intent(appCtx, BackgroundPlaybackService::class.java)) }
         }
 
         fun dispatchPlayPause(app: LocalReelApp) {

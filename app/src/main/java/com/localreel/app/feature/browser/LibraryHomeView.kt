@@ -75,6 +75,7 @@ fun LibraryHomeView(
     canSwipeEnterPlayer: Boolean,
     onSwipeEnterPlayerProgress: (Float) -> Unit,
     onSwipeEnterPlayerEnd: (Boolean) -> Unit,
+    onSwipeRightToFolders: () -> Unit,
     onOpenYouTubeStream: () -> Unit,
     onSelectCategory: (LibraryCategory) -> Unit,
     onCategoryRule: (LibraryCategory) -> Unit,
@@ -85,6 +86,7 @@ fun LibraryHomeView(
     val latestCanEnter by rememberUpdatedState(canSwipeEnterPlayer)
     val latestEnterProg by rememberUpdatedState(onSwipeEnterPlayerProgress)
     val latestEnterEnd by rememberUpdatedState(onSwipeEnterPlayerEnd)
+    val latestRightFolders by rememberUpdatedState(onSwipeRightToFolders)
 
     val entries = listOf(
         Triple(LibraryCategory.FOLDERS, Icons.Rounded.Folder, Color(0xFF4F8CFF) to "$folderCount root(s)"),
@@ -113,20 +115,25 @@ fun LibraryHomeView(
                     var mode = 0; var prog = 0f; var lastVel = 0f
                     while (true) {
                         val ev = awaitPointerEvent(PointerEventPass.Initial)
-                        if (ev.changes.none { it.pressed }) { if (mode == 2) ev.changes.forEach { it.consume() }; break }
+                        if (ev.changes.none { it.pressed }) { if (mode == 2 || mode == 3) ev.changes.forEach { it.consume() }; break }
                         val ch = ev.changes.first()
                         val dx = ch.position.x - sx; val dy = ch.position.y - sy
                         if (mode == 0) {
                             if (abs(dy) > slop && abs(dy) >= abs(dx) * 0.9f) mode = 1
                             else if (dx < -slop * 1.05f && abs(dx) > abs(dy) * 1.45f && latestCanEnter) mode = 2
+                            else if (dx > slop * 1.05f && abs(dx) > abs(dy) * 1.45f) mode = 3
                         }
                         if (mode == 2) {
                             ch.consume(); lastVel = -ch.positionChange().x
                             prog = (-dx / (size.width * 0.46f).coerceAtLeast(180f)).coerceIn(0f, 1f)
                             latestEnterProg(prog)
+                        } else if (mode == 3) {
+                            ch.consume(); lastVel = ch.positionChange().x
+                            prog = (dx / (size.width * 0.46f).coerceAtLeast(180f)).coerceIn(0f, 1f)
                         }
                     }
                     if (mode == 2) latestEnterEnd(prog > 0.24f || lastVel > 15f)
+                    if (mode == 3 && (prog > 0.25f || lastVel > 15f)) latestRightFolders()
                 }
             },
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 156.dp),

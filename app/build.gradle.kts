@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-val baseVersionName = "4.3.2"
+val baseVersionName = "4.3.3"
 val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
 
 android {
@@ -20,7 +20,7 @@ android {
         minSdk = 26
         targetSdk = 36
         val isTagBuild = System.getenv("GITHUB_REF_TYPE") == "tag"
-        versionCode = ciRunNumber?.let { 432 + it } ?: 432
+        versionCode = ciRunNumber?.let { 433 + it } ?: 433
         versionName = if (ciRunNumber != null && !isTagBuild) "$baseVersionName-b$ciRunNumber" else baseVersionName
 
         vectorDrawables.useSupportLibrary = true

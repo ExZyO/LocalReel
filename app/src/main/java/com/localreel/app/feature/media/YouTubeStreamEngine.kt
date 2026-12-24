@@ -96,17 +96,8 @@ object YouTubeStreamEngine {
 
                 var lastErr = "Unable to resolve YouTube stream"
                 for (cp in clients) {
-                    val clientObj = JSONObject()
-                        .put("clientName", cp.name)
-                        .put("clientVersion", cp.version)
-                        .put("deviceModel", cp.deviceModel)
-                        .put("hl", "en")
-                        .put("gl", "US")
-                    val body = JSONObject()
-                        .put("videoId", videoId)
-                        .put("contentCheckOk", true)
-                        .put("racyCheckOk", true)
-                        .put("context", JSONObject().put("client", clientObj))
+                    val clientObj = JSONObject().put("clientName", cp.name).put("clientVersion", cp.version).put("deviceModel", cp.deviceModel).put("hl", "en").put("gl", "US")
+                    val body = JSONObject().put("videoId", videoId).put("contentCheckOk", true).put("racyCheckOk", true).put("context", JSONObject().put("client", clientObj))
 
                     val resp = runCatching { postJson(INNERTUBE_PLAYER_URL, body.toString(), cp.userAgent) }.getOrNull() ?: continue
                     val parsed = parsePlayerResponse(resp, audioOnly, cp.userAgent)
@@ -176,23 +167,37 @@ object YouTubeStreamEngine {
     }
 
     private fun fetchPlaylistItems(listId: String, sourceUrl: String, audioOnly: Boolean): ExtractedYouTubePlaylist {
-        val client = JSONObject().put("clientName", "WEB").put("clientVersion", "2.20250301.00.00").put("hl", "en").put("gl", "US")
-        val body = JSONObject().put("browseId", "VL$listId").put("context", JSONObject().put("client", client))
-        val root = postJson(INNERTUBE_BROWSE_URL, body.toString(), WEB_UA)
-
-        val title = findPlaylistTitle(root).ifBlank { "YouTube Playlist" }
-        val items = ArrayList<VideoItem>()
-        val seenIds = HashSet<String>()
-        var continuation: String? = extractPlaylistRenderers(root, items, seenIds, audioOnly)
-
-        var pages = 0
-        while (continuation != null && items.size < MAX_PLAYLIST_ITEMS && pages++ < 4) {
-            val contBody = JSONObject().put("continuation", continuation).put("context", JSONObject().put("client", client))
-            val nextRoot = runCatching { postJson(INNERTUBE_BROWSE_URL, contBody.toString(), WEB_UA) }.getOrNull() ?: break
-            continuation = extractPlaylistRenderers(nextRoot, items, seenIds, audioOnly)
+        val cleanId = listId.removePrefix("VL"); val items = ArrayList<VideoItem>(); val seenIds = HashSet<String>(); var title = "YouTube Playlist"
+        val hdrs = mapOf("X-YouTube-Client-Name" to "1", "X-YouTube-Client-Version" to "2.20251201.00.00")
+        val client = JSONObject().put("clientName", "WEB").put("clientVersion", "2.20251201.00.00").put("hl", "en").put("gl", "US")
+        val body = JSONObject().put("browseId", "VL$cleanId").put("context", JSONObject().put("client", client))
+        val root = runCatching { postJson(INNERTUBE_BROWSE_URL, body.toString(), WEB_UA, hdrs) }.getOrNull()
+        if (root != null) {
+            findPlaylistTitle(root).takeIf { it.isNotBlank() }?.let { title = it }
+            var cont: String? = extractPlaylistRenderers(root, items, seenIds, audioOnly); var pages = 0
+            while (cont != null && items.size < MAX_PLAYLIST_ITEMS && pages++ < 4) {
+                val nextRoot = runCatching { postJson(INNERTUBE_BROWSE_URL, JSONObject().put("continuation", cont).put("context", JSONObject().put("client", client)).toString(), WEB_UA, hdrs) }.getOrNull() ?: break
+                cont = extractPlaylistRenderers(nextRoot, items, seenIds, audioOnly)
+            }
+        }
+        if (items.isEmpty()) {
+            val initialJson = runCatching { getText("https://www.youtube.com/playlist?list=$cleanId&hl=en") }.getOrNull()?.let(::extractYtInitialDataJson)
+            if (initialJson != null) { findPlaylistTitle(initialJson).takeIf { it.isNotBlank() }?.let { title = it }; extractPlaylistRenderers(initialJson, items, seenIds, audioOnly) }
         }
         require(items.isNotEmpty()) { "Playlist is empty, private, or unavailable" }
         return ExtractedYouTubePlaylist(title, sourceUrl, items.take(MAX_PLAYLIST_ITEMS))
+    }
+
+    private fun extractYtInitialDataJson(html: String): JSONObject? {
+        val markers = listOf("var ytInitialData = ", "window[\"ytInitialData\"] = ")
+        val start = markers.firstNotNullOfOrNull { m -> html.indexOf(m).takeIf { it >= 0 }?.plus(m.length) } ?: return null
+        val end = html.indexOf(";</script>", start).takeIf { it > start } ?: return null
+        return runCatching { JSONObject(html.substring(start, end)) }.getOrNull()
+    }
+
+    private fun getText(urlStr: String): String {
+        val c = (URL(urlStr).openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 15_000; readTimeout = 20_000; instanceFollowRedirects = true; setRequestProperty("User-Agent", WEB_UA); setRequestProperty("Accept-Language", "en-US,en;q=0.9") }
+        return try { check(c.responseCode in 200..299); c.inputStream.bufferedReader().use { it.readText() } } finally { c.disconnect() }
     }
 
     private fun findPlaylistTitle(root: JSONObject): String {
@@ -205,7 +210,7 @@ object YouTubeStreamEngine {
         var nextToken: String? = null
         when (node) {
             is JSONObject -> {
-                val pvr = node.optJSONObject("playlistVideoRenderer")
+                val pvr = node.optJSONObject("playlistVideoRenderer") ?: node.optJSONObject("playlistPanelVideoRenderer")
                 if (pvr != null) {
                     val vid = pvr.optString("videoId")
                     if (vid.length == 11 && seenIds.add(vid)) {
@@ -253,20 +258,18 @@ object YouTubeStreamEngine {
         )
     }
 
-    private fun postJson(urlStr: String, body: String, userAgent: String): JSONObject {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+    private fun postJson(urlStr: String, body: String, userAgent: String, extraHeaders: Map<String, String> = emptyMap()): JSONObject {
+        val c = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; doOutput = true; connectTimeout = 15_000; readTimeout = 20_000
-            setRequestProperty("Content-Type", "application/json")
-            setRequestProperty("User-Agent", userAgent)
-            setRequestProperty("Origin", "https://www.youtube.com")
+            setRequestProperty("Content-Type", "application/json"); setRequestProperty("User-Agent", userAgent); setRequestProperty("Origin", "https://www.youtube.com")
+            extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
         }
         try {
-            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            check(conn.responseCode in 200..299) { "YouTube API HTTP ${conn.responseCode}" }
+            c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val text = (if (c.responseCode in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            check(c.responseCode in 200..299) { "YouTube API HTTP ${c.responseCode}" }
             return JSONObject(text)
-        } finally { conn.disconnect() }
+        } finally { c.disconnect() }
     }
 
     private fun extractFormatUrl(fmt: JSONObject): String? {

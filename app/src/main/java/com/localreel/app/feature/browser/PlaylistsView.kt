@@ -2,6 +2,14 @@ package com.localreel.app.feature.browser
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import kotlin.math.abs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,9 +59,37 @@ fun PlaylistsListView(
     onRulePlaylist: (CustomPlaylistItem) -> Unit,
     onRenamePlaylist: (CustomPlaylistItem) -> Unit,
     onDeletePlaylist: (CustomPlaylistItem) -> Unit,
+    canSwipeEnterPlayer: Boolean = false,
+    onSwipeBackProgress: (Float) -> Unit = {},
+    onSwipeBackEnd: (Boolean) -> Unit = {},
+    onSwipeEnterPlayerProgress: (Float) -> Unit = {},
+    onSwipeEnterPlayerEnd: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    Column(modifier = modifier.fillMaxSize()) {
+    val lCanEnter by rememberUpdatedState(canSwipeEnterPlayer)
+    val lBackP by rememberUpdatedState(onSwipeBackProgress); val lBackE by rememberUpdatedState(onSwipeBackEnd)
+    val lEntP by rememberUpdatedState(onSwipeEnterPlayerProgress); val lEntE by rememberUpdatedState(onSwipeEnterPlayerEnd)
+    Column(modifier = modifier.fillMaxSize().pointerInput(Unit) {
+        val slop = viewConfiguration.touchSlop
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val sx = down.position.x; val sy = down.position.y; var mode = 0; var prog = 0f; var vel = 0f
+            while (true) {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                if (ev.changes.none { it.pressed }) { if (mode == 2 || mode == 3) ev.changes.forEach { it.consume() }; break }
+                val ch = ev.changes.first(); val dx = ch.position.x - sx; val dy = ch.position.y - sy
+                if (mode == 0) {
+                    if (abs(dy) > slop && abs(dy) >= abs(dx) * 0.9f) mode = 1
+                    else if (dx > slop * 1.05f && abs(dx) > abs(dy) * 1.45f) mode = 2
+                    else if (dx < -slop * 1.05f && abs(dx) > abs(dy) * 1.45f && lCanEnter) mode = 3
+                }
+                if (mode == 2) { ch.consume(); vel = ch.positionChange().x; prog = (dx / (size.width * 0.46f).coerceAtLeast(180f)).coerceIn(0f, 1f); lBackP(prog) }
+                else if (mode == 3) { ch.consume(); vel = -ch.positionChange().x; prog = (-dx / (size.width * 0.46f).coerceAtLeast(180f)).coerceIn(0f, 1f); lEntP(prog) }
+            }
+            if (mode == 2) lBackE(prog > 0.25f || vel > 15f)
+            if (mode == 3) lEntE(prog > 0.24f || vel > 15f)
+        }
+    }) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
             Button(onClick = onImportYouTubeClick, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)) {
                 Text("+ YouTube URL", color = ReelColors.Accent, fontWeight = FontWeight.SemiBold)

@@ -208,10 +208,17 @@ class ReelPlayerPool(private val context: Context) {
         if (idlePlayers.isNotEmpty()) return idlePlayers.removeFirst()
         val dspProcessor = ReelAudioProcessor()
         val extMode = if (preferSoftware) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
-        val renderersFactory = object : NextRenderersFactory(context.applicationContext) {
-            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
-                DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams).setAudioProcessors(arrayOf(dspProcessor)).build()
-        }.setExtensionRendererMode(extMode).setEnableDecoderFallback(true).setEnableAudioFloatOutput(true)
+        val renderersFactory: DefaultRenderersFactory = runCatching {
+            object : NextRenderersFactory(context.applicationContext) {
+                override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
+                    DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams).setAudioProcessors(arrayOf(dspProcessor)).build()
+            }.setExtensionRendererMode(extMode).setEnableDecoderFallback(true).setEnableAudioFloatOutput(true)
+        }.getOrElse {
+            object : DefaultRenderersFactory(context.applicationContext) {
+                override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
+                    DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams).setAudioProcessors(arrayOf(dspProcessor)).build()
+            }.setEnableDecoderFallback(true)
+        }
 
         val loadControl = DefaultLoadControl.Builder().setBufferDurationsMs(1_500, 8_000, 250, 500).setPrioritizeTimeOverSizeThresholds(true).build()
         val audioAttrs = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()

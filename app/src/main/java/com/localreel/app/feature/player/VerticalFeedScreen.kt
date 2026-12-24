@@ -66,9 +66,9 @@ fun VerticalFeedScreen(
     val isLandscapeNow = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     val vm: PlayerViewModel = viewModel()
-    remember(request) { vm.bindSession(request); true }
+    LaunchedEffect(request) { vm.bindSession(request) }
     val ui by vm.state.collectAsStateWithLifecycle()
-    val queue = vm.queue
+    val queue = if (vm.isBoundTo(request)) vm.queue else remember(request) { request.videos.toMutableList() }
 
     val prefs = app.prefs; val repository = app.repository; val playerPool = app.playerPool
     val loopEnabled by prefs.loopVideo.collectAsStateWithLifecycle(); val globalStartBegin by prefs.startFromBeginning.collectAsStateWithLifecycle()
@@ -245,8 +245,8 @@ fun VerticalFeedScreen(
         onPickExternalSubtitle = { subtitlePicker.launch(arrayOf("*/*")) },
         onSaveRule = { mode, s, e -> activeVideo?.let { v -> scope.launch { app.playbackRules.saveRule(PlaybackRuleEntity.videoKey(v.path), PlaybackRuleEntity.TYPE_VIDEO, mode, s, e); if (s != null && positionMs < s) { playerPool.seekPrecision(v.path, s, false); positionMs = s }; snackbarHost.showSnackbar("Saved playback rule") } } },
         onNotify = { msg -> scope.launch { snackbarHost.showSnackbar(msg) } },
-        onConfirmRename = { t, n -> vm.update { it.copy(renameTarget = null) }; scope.launch { renameClipInQueue(app, queue, t, n, snackbarHost, vm::registerInPlaceRename) { vm.bumpPool() } } },
-        onConfirmDelete = { t -> vm.update { it.copy(deleteTarget = null) }; scope.launch { trashClipInQueue(app, queue, t, snackbarHost, { vm.bumpPool() }, onClose) } },
+        onConfirmRename = { t, n -> vm.update { it.copy(renameTarget = null) }; scope.launch { renameClipInQueue(app, vm.queue, t, n, snackbarHost, vm::registerInPlaceRename) { vm.bumpPool() } } },
+        onConfirmDelete = { t -> vm.update { it.copy(deleteTarget = null) }; scope.launch { trashClipInQueue(app, vm.queue, t, snackbarHost, { vm.bumpPool() }, onClose) } },
         onDismissAll = { vm.dismissModals() }
     )
 }

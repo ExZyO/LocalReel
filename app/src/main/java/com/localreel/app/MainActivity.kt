@@ -169,9 +169,18 @@ private fun LocalReelRoot(
     val availableUpdate by app.availableUpdate.collectAsStateWithLifecycle(); var dismissedUpdateTag by remember { mutableStateOf<String?>(null) }
     val installedVersion = remember { StorageAccess.getInstalledVersion(context) }
 
+    var interactiveOpening by remember { mutableStateOf(false) }
+
     fun openFeedAnimated(req: FeedLaunchRequest) {
+        interactiveOpening = false
         activeFeed = req
-        scope.launch { playerReveal.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) }
+    }
+
+    LaunchedEffect(activeFeed) {
+        if (activeFeed != null && !interactiveOpening) {
+            playerReveal.snapTo(0f)
+            playerReveal.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 360f))
+        }
     }
 
     fun closeFeedAnimated() {
@@ -217,11 +226,13 @@ private fun LocalReelRoot(
                     onMiniPlayerClick = { savedSession?.let { openFeedAnimated(it) } },
                     onInteractiveEnterProgress = { p ->
                         val s = savedSession ?: return@BrowserScreen
+                        interactiveOpening = true
                         if (activeFeed == null) activeFeed = s
                         scope.launch { playerReveal.snapTo(p.coerceIn(0f, 1f)) }
                     },
                     onInteractiveEnterEnd = { commit ->
-                        if (commit && activeFeed != null) scope.launch { playerReveal.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) }
+                        interactiveOpening = false
+                        if (commit && activeFeed != null) scope.launch { playerReveal.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 360f)) }
                         else closeFeedAnimated()
                     },
                     onMiniPlayPause = { BackgroundPlaybackService.dispatchPlayPause(app); if (app.prefs.backgroundPlay.value) BackgroundPlaybackService.startOrUpdate(context) },
@@ -237,11 +248,11 @@ private fun LocalReelRoot(
             Box(
                 modifier = Modifier.fillMaxSize().graphicsLayer {
                     val r = if (isInPipMode) 1f else reveal
-                    val s = 0.84f + r * 0.16f
+                    val s = 0.78f + r * 0.22f
                     scaleX = s; scaleY = s
-                    translationY = (1f - r) * 72f
-                    alpha = (r * 1.35f).coerceIn(0f, 1f)
-                }.clip(RoundedCornerShape(if (isInPipMode) 0.dp else ((1f - reveal) * 20f).dp))
+                    translationY = (1f - r) * 140f
+                    alpha = (r * 1.5f).coerceIn(0f, 1f)
+                }.clip(RoundedCornerShape(if (isInPipMode) 0.dp else ((1f - reveal) * 28f).dp))
             ) {
                 VerticalFeedScreen(
                     app = app, request = feedRequest, isInPipMode = isInPipMode,

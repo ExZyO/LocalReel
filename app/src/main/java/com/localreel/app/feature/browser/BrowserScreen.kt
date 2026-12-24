@@ -126,16 +126,12 @@ fun BrowserScreen(
         val obs = LifecycleEventObserver { _, ev -> if (ev == Lifecycle.Event.ON_STOP) { vaultUnlocked = false; VaultThumbCache.clear(); VaultCrypto.clearCachedKey() } }
         lifecycleOwner.lifecycle.addObserver(obs); onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
-    LaunchedEffect(Unit) {
-        viewModel.toasts.collect { t -> val u = t.undoTrashPaths.isNotEmpty(); if (snackbarHost.showSnackbar(t.message, if (u) "UNDO" else null, duration = if (u) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed && u) viewModel.undoTrash(t.undoTrashPaths) }
-    }
+    LaunchedEffect(Unit) { viewModel.toasts.collect { t -> val u = t.undoTrashPaths.isNotEmpty(); if (snackbarHost.showSnackbar(t.message, if (u) "UNDO" else null, duration = if (u) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed && u) viewModel.undoTrash(t.undoTrashPaths) } }
     LaunchedEffect(state.snapshot.currentDir, state.snapshot.category, state.activePlaylistId, state.showLibraryHome) { gridState.scrollToItem(0); listState.scrollToItem(0) }
 
     BackHandler(enabled = activeTab != MainTab.LIBRARY || !state.showLibraryHome || state.selectionMode || state.searchQuery.isNotEmpty()) { if (activeTab != MainTab.LIBRARY) { if (activeTab == MainTab.SEARCH) viewModel.updateSearchQuery(""); activeTab = MainTab.LIBRARY } else viewModel.navigateUp() }
 
-    val letterIndexMap = remember(state.snapshot.folders, state.snapshot.videos) {
-        HashMap<Char, Int>(32).apply { state.snapshot.folders.forEachIndexed { i, f -> putIfAbsent(Formatters.indexBucket(f.name), i) }; val off = state.snapshot.folders.size; state.snapshot.videos.forEachIndexed { i, v -> putIfAbsent(Formatters.indexBucket(v.displayName), off + i) } }
-    }
+    val letterIndexMap = remember(state.snapshot.folders, state.snapshot.videos) { HashMap<Char, Int>(32).apply { state.snapshot.folders.forEachIndexed { i, f -> putIfAbsent(Formatters.indexBucket(f.name), i) }; val off = state.snapshot.folders.size; state.snapshot.videos.forEachIndexed { i, v -> putIfAbsent(Formatters.indexBucket(v.displayName), off + i) } } }
 
     val bottomDockHeight = if (nowPlayingVideo != null) 144.dp else 82.dp
     val isSpecialCat = state.snapshot.category == LibraryCategory.TRASH_BIN || state.snapshot.category == LibraryCategory.PRIVATE_VAULT || (state.snapshot.category == LibraryCategory.PLAYLISTS && state.activePlaylistId == null)
@@ -170,7 +166,7 @@ fun BrowserScreen(
                     MainTab.SETTINGS -> SettingsUpdateScreen(viewModel.prefs, viewModel.playbackRules, { showManageFolders = true }, viewModel::triggerRescan, { importPicker.launch(arrayOf("*/*")) }, viewModel::emitToast)
                     MainTab.LIBRARY, MainTab.SEARCH -> {
                         Box(modifier = Modifier.fillMaxSize()) {
-                            Column(modifier = Modifier.fillMaxSize().graphicsLayer { val s = 1f - animDragExit * 0.14f; scaleX = s; scaleY = s; translationX = animDragExit * 90f; alpha = (1f - animDragExit * 0.35f).coerceIn(0.6f, 1f) }) {
+                            Column(modifier = Modifier.fillMaxSize().graphicsLayer { val s = 1f - animDragExit * 0.18f; scaleX = s; scaleY = s; translationX = animDragExit * 220f; translationY = animDragExit * 80f; alpha = (1f - animDragExit * 0.45f).coerceIn(0.55f, 1f) }) {
                                 BrowserTopBar(
                                     title = if (tab == MainTab.SEARCH) "Search" else if (state.showLibraryHome) "Library" else state.snapshot.title,
                                     breadcrumb = if (tab == MainTab.SEARCH) "${state.snapshot.videos.size} results" else "${state.snapshot.breadcrumb} • ${state.snapshot.totalVideoCount} files",
@@ -204,6 +200,7 @@ fun BrowserScreen(
                                             state.totalLibraryVideos, state.rootFolders.size, state.playlists.size, state.topRatedCount, state.lowRatedCount,
                                             state.recentCount, state.longCount, state.vaultItems.size, state.trashItems.size, state.bookmarks, rulesMap.keys,
                                             canSwipeEnterPlayer = nowPlayingVideo != null, onSwipeEnterPlayerProgress = onInteractiveEnterProgress, onSwipeEnterPlayerEnd = onInteractiveEnterEnd,
+                                            onSwipeRightToFolders = { viewModel.selectCategory(LibraryCategory.FOLDERS) },
                                             onOpenYouTubeStream = { showYouTubeDialog = true },
                                             onSelectCategory = { c ->
                                                 if (c == LibraryCategory.PRIVATE_VAULT && !vaultUnlocked) { viewModel.selectCategory(c); VaultAuthHelper.authenticate(context, onSuccess = { vaultUnlocked = true }, onError = {}) }
@@ -218,7 +215,8 @@ fun BrowserScreen(
                                             state.playlists, rulesMap.keys,
                                             onCreateClick = { showCreatePlaylist = true }, onImportYouTubeClick = { showYouTubeDialog = true }, onOpenPlaylist = viewModel::openCustomPlaylist,
                                             onRulePlaylist = { pl -> val k = PlaybackRuleEntity.playlistKey(pl.id); ruleTarget = PlaybackRuleTarget(pl.name, "Playlist", k, PlaybackRuleEntity.TYPE_PLAYLIST, existing = rulesMap[k]) },
-                                            onRenamePlaylist = { renamePlaylistTarget = it }, onDeletePlaylist = { viewModel.deletePlaylist(it.id) }
+                                            onRenamePlaylist = { renamePlaylistTarget = it }, onDeletePlaylist = { viewModel.deletePlaylist(it.id) }, canSwipeEnterPlayer = nowPlayingVideo != null,
+                                            onSwipeBackProgress = { dragExitProgress = it }, onSwipeBackEnd = { c -> dragExitProgress = 0f; if (c) viewModel.navigateUp() }, onSwipeEnterPlayerProgress = onInteractiveEnterProgress, onSwipeEnterPlayerEnd = onInteractiveEnterEnd
                                         )
                                     } else if (target.category == LibraryCategory.TRASH_BIN) {
                                         TrashBinView(state.trashItems, { viewModel.undoTrash(listOf(it.trashPath)) }, { item -> scope.launch { viewModel.trashVault.deleteFromTrashForever(listOf(item.trashPath)) } }, { scope.launch { viewModel.trashVault.emptyTrash() } })

@@ -68,6 +68,8 @@ class PlayerViewModel : ViewModel() {
     private var seekFeedbackJob: Job? = null
     private var lastRequestId: Int = 0
 
+    fun isBoundTo(request: FeedLaunchRequest): Boolean = System.identityHashCode(request) == lastRequestId
+
     fun bindSession(request: FeedLaunchRequest) {
         val id = System.identityHashCode(request)
         if (id == lastRequestId) return

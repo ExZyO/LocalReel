@@ -68,8 +68,8 @@ object StorageAccess {
     }
 
     fun getInstalledVersion(context: Context): String = runCatching {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "4.3.2"
-    }.getOrDefault("4.3.2")
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "4.3.3"
+    }.getOrDefault("4.3.3")
 
     fun findActivity(context: Context): Activity? {
         var ctx: Context? = context
