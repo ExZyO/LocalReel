@@ -27,3 +27,11 @@
 -dontwarn com.hierynomus.**
 -dontwarn org.slf4j.**
 -dontwarn org.bouncycastle.**
+
+# Rhino (NewPipeExtractor JS) + mbassy (SMBJ) reference desktop JDK classes absent on Android
+-dontwarn java.beans.**
+-dontwarn javax.el.**
+-dontwarn javax.script.**
+-dontwarn jdk.dynalink.**
+-dontwarn org.mozilla.javascript.**
+-dontwarn net.engio.mbassy.**
