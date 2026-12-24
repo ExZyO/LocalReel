@@ -1,0 +1,59 @@
+package com.localreel.app.core.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+
+object ReelTransitions {
+    val springSpec = spring<Float>(dampingRatio = 0.85f, stiffness = 360f)
+    val settleSpec = spring<Float>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
+    const val MIN_SCALE = 0.72f
+    const val MAX_CORNER_DP = 32f
+}
+
+fun Modifier.reelPagerTransform(offsetFraction: Float): Modifier = graphicsLayer {
+    val o = abs(offsetFraction).coerceIn(0f, 1f)
+    val s = 1f - o * (1f - ReelTransitions.MIN_SCALE)
+    scaleX = s; scaleY = s
+    translationX = offsetFraction * 180f
+    alpha = (1f - o * 0.85f).coerceIn(0.15f, 1f)
+    clip = o > 0.001f
+    shape = RoundedCornerShape((o * ReelTransitions.MAX_CORNER_DP).dp)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReelSheet(
+    onDismissRequest: () -> Unit,
+    containerColor: Color,
+    content: @Composable () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        containerColor = containerColor,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+    ) {
+        val state = remember { MutableTransitionState(false).apply { targetState = true } }
+        AnimatedVisibility(
+            visibleState = state,
+            enter = scaleIn(ReelTransitions.springSpec, initialScale = 0.92f) + fadeIn(ReelTransitions.springSpec)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) { content() }
+        }
+    }
+}
