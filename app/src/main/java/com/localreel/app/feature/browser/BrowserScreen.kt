@@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -63,6 +66,8 @@ import com.localreel.app.core.model.SortOption
 import kotlinx.collections.immutable.toImmutableList
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -119,7 +124,7 @@ fun BrowserScreen(
 
     var activeTab by remember { mutableStateOf(MainTab.LIBRARY) }; var vaultUnlocked by remember { mutableStateOf(false) }
     var searchField by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(state.searchQuery)) }
-    val searchFocus = remember { FocusRequester() }
+    val searchFocus = remember { FocusRequester() }; val keyboard = LocalSoftwareKeyboardController.current; val focusManager = LocalFocusManager.current
     var lastLibraryTap by remember { mutableLongStateOf(0L) }
     var showViewOptions by remember { mutableStateOf(false) }; var showManageFolders by remember { mutableStateOf(false) }
     var showFolderPicker by remember { mutableStateOf(false) }; var showCustomOrder by remember { mutableStateOf(false) }
@@ -139,6 +144,19 @@ fun BrowserScreen(
     }
     LaunchedEffect(Unit) { viewModel.toasts.collect { t -> val u = t.undoTrashPaths.isNotEmpty(); if (snackbarHost.showSnackbar(t.message, if (u) "UNDO" else null, duration = if (u) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed && u) viewModel.undoTrash(t.undoTrashPaths) } }
     LaunchedEffect(state.snapshot.currentDir, state.snapshot.category, state.activePlaylistId, state.showLibraryHome) { gridState.scrollToItem(0); listState.scrollToItem(0) }
+    LaunchedEffect(activeTab) {
+        if (activeTab != MainTab.SEARCH) {
+            keyboard?.hide()
+            focusManager.clearFocus()
+            if (searchField.text.isNotEmpty()) searchField = TextFieldValue("")
+        }
+    }
+    LaunchedEffect(gridState.isScrollInProgress, listState.isScrollInProgress) {
+        if (activeTab == MainTab.SEARCH && (gridState.isScrollInProgress || listState.isScrollInProgress)) {
+            keyboard?.hide()
+            focusManager.clearFocus()
+        }
+    }
 
     BackHandler(enabled = activeTab != MainTab.LIBRARY || !state.showLibraryHome || state.selectionMode || state.searchQuery.isNotEmpty()) { if (activeTab != MainTab.LIBRARY) { if (activeTab == MainTab.SEARCH) viewModel.updateSearchQuery(""); activeTab = MainTab.LIBRARY } else viewModel.navigateUp() }
 
@@ -191,6 +209,8 @@ fun BrowserScreen(
                                     OutlinedTextField(
                                         value = searchField, onValueChange = { searchField = it; viewModel.updateSearchQuery(it.text) }, singleLine = true,
                                         placeholder = { Text("Search all videos & audio…") },
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); focusManager.clearFocus() }),
                                         trailingIcon = { if (searchField.text.isNotEmpty()) IconButton(onClick = { searchField = TextFieldValue(""); viewModel.updateSearchQuery("") }) { Icon(Icons.Rounded.Close, "Clear") } },
                                         shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).focusRequester(searchFocus)
                                     )
@@ -243,7 +263,7 @@ fun BrowserScreen(
                                             onSwipeEnterPlayerProgress = onInteractiveEnterProgress, onSwipeEnterPlayerEnd = onInteractiveEnterEnd,
                                             onOpenFolder = viewModel::openFolder, onRuleFolder = { f -> val k = PlaybackRuleEntity.folderKey(f.path); ruleTarget = PlaybackRuleTarget(f.name, "Folder", k, PlaybackRuleEntity.TYPE_FOLDER, existing = rulesMap[k]) },
                                             onRenameFolder = { renameFolderTarget = it }, onDeleteFolder = { deleteFolderTarget = it },
-                                            onVideoClick = { v -> if (state.selectionMode) viewModel.toggleSelectPath(v.path) else viewModel.buildFeedLaunch(clickedVideo = v, onReady = onLaunchFeed) },
+                                            onVideoClick = { v -> if (state.selectionMode) viewModel.toggleSelectPath(v.path) else { keyboard?.hide(); focusManager.clearFocus(); viewModel.buildFeedLaunch(clickedVideo = v, onReady = onLaunchFeed) } },
                                             onVideoLongClick = { v -> viewModel.toggleSelectPath(v.path) },
                                             onRuleVideo = { v -> val k = PlaybackRuleEntity.videoKey(v.path); ruleTarget = PlaybackRuleTarget(v.displayName, "Video", k, PlaybackRuleEntity.TYPE_VIDEO, existing = rulesMap[k]) },
                                             onAddVideoToPlaylist = { v -> playlistAddPaths = listOf(v.path) },
@@ -258,7 +278,7 @@ fun BrowserScreen(
                             if (state.rootFolders.isNotEmpty() && !state.showLibraryHome && !isSpecialCat) {
                                 FloatingActionPill(
                                     state.selectionMode, state.selectedPaths.size, state.snapshot.totalVideoCount > 0,
-                                    onShufflePlay = { viewModel.buildFeedLaunch(forceShuffle = true, onReady = onLaunchFeed) }, onPlayFeed = { viewModel.buildFeedLaunch(onReady = onLaunchFeed) },
+                                    onShufflePlay = { keyboard?.hide(); focusManager.clearFocus(); viewModel.buildFeedLaunch(forceShuffle = true, onReady = onLaunchFeed) }, onPlayFeed = { keyboard?.hide(); focusManager.clearFocus(); viewModel.buildFeedLaunch(onReady = onLaunchFeed) },
                                     onOpenSearch = { activeTab = MainTab.SEARCH }, onToggleSelect = viewModel::toggleSelectionMode, onSelectAll = viewModel::selectAllVisible,
                                     onRuleSelected = { ruleTarget = PlaybackRuleTarget("${state.selectedPaths.size} videos", "Selected Videos", null, PlaybackRuleEntity.TYPE_VIDEO, batchVideoPaths = state.selectedPaths.toList()) },
                                     onPlaylistSelected = { playlistAddPaths = state.selectedPaths.toList() },
@@ -285,7 +305,7 @@ fun BrowserScreen(
             PowerampBottomDock(
                 activeTab, nowPlayingVideo, isPlayingNow, hasUpdateBadge, backdropLayer, backdropOrigin,
                 onSelectTab = { tab -> val now = SystemClock.uptimeMillis(); val wasLibrary = activeTab == MainTab.LIBRARY; if (activeTab == MainTab.SEARCH && tab != MainTab.SEARCH) viewModel.updateSearchQuery(""); if (tab == MainTab.LIBRARY && wasLibrary && now - lastLibraryTap < 380L) { lastLibraryTap = 0L; activeTab = MainTab.SEARCH } else if (tab == MainTab.LIBRARY && wasLibrary) { lastLibraryTap = now; if (state.showLibraryHome) viewModel.selectCategory(LibraryCategory.FOLDERS) else viewModel.openLibraryHome() } else activeTab = tab },
-                onMiniPlayerClick = onMiniPlayerClick, onMiniDragEnterProgress = onInteractiveEnterProgress, onMiniDragEnterEnd = onInteractiveEnterEnd,
+                onMiniPlayerClick = { keyboard?.hide(); focusManager.clearFocus(); onMiniPlayerClick() }, onMiniDragEnterProgress = onInteractiveEnterProgress, onMiniDragEnterEnd = onInteractiveEnterEnd,
                 onMiniPlayPause = onMiniPlayPause, onMiniSkip = onMiniSkip, onMiniDismiss = onMiniDismiss,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
