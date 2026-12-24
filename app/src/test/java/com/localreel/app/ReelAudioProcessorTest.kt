@@ -2,12 +2,15 @@ package com.localreel.app
 
 import androidx.annotation.OptIn
 import androidx.media3.common.C
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.util.UnstableApi
+import com.localreel.app.core.model.AudioRouteType
 import com.localreel.app.core.model.DspSettings
+import com.localreel.app.feature.dsp.AutoEqDatabase
 import com.localreel.app.feature.player.ReelAudioProcessor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
@@ -19,18 +22,26 @@ class ReelAudioProcessorTest {
 
     private fun makeFloatBuffer(samples: FloatArray): ByteBuffer =
         ByteBuffer.allocateDirect(samples.size * 4).order(ByteOrder.nativeOrder()).apply {
-            samples.forEach { putFloat(it) }
-            flip()
+            samples.forEach { putFloat(it) }; flip()
+        }
+
+    private fun makePcm16Buffer(samples: ShortArray): ByteBuffer =
+        ByteBuffer.allocateDirect(samples.size * 2).order(ByteOrder.nativeOrder()).apply {
+            samples.forEach { putShort(it) }; flip()
         }
 
     private fun drainFloats(proc: ReelAudioProcessor): FloatArray {
         val out = proc.output
-        val count = out.remaining() / 4
-        return FloatArray(count) { out.getFloat() }
+        return FloatArray(out.remaining() / 4) { out.getFloat() }
+    }
+
+    private fun drainShorts(proc: ReelAudioProcessor): ShortArray {
+        val out = proc.output
+        return ShortArray(out.remaining() / 2) { out.getShort() }
     }
 
     @Test
-    fun limiterClampsHotSignalSafelyBelowUnity() {
+    fun lookaheadLimiterCatchesBassDropBeforeClipping() {
         val proc = ReelAudioProcessor()
         proc.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
         proc.flush(AudioProcessor.StreamMetadata.DEFAULT)
@@ -43,7 +54,28 @@ class ReelAudioProcessorTest {
         for (sample in out) {
             assertTrue("Sample $sample exceeded 1.0f ceiling", abs(sample) <= 1.0f)
         }
-        assertTrue("Final sample should be smoothly limited near 0.96f", out.last() in 0.85f..0.98f)
+        assertEquals(0f, out[0], 0.0001f)
+        assertTrue("Final sample should settle smoothly near 0.96f", out.last() in 0.90f..0.97f)
+
+        proc.flush(AudioProcessor.StreamMetadata.DEFAULT)
+        proc.queueInput(makeFloatBuffer(FloatArray(400) { 0f }))
+        for (s in drainFloats(proc)) assertEquals(0f, s, 0.0001f)
+    }
+
+    @Test
+    fun tpdfDitherQuantizes16BitCleanlyWithoutOverflow() {
+        val proc = ReelAudioProcessor()
+        proc.configure(AudioProcessor.AudioFormat(48_000, 1, C.ENCODING_PCM_16BIT))
+        proc.flush(AudioProcessor.StreamMetadata.DEFAULT)
+        proc.updateSettings(DspSettings(eqEnabled = true, preampDb = 0.2f, limiterEnabled = false))
+
+        val input = ShortArray(1024) { 100 }
+        proc.queueInput(makePcm16Buffer(input))
+        val out = drainShorts(proc)
+        assertEquals(1024, out.size)
+        assertTrue("TPDF dither should produce multi-level LSB variation", out.toSet().size >= 2)
+        val mean = out.map { it.toDouble() }.average()
+        assertTrue("Dithered mean $mean should stay close to ~102.3", abs(mean - 102.33) < 1.5)
     }
 
     @Test
@@ -62,10 +94,7 @@ class ReelAudioProcessorTest {
 
         proc.flush(AudioProcessor.StreamMetadata.DEFAULT)
         proc.queueInput(makeFloatBuffer(FloatArray(600) { 0f }))
-        val afterSeek = drainFloats(proc)
-        for (s in afterSeek) {
-            assertEquals("Stale delayed audio leaked across seek flush!", 0f, s, 0.0001f)
-        }
+        for (s in drainFloats(proc)) assertEquals("Stale delayed audio leaked across seek flush!", 0f, s, 0.0001f)
     }
 
     @Test
@@ -82,5 +111,19 @@ class ReelAudioProcessorTest {
         proc.queueInput(makeFloatBuffer(FloatArray(200) { 0.4f }))
         drainFloats(proc)
         assertFalse("Should clear silence immediately on sound", proc.isCurrentlySilent)
+    }
+
+    @Test
+    fun autoEqMatchesBluetoothAndSpeakerRoutes() {
+        assertEquals("Sony WH-1000XM5 (AutoEQ)", AutoEqDatabase.matchForRoute(AudioRouteType.BLUETOOTH, "WH-1000XM5")?.name)
+        assertEquals("Sony WH-1000XM5 (AutoEQ)", AutoEqDatabase.matchForRoute(AudioRouteType.BLUETOOTH, "LE_WH-1000XM5")?.name)
+        assertEquals("Sony WF-1000XM5 (AutoEQ)", AutoEqDatabase.matchForRoute(AudioRouteType.BLUETOOTH, "WF-1000XM5")?.name)
+        assertNull(AutoEqDatabase.matchForRoute(AudioRouteType.SPEAKER, "Phone Speaker"))
+        assertNull(AutoEqDatabase.matchForRoute(AudioRouteType.BLUETOOTH, "Unknown Car BT"))
+
+        val xm5 = requireNotNull(AutoEqDatabase.matchForRoute(AudioRouteType.BLUETOOTH, "WH-1000XM5"))
+        val dsp = AutoEqDatabase.toDefaultDsp(xm5)
+        assertTrue(dsp.eqEnabled)
+        assertTrue("Auto preamp should compensate +2.0 dB peak boost", dsp.preampDb <= -2.0f)
     }
 }
