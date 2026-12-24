@@ -56,8 +56,8 @@ fun LocalReelTheme(content: @Composable () -> Unit) {
 fun FlatToggleChip(
     label: String,
     selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(4.dp)
     Box(
