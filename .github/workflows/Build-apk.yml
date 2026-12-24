@@ -57,7 +57,7 @@ jobs:
         env:
           CUSTOM_NOTE: ${{ inputs.whats_new }}
         run: |
-          BASE_VER=$(grep -oP 'val baseVersionName\s*=\s*"\K[^"]+' app/build.gradle.kts || echo "4.3.1")
+          BASE_VER=$(grep -oP 'val baseVersionName\s*=\s*"\K[^"]+' app/build.gradle.kts || echo "4.3.2")
           if [ "${{ github.ref_type }}" = "tag" ]; then
             TAG="${{ github.ref_name }}"
           else

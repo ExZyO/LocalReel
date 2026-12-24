@@ -20,10 +20,10 @@ class VideoQueryHelperTest {
     @Test
     fun hierarchyGroupsSubfoldersAndCountsCorrectly() {
         val snap = VideoQueryHelper.buildSnapshot(
-            all = sampleEntities, roots = setOf("/root"), category = LibraryCategory.FOLDERS,
+            allEntities = sampleEntities, roots = setOf("/root"), category = LibraryCategory.FOLDERS,
             currentDir = "/root", viewMode = BrowserViewMode.HIERARCHY,
-            sort = SortOption.NAME, desc = false, query = "", shuffleSeed = 1L,
-            bookmarkedPaths = emptySet(), nowMs = 10_000L
+            sortOption = SortOption.NAME, descending = false, searchQuery = "", shuffleSeed = 1L,
+            bookmarkedPaths = emptySet()
         )
         assertEquals(2, snap.folders.size)
         assertEquals("Anime", snap.folders[0].name)
@@ -35,28 +35,28 @@ class VideoQueryHelperTest {
     @Test
     fun smartCategoriesAndSearchFilterAccurately() {
         val topRated = VideoQueryHelper.buildSnapshot(
-            all = sampleEntities, roots = setOf("/root"), category = LibraryCategory.TOP_RATED,
+            allEntities = sampleEntities, roots = setOf("/root"), category = LibraryCategory.TOP_RATED,
             currentDir = null, viewMode = BrowserViewMode.ALL_FILES,
-            sort = SortOption.RATING, desc = true, query = "", shuffleSeed = 1L,
-            bookmarkedPaths = emptySet(), nowMs = 10_000L
+            sortOption = SortOption.RATING, descending = true, searchQuery = "", shuffleSeed = 1L,
+            bookmarkedPaths = emptySet()
         )
         assertEquals(2, topRated.videos.size)
         assertEquals("ep1", topRated.videos[0].displayName)
 
         val longClips = VideoQueryHelper.buildSnapshot(
-            all = sampleEntities, roots = setOf("/root"), category = LibraryCategory.LONG_VIDEOS,
+            allEntities = sampleEntities, roots = setOf("/root"), category = LibraryCategory.LONG_VIDEOS,
             currentDir = null, viewMode = BrowserViewMode.ALL_FILES,
-            sort = SortOption.DURATION, desc = true, query = "", shuffleSeed = 1L,
-            bookmarkedPaths = emptySet(), nowMs = 10_000L
+            sortOption = SortOption.DURATION, descending = true, searchQuery = "", shuffleSeed = 1L,
+            bookmarkedPaths = emptySet()
         )
         assertEquals(1, longClips.videos.size)
         assertEquals("ep1", longClips.videos[0].displayName)
 
         val searched = VideoQueryHelper.buildSnapshot(
-            all = sampleEntities, roots = setOf("/root"), category = LibraryCategory.FOLDERS,
+            allEntities = sampleEntities, roots = setOf("/root"), category = LibraryCategory.FOLDERS,
             currentDir = "/root", viewMode = BrowserViewMode.HIERARCHY,
-            sort = SortOption.NAME, desc = false, query = "flac", shuffleSeed = 1L,
-            bookmarkedPaths = emptySet(), nowMs = 10_000L
+            sortOption = SortOption.NAME, descending = false, searchQuery = "flac", shuffleSeed = 1L,
+            bookmarkedPaths = emptySet()
         )
         assertEquals(1, searched.videos.size)
         assertTrue(searched.videos[0].name.endsWith(".flac"))

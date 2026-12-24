@@ -33,7 +33,7 @@ class ReelAudioProcessorTest {
     fun limiterClampsHotSignalSafelyBelowUnity() {
         val proc = ReelAudioProcessor()
         proc.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
-        proc.flush()
+        proc.flush(AudioProcessor.StreamMetadata.DEFAULT)
         proc.updateSettings(DspSettings(eqEnabled = true, preampDb = 15f, limiterEnabled = true))
 
         val input = FloatArray(2000) { 0.8f }
@@ -50,7 +50,7 @@ class ReelAudioProcessorTest {
     fun audioDelayShiftsSignalAndFlushClearsStaleBuffer() {
         val proc = ReelAudioProcessor()
         proc.configure(AudioProcessor.AudioFormat(10_000, 1, C.ENCODING_PCM_FLOAT))
-        proc.flush()
+        proc.flush(AudioProcessor.StreamMetadata.DEFAULT)
         proc.updateSettings(DspSettings(audioDelayMs = 50, limiterEnabled = false))
 
         proc.queueInput(makeFloatBuffer(FloatArray(600) { 0.5f }))
@@ -60,7 +60,7 @@ class ReelAudioProcessorTest {
         assertEquals(0f, firstOut[499], 0.0001f)
         assertTrue("Delayed audio should appear after 500 frames", firstOut[550] > 0.45f)
 
-        proc.flush()
+        proc.flush(AudioProcessor.StreamMetadata.DEFAULT)
         proc.queueInput(makeFloatBuffer(FloatArray(600) { 0f }))
         val afterSeek = drainFloats(proc)
         for (s in afterSeek) {
@@ -72,7 +72,7 @@ class ReelAudioProcessorTest {
     fun skipSilenceDetectsSustainedSilenceAndResetsOnSound() {
         val proc = ReelAudioProcessor()
         proc.configure(AudioProcessor.AudioFormat(10_000, 1, C.ENCODING_PCM_FLOAT))
-        proc.flush()
+        proc.flush(AudioProcessor.StreamMetadata.DEFAULT)
         proc.updateSettings(DspSettings(skipSilence = true))
 
         proc.queueInput(makeFloatBuffer(FloatArray(4_000) { 0f }))

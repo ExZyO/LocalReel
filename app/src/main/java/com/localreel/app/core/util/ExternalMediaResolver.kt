@@ -23,7 +23,7 @@ object ExternalMediaResolver {
                 val parent = targetFile.parentFile
                 val siblings = parent?.listFiles()
                     .orEmpty()
-                    .filter { it.isFile && Formatters.isSupportedMedia(it.name) }
+                    .filter { Formatters.isMediaFile(it) }
                     .sortedBy { it.name.lowercase(Locale.ROOT) }
                 val list = (if (siblings.any { it.absolutePath == targetFile.absolutePath }) siblings else listOf(targetFile))
                     .mapIndexed { idx, file -> fileToVideoItem(file, idx) }
@@ -124,7 +124,7 @@ object ExternalMediaResolver {
         rating = 0,
         sizeLabel = Formatters.formatSize(file.length()),
         durationLabel = "",
-        modifiedLabel = Formatters.formatShortDate(file.lastModified()),
+        modifiedLabel = Formatters.formatDate(file.lastModified()),
         thumbKey = "${file.absolutePath}_${file.lastModified()}",
         isNew = false
     )
