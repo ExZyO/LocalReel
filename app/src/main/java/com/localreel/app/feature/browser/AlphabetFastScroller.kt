@@ -28,17 +28,9 @@ private val ALPHABET = listOf(
 )
 
 @Composable
-fun AlphabetFastScroller(
-    activeChar: Char?,
-    onSelectChar: (Char) -> Unit,
-    modifier: Modifier = Modifier
-) {
+fun AlphabetFastScroller(activeChar: Char?, onSelectChar: (Char) -> Unit, modifier: Modifier = Modifier) {
     var heightPx by remember { mutableIntStateOf(1) }
-
-    fun charForY(y: Float): Char {
-        val ratio = (y / heightPx.coerceAtLeast(1)).coerceIn(0f, 0.999f)
-        return ALPHABET[(ratio * ALPHABET.size).toInt()]
-    }
+    fun charForY(y: Float): Char = ALPHABET[((y / heightPx.coerceAtLeast(1)).coerceIn(0f, 0.999f) * ALPHABET.size).toInt()]
 
     Column(
         modifier = modifier
@@ -46,14 +38,9 @@ fun AlphabetFastScroller(
             .fillMaxHeight()
             .padding(vertical = 8.dp)
             .onSizeChanged { heightPx = it.height }
+            .pointerInput(Unit) { detectTapGestures { offset -> onSelectChar(charForY(offset.y)) } }
             .pointerInput(Unit) {
-                detectTapGestures { offset -> onSelectChar(charForY(offset.y)) }
-            }
-            .pointerInput(Unit) {
-                detectVerticalDragGestures { change, _ ->
-                    change.consume()
-                    onSelectChar(charForY(change.position.y))
-                }
+                detectVerticalDragGestures { change, _ -> change.consume(); onSelectChar(charForY(change.position.y)) }
             },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly

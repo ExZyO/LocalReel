@@ -44,9 +44,13 @@ interface VideoDao {
     }
 
     @Transaction
+    suspend fun replaceBatch(oldPaths: List<String>, updated: List<VideoEntity>) {
+        oldPaths.chunked(450).forEach { deleteByPaths(it) }
+        updated.chunked(450).forEach { upsertAll(it) }
+    }
+
+    @Transaction
     suspend fun persistCustomOrder(orderedPaths: List<String>) {
-        orderedPaths.forEachIndexed { index, path ->
-            updateCustomOrder(path, index)
-        }
+        orderedPaths.forEachIndexed { index, path -> updateCustomOrder(path, index) }
     }
 }

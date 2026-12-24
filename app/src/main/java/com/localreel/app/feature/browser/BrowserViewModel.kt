@@ -72,18 +72,10 @@ class BrowserViewModel(
 
         combine(baseFlow, searchQueryFlow, shuffleSeedFlow) { base, query, seed ->
             val snapshot = repository.buildSnapshot(
-                allEntities = base.entities,
-                roots = base.roots,
-                currentDir = base.dir,
-                flatten = base.flatten,
-                sortOption = base.sort,
-                searchQuery = query,
-                shuffleSeed = seed
+                base.entities, base.roots, base.dir, base.flatten, base.sort, query, seed
             )
             _uiState.update { state ->
-                val validSelected = state.selectedPaths.filter { p ->
-                    snapshot.videos.any { it.path == p }
-                }.toImmutableSet()
+                val validSelected = state.selectedPaths.filter { p -> snapshot.videos.any { it.path == p } }.toImmutableSet()
                 state.copy(
                     snapshot = snapshot,
                     rootFolders = base.roots.toImmutableSet(),
@@ -128,31 +120,16 @@ class BrowserViewModel(
         triggerRescan()
     }
 
-    fun openFolder(path: String) {
-        clearSelection()
-        setCurrentDir(path)
-    }
+    fun openFolder(path: String) { clearSelection(); setCurrentDir(path) }
 
     fun navigateUp(): Boolean {
-        if (_uiState.value.selectionMode) {
-            clearSelection()
-            return true
-        }
-        if (_uiState.value.searchVisible) {
-            setSearchVisible(false)
-            return true
-        }
+        if (_uiState.value.selectionMode) { clearSelection(); return true }
+        if (_uiState.value.searchVisible) { setSearchVisible(false); return true }
         val current = currentDirFlow.value ?: return false
         val roots = prefs.rootFolders.value
-        if (current in roots) {
-            setCurrentDir(null)
-            return true
-        }
+        if (current in roots) { setCurrentDir(null); return true }
         val parent = File(current).parent
-        val nextDir = parent?.takeIf { p ->
-            roots.any { p == it || p.startsWith("$it${File.separator}") }
-        }
-        setCurrentDir(nextDir)
+        setCurrentDir(parent?.takeIf { p -> roots.any { p == it || p.startsWith("$it${File.separator}") } })
         return true
     }
 
@@ -161,43 +138,36 @@ class BrowserViewModel(
         prefs.setSortOption(option)
     }
 
-    fun toggleFlatten() {
-        clearSelection()
-        prefs.setFlattenFolders(!prefs.flattenFolders.value)
-    }
+    fun toggleFlatten() { clearSelection(); prefs.setFlattenFolders(!prefs.flattenFolders.value) }
 
     fun setSearchVisible(visible: Boolean) {
         _uiState.update { it.copy(searchVisible = visible) }
         if (!visible) searchQueryFlow.value = ""
     }
 
-    fun updateSearchQuery(query: String) {
-        searchQueryFlow.value = query
-    }
+    fun updateSearchQuery(query: String) { searchQueryFlow.value = query }
 
     fun toggleSelectionMode() {
-        _uiState.update { state ->
-            if (state.selectionMode) state.copy(selectionMode = false, selectedPaths = persistentSetOf())
-            else state.copy(selectionMode = true)
+        _uiState.update { s ->
+            if (s.selectionMode) s.copy(selectionMode = false, selectedPaths = persistentSetOf())
+            else s.copy(selectionMode = true)
         }
     }
 
     fun toggleSelectPath(path: String) {
-        _uiState.update { state ->
-            val next = if (path in state.selectedPaths) state.selectedPaths - path else state.selectedPaths + path
-            state.copy(selectionMode = true, selectedPaths = next.toImmutableSet())
+        _uiState.update { s ->
+            val next = if (path in s.selectedPaths) s.selectedPaths - path else s.selectedPaths + path
+            s.copy(selectionMode = true, selectedPaths = next.toImmutableSet())
         }
     }
 
     fun selectAllVisible() {
-        _uiState.update { state ->
-            state.copy(selectionMode = true, selectedPaths = state.snapshot.videos.map { it.path }.toImmutableSet())
+        _uiState.update { s ->
+            s.copy(selectionMode = true, selectedPaths = s.snapshot.videos.map { it.path }.toImmutableSet())
         }
     }
 
-    fun clearSelection() {
-        _uiState.update { it.copy(selectionMode = false, selectedPaths = persistentSetOf()) }
-    }
+    fun clearSelection() { _uiState.update { it.copy(selectionMode = false, selectedPaths = persistentSetOf()) } }
 
     fun renameVideo(oldPath: String, newName: String) {
         viewModelScope.launch {
@@ -216,6 +186,35 @@ class BrowserViewModel(
         }
     }
 
+    fun renameFolder(oldPath: String, newName: String) {
+        viewModelScope.launch {
+            repository.renameFolder(oldPath, newName)
+                .onSuccess { newPath ->
+                    prefs.replaceRootFolder(oldPath, newPath)
+                    val cur = currentDirFlow.value
+                    if (cur == oldPath) setCurrentDir(newPath)
+                    else if (cur?.startsWith("$oldPath${File.separator}") == true) {
+                        setCurrentDir(newPath + cur.removePrefix(oldPath))
+                    }
+                    _messages.tryEmit("Folder renamed")
+                }
+                .onFailure { _messages.tryEmit(it.message ?: "Folder rename failed") }
+        }
+    }
+
+    fun deleteFolder(path: String) {
+        viewModelScope.launch {
+            repository.deleteFolder(path)
+                .onSuccess { count ->
+                    prefs.removeRootFolder(path)
+                    val cur = currentDirFlow.value
+                    if (cur == path || cur?.startsWith("$path${File.separator}") == true) setCurrentDir(null)
+                    _messages.tryEmit("Deleted folder ($count videos)")
+                }
+                .onFailure { _messages.tryEmit(it.message ?: "Folder delete failed") }
+        }
+    }
+
     fun saveCustomOrder(orderedPaths: List<String>) {
         viewModelScope.launch {
             repository.saveCustomOrder(orderedPaths)
@@ -224,11 +223,7 @@ class BrowserViewModel(
         }
     }
 
-    fun buildFeedLaunch(
-        clickedVideo: VideoItem? = null,
-        forceShuffle: Boolean = false,
-        onReady: (FeedLaunchRequest) -> Unit
-    ) {
+    fun buildFeedLaunch(clickedVideo: VideoItem? = null, forceShuffle: Boolean = false, onReady: (FeedLaunchRequest) -> Unit) {
         viewModelScope.launch {
             val state = _uiState.value
             val effectiveSort = if (forceShuffle) SortOption.SHUFFLE else state.sortOption
@@ -237,51 +232,29 @@ class BrowserViewModel(
                 state.snapshot.videos.toList()
             } else {
                 repository.buildPlaybackQueue(
-                    allEntities = latestEntities,
-                    currentDir = state.snapshot.currentDir,
-                    flatten = state.flattenFolders,
-                    sortOption = effectiveSort,
-                    searchQuery = state.searchQuery,
-                    shuffleSeed = seed
+                    latestEntities, state.snapshot.currentDir, state.flattenFolders,
+                    effectiveSort, state.searchQuery, seed
                 )
             }
-            if (queue.isEmpty()) {
-                _messages.tryEmit("No videos in this folder")
-                return@launch
-            }
-            val startIndex = clickedVideo?.let { target ->
-                queue.indexOfFirst { it.path == target.path }.coerceAtLeast(0)
-            } ?: 0
-
+            if (queue.isEmpty()) { _messages.tryEmit("No videos in this folder"); return@launch }
+            val startIndex = clickedVideo?.let { t -> queue.indexOfFirst { it.path == t.path }.coerceAtLeast(0) } ?: 0
             onReady(
                 FeedLaunchRequest(
-                    videos = queue.toImmutableList(),
-                    startIndex = startIndex,
-                    sortOption = effectiveSort,
-                    shuffleSeed = seed,
-                    scopeDir = state.snapshot.currentDir,
-                    flatten = state.flattenFolders,
-                    searchQuery = state.searchQuery
+                    queue.toImmutableList(), startIndex, effectiveSort, seed,
+                    state.snapshot.currentDir, state.flattenFolders, state.searchQuery
                 )
             )
         }
     }
 
     private data class BaseInputs(
-        val entities: List<VideoEntity>,
-        val roots: Set<String>,
-        val dir: String?,
-        val flatten: Boolean,
-        val sort: SortOption
+        val entities: List<VideoEntity>, val roots: Set<String>, val dir: String?,
+        val flatten: Boolean, val sort: SortOption
     )
 
-    class Factory(
-        private val repository: VideoRepository,
-        private val prefs: AppPrefs
-    ) : ViewModelProvider.Factory {
+    class Factory(private val repository: VideoRepository, private val prefs: AppPrefs) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            BrowserViewModel(repository, prefs) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = BrowserViewModel(repository, prefs) as T
     }
 
     private companion object {

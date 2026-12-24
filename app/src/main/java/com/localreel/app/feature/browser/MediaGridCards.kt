@@ -49,71 +49,54 @@ private val CardShape = RoundedCornerShape(18.dp)
 fun FolderGridCard(
     item: FolderItem,
     onClick: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(CardShape)
-            .combinedClickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = { menuExpanded = true })
             .padding(bottom = 4.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(CardShape)
-                .background(ReelColors.PlaceholderBg)
-        ) {
+        Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(CardShape).background(ReelColors.PlaceholderBg)) {
             WaveformPlaceholder(Modifier.fillMaxSize())
             if (item.coverVideoPath != null && item.coverThumbKey != null) {
-                VideoThumbImage(
-                    path = item.coverVideoPath,
-                    cacheKey = item.coverThumbKey,
-                    modifier = Modifier.fillMaxSize()
-                )
+                VideoThumbImage(item.coverVideoPath, item.coverThumbKey, Modifier.fillMaxSize())
             }
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
+                    .align(Alignment.TopStart)
                     .padding(8.dp)
                     .background(Color(0xB30A0C12), RoundedCornerShape(10.dp))
                     .padding(horizontal = 7.dp, vertical = 3.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Folder, null, tint = ReelColors.Accent, modifier = Modifier.size(13.dp))
+                    Text(" ${item.videoCount}", color = ReelColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+            Box(modifier = Modifier.align(Alignment.TopEnd)) {
+                IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(34.dp)) {
                     Icon(
-                        imageVector = Icons.Rounded.Folder,
-                        contentDescription = null,
-                        tint = ReelColors.Accent,
-                        modifier = Modifier.size(13.dp)
+                        Icons.Rounded.MoreVert,
+                        contentDescription = "Folder options",
+                        tint = Color.White,
+                        modifier = Modifier.background(Color(0x800A0C12), CircleShape).padding(4.dp).size(16.dp)
                     )
-                    Text(
-                        text = " ${item.videoCount}",
-                        color = ReelColors.TextPrimary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                }
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }, containerColor = ReelColors.SurfaceElevated) {
+                    DropdownMenuItem(text = { Text("Rename Folder", color = ReelColors.TextPrimary) }, onClick = { menuExpanded = false; onRename() })
+                    DropdownMenuItem(text = { Text("Delete Folder", color = ReelColors.Danger) }, onClick = { menuExpanded = false; onDelete() })
                 }
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(
-            text = item.name,
-            color = ReelColors.TextPrimary,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 2.dp)
-        )
-        Text(
-            text = item.subtitleLabel,
-            color = ReelColors.TextSecondary,
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 2.dp)
-        )
+        Text(item.name, color = ReelColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 2.dp))
+        Text(item.subtitleLabel, color = ReelColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 2.dp))
     }
 }
 
@@ -125,6 +108,7 @@ fun VideoGridCard(
     selectionMode: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onShare: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -135,10 +119,7 @@ fun VideoGridCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(CardShape)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(bottom = 4.dp)
     ) {
         Box(
@@ -147,16 +128,10 @@ fun VideoGridCard(
                 .aspectRatio(1f)
                 .clip(CardShape)
                 .background(ReelColors.PlaceholderBg)
-                .then(
-                    if (selected) Modifier.border(2.5.dp, ReelColors.Accent, CardShape) else Modifier
-                )
+                .then(if (selected) Modifier.border(2.5.dp, ReelColors.Accent, CardShape) else Modifier)
         ) {
             WaveformPlaceholder(Modifier.fillMaxSize())
-            VideoThumbImage(
-                path = item.path,
-                cacheKey = item.thumbKey,
-                modifier = Modifier.fillMaxSize()
-            )
+            VideoThumbImage(item.path, item.thumbKey, Modifier.fillMaxSize())
             if (item.durationLabel.isNotEmpty()) {
                 Text(
                     text = item.durationLabel,
@@ -176,77 +151,31 @@ fun VideoGridCard(
                         .align(Alignment.TopStart)
                         .padding(8.dp)
                         .size(24.dp)
-                        .background(
-                            if (selected) ReelColors.Accent else Color(0x88000000),
-                            CircleShape
-                        ),
+                        .background(if (selected) ReelColors.Accent else Color(0x88000000), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (selected) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = "Selected",
-                            tint = Color(0xFF0A0C12),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    if (selected) Icon(Icons.Rounded.CheckCircle, "Selected", tint = Color(0xFF0A0C12), modifier = Modifier.size(20.dp))
                 }
             } else {
                 Box(modifier = Modifier.align(Alignment.TopEnd)) {
-                    IconButton(
-                        onClick = { menuExpanded = true },
-                        modifier = Modifier.size(34.dp)
-                    ) {
+                    IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(34.dp)) {
                         Icon(
-                            imageVector = Icons.Rounded.MoreVert,
+                            Icons.Rounded.MoreVert,
                             contentDescription = "File options",
                             tint = Color.White,
-                            modifier = Modifier
-                                .background(Color(0x800A0C12), CircleShape)
-                                .padding(4.dp)
-                                .size(16.dp)
+                            modifier = Modifier.background(Color(0x800A0C12), CircleShape).padding(4.dp).size(16.dp)
                         )
                     }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        containerColor = ReelColors.SurfaceElevated
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Rename", color = ReelColors.TextPrimary) },
-                            onClick = {
-                                menuExpanded = false
-                                onRename()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Delete", color = ReelColors.Danger) },
-                            onClick = {
-                                menuExpanded = false
-                                onDelete()
-                            }
-                        )
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }, containerColor = ReelColors.SurfaceElevated) {
+                        DropdownMenuItem(text = { Text("Share", color = ReelColors.TextPrimary) }, onClick = { menuExpanded = false; onShare() })
+                        DropdownMenuItem(text = { Text("Rename", color = ReelColors.TextPrimary) }, onClick = { menuExpanded = false; onRename() })
+                        DropdownMenuItem(text = { Text("Delete", color = ReelColors.Danger) }, onClick = { menuExpanded = false; onDelete() })
                     }
                 }
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(
-            text = item.displayName,
-            color = ReelColors.TextPrimary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 2.dp)
-        )
-        Text(
-            text = "${item.parentName} • ${item.modifiedLabel}",
-            color = ReelColors.TextSecondary,
-            fontSize = 11.5.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 2.dp)
-        )
+        Text(item.displayName, color = ReelColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 2.dp))
+        Text("${item.parentName} • ${item.modifiedLabel}", color = ReelColors.TextSecondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 2.dp))
     }
 }

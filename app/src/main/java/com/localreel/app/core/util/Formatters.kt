@@ -31,11 +31,8 @@ object Formatters {
         val h = totalSec / 3600L
         val m = (totalSec % 3600L) / 60L
         val s = totalSec % 60L
-        return if (h > 0L) {
-            String.format(Locale.US, "%d:%02d:%02d", h, m, s)
-        } else {
-            String.format(Locale.US, "%d:%02d", m, s)
-        }
+        return if (h > 0L) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+        else String.format(Locale.US, "%d:%02d", m, s)
     }
 
     fun formatSize(bytes: Long): String {
@@ -47,9 +44,13 @@ object Formatters {
         return String.format(Locale.US, "%.2f GB", mb / 1024.0)
     }
 
-    fun formatDate(epochMs: Long): String {
-        return dateFormatter.get()?.format(Date(epochMs)).orEmpty()
+    fun formatBitrate(bps: Int): String {
+        if (bps <= 0) return "—"
+        return if (bps >= 1_000_000) String.format(Locale.US, "%.2f Mbps", bps / 1_000_000.0)
+        else String.format(Locale.US, "%d kbps", bps / 1000)
     }
+
+    fun formatDate(epochMs: Long): String = dateFormatter.get()?.format(Date(epochMs)).orEmpty()
 
     fun indexBucket(name: String): Char {
         val first = name.trimStart().firstOrNull()?.uppercaseChar() ?: return '#'

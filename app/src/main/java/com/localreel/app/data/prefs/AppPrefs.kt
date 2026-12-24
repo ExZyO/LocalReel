@@ -25,6 +25,12 @@ class AppPrefs(context: Context) {
     private val _fillScreen = MutableStateFlow(prefs.getBoolean(KEY_FILL_SCREEN, false))
     val fillScreen: StateFlow<Boolean> = _fillScreen.asStateFlow()
 
+    private val _edgeGestures = MutableStateFlow(prefs.getBoolean(KEY_EDGE_GESTURES, true))
+    val edgeGestures: StateFlow<Boolean> = _edgeGestures.asStateFlow()
+
+    private val _volumeBoost = MutableStateFlow(prefs.getInt(KEY_VOLUME_BOOST, 0).coerceIn(0, 100))
+    val volumeBoost: StateFlow<Int> = _volumeBoost.asStateFlow()
+
     fun addRootFolder(path: String) {
         val next = _rootFolders.value + path
         prefs.edit().putStringSet(KEY_ROOTS, next).apply()
@@ -33,6 +39,13 @@ class AppPrefs(context: Context) {
 
     fun removeRootFolder(path: String) {
         val next = _rootFolders.value - path
+        prefs.edit().putStringSet(KEY_ROOTS, next).apply()
+        _rootFolders.value = next
+    }
+
+    fun replaceRootFolder(oldPath: String, newPath: String) {
+        if (oldPath !in _rootFolders.value) return
+        val next = (_rootFolders.value - oldPath) + newPath
         prefs.edit().putStringSet(KEY_ROOTS, next).apply()
         _rootFolders.value = next
     }
@@ -57,6 +70,17 @@ class AppPrefs(context: Context) {
         _fillScreen.value = enabled
     }
 
+    fun setEdgeGestures(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_EDGE_GESTURES, enabled).apply()
+        _edgeGestures.value = enabled
+    }
+
+    fun setVolumeBoost(percent: Int) {
+        val clamped = percent.coerceIn(0, 100)
+        prefs.edit().putInt(KEY_VOLUME_BOOST, clamped).apply()
+        _volumeBoost.value = clamped
+    }
+
     fun getLastOpenedDir(): String? = prefs.getString(KEY_LAST_DIR, null)
 
     fun setLastOpenedDir(path: String?) {
@@ -65,8 +89,7 @@ class AppPrefs(context: Context) {
         }.apply()
     }
 
-    private fun readRoots(): Set<String> =
-        prefs.getStringSet(KEY_ROOTS, emptySet())?.toSet().orEmpty()
+    private fun readRoots(): Set<String> = prefs.getStringSet(KEY_ROOTS, emptySet())?.toSet().orEmpty()
 
     private fun readSortOption(): SortOption {
         val saved = prefs.getString(KEY_SORT, SortOption.MODIFIED_DESC.name)
@@ -79,6 +102,8 @@ class AppPrefs(context: Context) {
         const val KEY_FLATTEN = "flatten_folders"
         const val KEY_LOOP = "loop_video"
         const val KEY_FILL_SCREEN = "fill_screen"
+        const val KEY_EDGE_GESTURES = "edge_gestures"
+        const val KEY_VOLUME_BOOST = "volume_boost"
         const val KEY_LAST_DIR = "last_opened_dir"
     }
 }

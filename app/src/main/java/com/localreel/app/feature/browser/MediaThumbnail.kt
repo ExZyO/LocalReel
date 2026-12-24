@@ -22,26 +22,24 @@ import java.io.File
 fun VideoThumbImage(
     path: String,
     cacheKey: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    sizePx: Int = 360,
+    enableCrossfade: Boolean = true
 ) {
     val context = LocalContext.current
-    val request = remember(path, cacheKey) {
+    val request = remember(path, cacheKey, sizePx, enableCrossfade) {
         ImageRequest.Builder(context)
             .data(File(path))
             .memoryCacheKey(cacheKey)
             .diskCacheKey(cacheKey)
-            .size(360, 360)
+            .size(sizePx, sizePx)
             .precision(Precision.INEXACT)
             .videoFramePercent(0.15)
-            .crossfade(true)
+            .crossfade(enableCrossfade)
             .build()
     }
-    AsyncImage(
-        model = request,
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = modifier
-    )
+    AsyncImage(model = request, contentDescription = null, contentScale = contentScale, modifier = modifier)
 }
 
 @Composable

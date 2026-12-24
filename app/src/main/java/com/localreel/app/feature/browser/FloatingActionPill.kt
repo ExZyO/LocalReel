@@ -54,66 +54,25 @@ fun FloatingActionPill(
 ) {
     var overflowOpen by remember { mutableStateOf(false) }
 
-    Surface(
-        modifier = modifier,
-        color = ReelColors.PillSurface,
-        shape = RoundedCornerShape(28.dp),
-        shadowElevation = 10.dp
-    ) {
+    Surface(modifier = modifier, color = ReelColors.PillSurface, shape = RoundedCornerShape(28.dp), shadowElevation = 10.dp) {
         if (selectionMode) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                IconButton(onClick = onToggleSelect) {
-                    Icon(Icons.Rounded.Close, "Exit select", tint = ReelColors.TextPrimary)
-                }
-                Text(
-                    text = "$selectedCount selected",
-                    color = ReelColors.TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 6.dp)
-                )
-                IconButton(onClick = onSelectAll) {
-                    Icon(Icons.Rounded.SelectAll, "Select all", tint = ReelColors.TextPrimary)
-                }
-                IconButton(
-                    onClick = onDeleteSelected,
-                    enabled = selectedCount > 0
-                ) {
-                    Icon(
-                        Icons.Rounded.Delete,
-                        "Delete selected",
-                        tint = if (selectedCount > 0) ReelColors.Danger else ReelColors.TextSecondary
-                    )
+            Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                IconButton(onClick = onToggleSelect) { Icon(Icons.Rounded.Close, "Exit select", tint = ReelColors.TextPrimary) }
+                Text("$selectedCount selected", color = ReelColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp))
+                IconButton(onClick = onSelectAll) { Icon(Icons.Rounded.SelectAll, "Select all", tint = ReelColors.TextPrimary) }
+                IconButton(onClick = onDeleteSelected, enabled = selectedCount > 0) {
+                    Icon(Icons.Rounded.Delete, "Delete selected", tint = if (selectedCount > 0) ReelColors.Danger else ReelColors.TextSecondary)
                 }
             }
         } else {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
+            Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 IconButton(onClick = onShufflePlay, enabled = hasVideos) {
-                    Icon(
-                        Icons.Rounded.Shuffle,
-                        "Shuffle vertical feed",
-                        tint = if (hasVideos) ReelColors.TextPrimary else ReelColors.TextSecondary
-                    )
+                    Icon(Icons.Rounded.Shuffle, "Shuffle vertical feed", tint = if (hasVideos) ReelColors.TextPrimary else ReelColors.TextSecondary)
                 }
                 IconButton(onClick = onPlayFeed, enabled = hasVideos) {
-                    Icon(
-                        Icons.Rounded.PlayArrow,
-                        "Play vertical feed",
-                        tint = if (hasVideos) ReelColors.Accent else ReelColors.TextSecondary,
-                        modifier = Modifier.size(28.dp)
-                    )
+                    Icon(Icons.Rounded.PlayArrow, "Play vertical feed", tint = if (hasVideos) ReelColors.Accent else ReelColors.TextSecondary, modifier = Modifier.size(28.dp))
                 }
-                IconButton(onClick = onToggleSearch) {
-                    Icon(Icons.Rounded.Search, "Search", tint = ReelColors.TextPrimary)
-                }
+                IconButton(onClick = onToggleSearch) { Icon(Icons.Rounded.Search, "Search", tint = ReelColors.TextPrimary) }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
@@ -121,52 +80,17 @@ fun FloatingActionPill(
                         .clickable(enabled = hasVideos, onClick = onToggleSelect)
                         .padding(horizontal = 12.dp, vertical = 7.dp)
                 ) {
-                    Text(
-                        text = "Select",
-                        color = if (hasVideos) ReelColors.TextPrimary else ReelColors.TextSecondary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                    Text("Select", color = if (hasVideos) ReelColors.TextPrimary else ReelColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
                 Box {
-                    IconButton(onClick = { overflowOpen = true }) {
-                        Icon(Icons.Rounded.MoreVert, "More options", tint = ReelColors.TextPrimary)
-                    }
-                    DropdownMenu(
-                        expanded = overflowOpen,
-                        onDismissRequest = { overflowOpen = false },
-                        containerColor = ReelColors.SurfaceElevated
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Sort by…", color = ReelColors.TextPrimary) },
-                            onClick = {
-                                overflowOpen = false
-                                onOpenSort()
-                            }
-                        )
+                    IconButton(onClick = { overflowOpen = true }) { Icon(Icons.Rounded.MoreVert, "More options", tint = ReelColors.TextPrimary) }
+                    DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }, containerColor = ReelColors.SurfaceElevated) {
+                        DropdownMenuItem(text = { Text("Sort by…", color = ReelColors.TextPrimary) }, onClick = { overflowOpen = false; onOpenSort() })
                         if (hasVideos) {
-                            DropdownMenuItem(
-                                text = { Text("Edit Custom Order", color = ReelColors.TextPrimary) },
-                                onClick = {
-                                    overflowOpen = false
-                                    onOpenCustomOrder()
-                                }
-                            )
+                            DropdownMenuItem(text = { Text("Edit Custom Order", color = ReelColors.TextPrimary) }, onClick = { overflowOpen = false; onOpenCustomOrder() })
                         }
-                        DropdownMenuItem(
-                            text = { Text("Manage Scanned Folders", color = ReelColors.TextPrimary) },
-                            onClick = {
-                                overflowOpen = false
-                                onManageFolders()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Rescan Storage", color = ReelColors.TextPrimary) },
-                            onClick = {
-                                overflowOpen = false
-                                onRescan()
-                            }
-                        )
+                        DropdownMenuItem(text = { Text("Manage Scanned Folders", color = ReelColors.TextPrimary) }, onClick = { overflowOpen = false; onManageFolders() })
+                        DropdownMenuItem(text = { Text("Rescan Storage", color = ReelColors.TextPrimary) }, onClick = { overflowOpen = false; onRescan() })
                     }
                 }
             }

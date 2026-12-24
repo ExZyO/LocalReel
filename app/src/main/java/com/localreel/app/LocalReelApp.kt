@@ -28,14 +28,8 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         return ImageLoader.Builder(context)
-            .components {
-                add(VideoFrameDecoder.Factory())
-            }
-            .memoryCache {
-                MemoryCache.Builder()
-                    .maxSizePercent(context, 0.18)
-                    .build()
-            }
+            .components { add(VideoFrameDecoder.Factory()) }
+            .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.18).build() }
             .diskCache {
                 DiskCache.Builder()
                     .directory(File(context.cacheDir, "video_thumbs"))

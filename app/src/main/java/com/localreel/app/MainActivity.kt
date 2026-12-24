@@ -56,11 +56,8 @@ class MainActivity : ComponentActivity() {
         )
 
         val app = application as LocalReelApp
-
         setContent {
-            LocalReelTheme {
-                LocalReelRoot(app = app)
-            }
+            LocalReelTheme { LocalReelRoot(app = app) }
         }
     }
 }
@@ -83,11 +80,9 @@ private fun LocalReelRoot(app: LocalReelApp) {
     }
 
     if (!hasAccess) {
-        PermissionGateScreen(
-            onGrantClick = {
-                context.startActivity(StorageAccess.buildManageAllFilesIntent(context))
-            }
-        )
+        PermissionGateScreen {
+            context.startActivity(StorageAccess.buildManageAllFilesIntent(context))
+        }
         return
     }
 
@@ -96,9 +91,7 @@ private fun LocalReelRoot(app: LocalReelApp) {
     )
 
     LaunchedEffect(Unit) {
-        if (app.prefs.rootFolders.value.isNotEmpty()) {
-            browserVm.triggerRescan()
-        }
+        if (app.prefs.rootFolders.value.isNotEmpty()) browserVm.triggerRescan()
     }
 
     val feedRequest = activeFeed
@@ -110,49 +103,27 @@ private fun LocalReelRoot(app: LocalReelApp) {
             onClose = { activeFeed = null }
         )
     } else {
-        BrowserScreen(
-            viewModel = browserVm,
-            onLaunchFeed = { activeFeed = it }
-        )
+        BrowserScreen(viewModel = browserVm, onLaunchFeed = { activeFeed = it })
     }
 }
 
 @Composable
 private fun PermissionGateScreen(onGrantClick: () -> Unit) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ReelColors.Background)
-            .padding(32.dp),
+        modifier = Modifier.fillMaxSize().background(ReelColors.Background).padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            imageVector = Icons.Rounded.FolderOpen,
-            contentDescription = null,
-            tint = ReelColors.Accent,
-            modifier = Modifier.size(64.dp)
-        )
+        Icon(Icons.Rounded.FolderOpen, null, tint = ReelColors.Accent, modifier = Modifier.size(64.dp))
         Spacer(Modifier.height(18.dp))
-        Text(
-            text = "All Files Access Required",
-            color = ReelColors.TextPrimary,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center
-        )
+        Text("All Files Access Required", color = ReelColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "Grant All Files Access so LocalReel can recursively scan your chosen folders and instantly rename or delete videos without system popups.",
-            color = ReelColors.TextSecondary,
-            fontSize = 14.sp,
-            textAlign = TextAlign.Center
+            "Grant All Files Access so LocalReel can recursively scan your chosen folders and instantly rename or delete videos without system popups.",
+            color = ReelColors.TextSecondary, fontSize = 14.sp, textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(24.dp))
-        Button(
-            onClick = onGrantClick,
-            colors = ButtonDefaults.buttonColors(containerColor = ReelColors.Accent)
-        ) {
+        Button(onClick = onGrantClick, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.Accent)) {
             Text("Grant Storage Access", color = ReelColors.Background, fontWeight = FontWeight.SemiBold)
         }
     }

@@ -28,11 +28,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.localreel.app.core.model.FolderItem
 import com.localreel.app.core.model.VideoItem
 import com.localreel.app.core.ui.CustomOrderDialog
 import com.localreel.app.core.ui.DeleteConfirmDialog
 import com.localreel.app.core.ui.ReelColors
-import com.localreel.app.core.ui.RenameVideoDialog
+import com.localreel.app.core.ui.RenameItemDialog
 import com.localreel.app.core.ui.SortPickerSheet
 
 @Composable
@@ -46,37 +47,13 @@ fun BrowserTopBar(
     onOpenSort: () -> Unit,
     onAddFolder: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (showBack) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = ReelColors.TextPrimary)
-            }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = ReelColors.TextPrimary) }
         }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = if (showBack) 2.dp else 6.dp)
-        ) {
-            Text(
-                text = title,
-                color = ReelColors.TextPrimary,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                color = ReelColors.TextSecondary,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        Column(modifier = Modifier.weight(1f).padding(horizontal = if (showBack) 2.dp else 6.dp)) {
+            Text(title, color = ReelColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = ReelColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         IconButton(onClick = onToggleFlatten) {
             Icon(
@@ -85,50 +62,24 @@ fun BrowserTopBar(
                 tint = if (flatten) ReelColors.Accent else ReelColors.TextSecondary
             )
         }
-        IconButton(onClick = onOpenSort) {
-            Icon(Icons.AutoMirrored.Rounded.Sort, "Sort", tint = ReelColors.TextPrimary)
-        }
-        IconButton(onClick = onAddFolder) {
-            Icon(Icons.Rounded.CreateNewFolder, "Add folder", tint = ReelColors.TextPrimary)
-        }
+        IconButton(onClick = onOpenSort) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort", tint = ReelColors.TextPrimary) }
+        IconButton(onClick = onAddFolder) { Icon(Icons.Rounded.CreateNewFolder, "Add folder", tint = ReelColors.TextPrimary) }
     }
 }
 
 @Composable
 fun EmptyFoldersState(onPickFolder: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.CreateNewFolder,
-            contentDescription = null,
-            tint = ReelColors.Accent,
-            modifier = Modifier.size(56.dp)
-        )
+    Column(modifier = Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Icon(Icons.Rounded.CreateNewFolder, null, tint = ReelColors.Accent, modifier = Modifier.size(56.dp))
         Spacer(Modifier.height(16.dp))
-        Text(
-            text = "Select a folder to scan",
-            color = ReelColors.TextPrimary,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center
-        )
+        Text("Select a folder to scan", color = ReelColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "LocalReel scans the folder and every subfolder inside it, keeping your folder structure intact and letting you swipe videos vertically.",
-            color = ReelColors.TextSecondary,
-            fontSize = 14.sp,
-            textAlign = TextAlign.Center
+            "LocalReel scans the folder and every subfolder inside it, keeping your folder structure intact and letting you swipe videos vertically.",
+            color = ReelColors.TextSecondary, fontSize = 14.sp, textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(22.dp))
-        Button(
-            onClick = onPickFolder,
-            colors = ButtonDefaults.buttonColors(containerColor = ReelColors.Accent)
-        ) {
+        Button(onClick = onPickFolder, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.Accent)) {
             Text("Choose Folder", color = ReelColors.Background, fontWeight = FontWeight.SemiBold)
         }
     }
@@ -142,71 +93,46 @@ fun BrowserDialogsHost(
     showManageFolders: Boolean,
     showFolderPicker: Boolean,
     showCustomOrder: Boolean,
-    renameTarget: VideoItem?,
-    deleteTargets: List<VideoItem>,
+    renameVideoTarget: VideoItem?,
+    renameFolderTarget: FolderItem?,
+    deleteVideoTargets: List<VideoItem>,
+    deleteFolderTarget: FolderItem?,
     onDismissSort: () -> Unit,
     onDismissManage: () -> Unit,
     onSwitchManageToPicker: () -> Unit,
     onDismissPicker: () -> Unit,
     onDismissCustomOrder: () -> Unit,
-    onDismissRename: () -> Unit,
-    onDismissDelete: () -> Unit
+    onDismissRenameVideo: () -> Unit,
+    onDismissRenameFolder: () -> Unit,
+    onDismissDeleteVideos: () -> Unit,
+    onDismissDeleteFolder: () -> Unit
 ) {
-    if (showSortSheet) {
-        SortPickerSheet(
-            current = state.sortOption,
-            onSelect = viewModel::setSortOption,
-            onDismiss = onDismissSort
-        )
-    }
-    if (showManageFolders) {
-        ManageFoldersDialog(
-            roots = state.rootFolders,
-            onAddNewClick = onSwitchManageToPicker,
-            onRemoveRoot = viewModel::removeRootFolder,
-            onDismiss = onDismissManage
-        )
-    }
+    if (showSortSheet) SortPickerSheet(state.sortOption, viewModel::setSortOption, onDismissSort)
+    if (showManageFolders) ManageFoldersDialog(state.rootFolders, onSwitchManageToPicker, viewModel::removeRootFolder, onDismissManage)
     if (showFolderPicker) {
-        StorageFolderPickerDialog(
-            repository = viewModel.repository,
-            onSelectFolder = { path ->
-                onDismissPicker()
-                viewModel.addRootFolder(path)
-            },
-            onDismiss = onDismissPicker
-        )
+        StorageFolderPickerDialog(viewModel.repository, { path -> onDismissPicker(); viewModel.addRootFolder(path) }, onDismissPicker)
     }
     if (showCustomOrder && state.snapshot.videos.isNotEmpty()) {
-        CustomOrderDialog(
-            videos = state.snapshot.videos,
-            onDismiss = onDismissCustomOrder,
-            onSave = { ordered ->
-                onDismissCustomOrder()
-                viewModel.saveCustomOrder(ordered)
-            }
-        )
+        CustomOrderDialog(state.snapshot.videos, onDismissCustomOrder) { ordered -> onDismissCustomOrder(); viewModel.saveCustomOrder(ordered) }
     }
-    renameTarget?.let { target ->
-        RenameVideoDialog(
-            currentName = target.name,
-            onDismiss = onDismissRename,
-            onConfirm = { newName ->
-                onDismissRename()
-                viewModel.renameVideo(target.path, newName)
-            }
-        )
+    renameVideoTarget?.let { target ->
+        RenameItemDialog("Rename video", target.name, onDismiss = onDismissRenameVideo) { newName ->
+            onDismissRenameVideo(); viewModel.renameVideo(target.path, newName)
+        }
     }
-    if (deleteTargets.isNotEmpty()) {
-        DeleteConfirmDialog(
-            count = deleteTargets.size,
-            singleName = deleteTargets.singleOrNull()?.name,
-            onDismiss = onDismissDelete,
-            onConfirm = {
-                val paths = deleteTargets.map { it.path }
-                onDismissDelete()
-                viewModel.deletePaths(paths)
-            }
-        )
+    renameFolderTarget?.let { folder ->
+        RenameItemDialog("Rename folder", folder.name, isFolder = true, onDismiss = onDismissRenameFolder) { newName ->
+            onDismissRenameFolder(); viewModel.renameFolder(folder.path, newName)
+        }
+    }
+    if (deleteVideoTargets.isNotEmpty()) {
+        DeleteConfirmDialog(deleteVideoTargets.size, deleteVideoTargets.singleOrNull()?.name, onDismiss = onDismissDeleteVideos) {
+            val paths = deleteVideoTargets.map { it.path }; onDismissDeleteVideos(); viewModel.deletePaths(paths)
+        }
+    }
+    deleteFolderTarget?.let { folder ->
+        DeleteConfirmDialog(1, folder.name, isFolder = true, onDismiss = onDismissDeleteFolder) {
+            onDismissDeleteFolder(); viewModel.deleteFolder(folder.path)
+        }
     }
 }

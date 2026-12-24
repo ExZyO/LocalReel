@@ -1,6 +1,7 @@
 package com.localreel.app.feature.player
 
 import android.content.Context
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.runtime.mutableStateMapOf
@@ -8,21 +9,24 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import com.localreel.app.core.model.MediaTechInfo
+import com.localreel.app.core.model.TrackChoice
+import com.localreel.app.core.util.Formatters
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import java.io.File
+import java.util.Locale
 
-/**
- * Hardware-decoder-safe 3-slot ExoPlayer pool (previous, current, next).
- * Uses Compose SnapshotStateMap so newly bound pages attach their TextureView immediately.
- */
 class ReelPlayerPool(private val context: Context) {
 
     private val boundPlayers = mutableStateMapOf<String, ExoPlayer>()
     private val idlePlayers = ArrayDeque<ExoPlayer>(MAX_PLAYERS)
+    private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var enhancerSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var released = false
 
     fun syncWindow(
@@ -30,25 +34,18 @@ class ReelPlayerPool(private val context: Context) {
         activePath: String?,
         shouldPlayActive: Boolean,
         loopEnabled: Boolean,
-        playbackSpeed: Float
+        playbackSpeed: Float,
+        isMuted: Boolean,
+        volumeBoostPercent: Int
     ) {
         if (released) return
         val repeatMode = if (loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
 
         val staleKeys = boundPlayers.keys.filterNot { it in windowPaths }
-        for (key in staleKeys) {
-            boundPlayers.remove(key)?.let { player ->
-                player.playWhenReady = false
-                player.clearVideoSurface()
-                player.stop()
-                player.clearMediaItems()
-                idlePlayers.addLast(player)
-            }
-        }
+        for (key in staleKeys) boundPlayers.remove(key)?.let { recycle(it) }
 
         for (path in windowPaths.take(MAX_PLAYERS)) {
-            val existing = boundPlayers[path]
-            val player = existing ?: acquireOrCreatePlayer().also { created ->
+            val player = boundPlayers[path] ?: acquireOrCreatePlayer().also { created ->
                 created.setMediaItem(MediaItem.fromUri(Uri.fromFile(File(path))))
                 created.prepare()
                 boundPlayers[path] = created
@@ -56,59 +53,140 @@ class ReelPlayerPool(private val context: Context) {
 
             player.repeatMode = repeatMode
             if (path == activePath) {
+                player.volume = if (isMuted) 0f else 1f
                 player.setPlaybackSpeed(playbackSpeed)
-                if (shouldPlayActive && player.playbackState == Player.STATE_ENDED) {
-                    player.seekTo(0L)
-                }
+                if (shouldPlayActive && player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
                 player.playWhenReady = shouldPlayActive
+                applyLoudnessBoost(player, if (isMuted) 0 else volumeBoostPercent)
             } else {
+                player.volume = 0f
                 player.setPlaybackSpeed(1f)
                 player.playWhenReady = false
-                if (player.currentPosition > 0L) {
-                    player.seekTo(0L)
-                }
+                if (player.currentPosition > 0L) player.seekTo(0L)
             }
         }
     }
 
     fun getBoundPlayer(path: String): ExoPlayer? = boundPlayers[path]
 
-    fun pauseAll() {
-        boundPlayers.values.forEach { it.playWhenReady = false }
-    }
+    fun pauseAll() { boundPlayers.values.forEach { it.playWhenReady = false } }
 
     fun evict(path: String): Long {
         val player = boundPlayers.remove(path) ?: return 0L
         val pos = player.currentPosition.coerceAtLeast(0L)
-        player.playWhenReady = false
-        player.clearVideoSurface()
-        player.stop()
-        player.clearMediaItems()
-        idlePlayers.addLast(player)
+        recycle(player)
         return pos
     }
 
     fun releaseAll() {
         released = true
+        releaseEnhancer()
         boundPlayers.values.forEach { runCatching { it.release() } }
         boundPlayers.clear()
-        while (idlePlayers.isNotEmpty()) {
-            runCatching { idlePlayers.removeFirst().release() }
+        while (idlePlayers.isNotEmpty()) runCatching { idlePlayers.removeFirst().release() }
+    }
+
+    fun reopenIfNeeded() { released = false }
+
+    fun getTracks(player: ExoPlayer?, trackType: Int): List<TrackChoice> {
+        player ?: return emptyList()
+        val result = ArrayList<TrackChoice>()
+        player.currentTracks.groups.forEachIndexed { gIdx, group ->
+            if (group.type != trackType) return@forEachIndexed
+            for (tIdx in 0 until group.length) {
+                if (!group.isTrackSupported(tIdx)) continue
+                val fmt = group.getTrackFormat(tIdx)
+                val lang = fmt.language?.let { Locale.forLanguageTag(it).displayLanguage }?.ifBlank { null }
+                val rawLabel = fmt.label?.ifBlank { null }
+                val spec = when (trackType) {
+                    C.TRACK_TYPE_AUDIO -> buildList {
+                        fmt.sampleMimeType?.substringAfter("/")?.uppercase(Locale.ROOT)?.let(::add)
+                        if (fmt.channelCount > 0) add("${fmt.channelCount}ch")
+                        if (fmt.sampleRate > 0) add("${fmt.sampleRate / 1000}kHz")
+                    }.joinToString(" • ")
+                    else -> fmt.sampleMimeType?.substringAfter("/")?.uppercase(Locale.ROOT).orEmpty()
+                }
+                val title = listOfNotNull(rawLabel ?: lang, spec.ifBlank { null })
+                    .joinToString(" — ")
+                    .ifBlank { "Track ${result.size + 1}" }
+                result += TrackChoice(gIdx, tIdx, title, group.isTrackSelected(tIdx))
+            }
+        }
+        return result
+    }
+
+    fun selectTrack(player: ExoPlayer?, trackType: Int, choice: TrackChoice?) {
+        player ?: return
+        val builder = player.trackSelectionParameters.buildUpon().clearOverridesOfType(trackType)
+        if (choice == null) {
+            builder.setTrackTypeDisabled(trackType, true)
+        } else {
+            val group = player.currentTracks.groups.getOrNull(choice.groupIndex) ?: return
+            builder.setTrackTypeDisabled(trackType, false)
+            builder.addOverride(TrackSelectionOverride(group.mediaTrackGroup, choice.trackIndex))
+        }
+        player.trackSelectionParameters = builder.build()
+    }
+
+    @OptIn(UnstableApi::class)
+    fun extractMediaInfo(player: ExoPlayer?): MediaTechInfo {
+        val v = player?.videoFormat
+        val a = player?.audioFormat
+        val res = if (v != null && v.width > 0 && v.height > 0) "${v.width} × ${v.height}" else "—"
+        val fps = if (v != null && v.frameRate > 0f) String.format(Locale.US, "%.2f fps", v.frameRate) else "—"
+        val vCodec = v?.codecs ?: v?.sampleMimeType?.substringAfter("/")?.uppercase(Locale.ROOT) ?: "—"
+        val aCodec = a?.codecs ?: a?.sampleMimeType?.substringAfter("/")?.uppercase(Locale.ROOT) ?: "—"
+        val aSpec = buildList {
+            if (a != null && a.sampleRate > 0) add("${a.sampleRate} Hz")
+            if (a != null && a.channelCount > 0) add("${a.channelCount} ch")
+        }.joinToString(" • ").ifBlank { "—" }
+
+        return MediaTechInfo(
+            res, fps, vCodec, Formatters.formatBitrate(v?.bitrate ?: -1),
+            aCodec, aSpec, Formatters.formatBitrate(a?.bitrate ?: -1)
+        )
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun applyLoudnessBoost(player: ExoPlayer, boostPercent: Int) {
+        val sessionId = player.audioSessionId
+        if (boostPercent <= 0 || sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) {
+            loudnessEnhancer?.let { runCatching { it.enabled = false } }
+            return
+        }
+        runCatching {
+            if (loudnessEnhancer == null || enhancerSessionId != sessionId) {
+                releaseEnhancer()
+                loudnessEnhancer = LoudnessEnhancer(sessionId)
+                enhancerSessionId = sessionId
+            }
+            loudnessEnhancer?.setTargetGain((boostPercent * 15).coerceIn(0, 1500))
+            loudnessEnhancer?.enabled = true
         }
     }
 
-    fun reopenIfNeeded() {
-        released = false
+    private fun releaseEnhancer() {
+        loudnessEnhancer?.let { runCatching { it.release() } }
+        loudnessEnhancer = null
+        enhancerSessionId = C.AUDIO_SESSION_ID_UNSET
+    }
+
+    private fun recycle(player: ExoPlayer) {
+        player.playWhenReady = false
+        player.clearVideoSurface()
+        player.stop()
+        player.clearMediaItems()
+        idlePlayers.addLast(player)
     }
 
     @OptIn(UnstableApi::class)
     private fun acquireOrCreatePlayer(): ExoPlayer {
-        if (idlePlayers.isNotEmpty()) {
-            return idlePlayers.removeFirst()
-        }
+        if (idlePlayers.isNotEmpty()) return idlePlayers.removeFirst()
+
         val renderersFactory = NextRenderersFactory(context.applicationContext)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
+            .setEnableAudioFloatOutput(true)
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(1_500, 8_000, 250, 500)
@@ -124,6 +202,7 @@ class ReelPlayerPool(private val context: Context) {
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
+            .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
             .experimentalSetDynamicSchedulingEnabled(true)
             .build()
     }

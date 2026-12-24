@@ -59,3 +59,22 @@ data class FeedLaunchRequest(
     val flatten: Boolean,
     val searchQuery: String
 )
+
+@Immutable
+data class TrackChoice(
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val label: String,
+    val selected: Boolean
+)
+
+@Immutable
+data class MediaTechInfo(
+    val resolution: String,
+    val frameRate: String,
+    val videoCodec: String,
+    val videoBitrate: String,
+    val audioCodec: String,
+    val audioSpec: String,
+    val audioBitrate: String
+)

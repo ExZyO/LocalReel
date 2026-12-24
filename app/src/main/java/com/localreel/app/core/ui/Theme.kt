@@ -33,8 +33,5 @@ private val LocalReelColorScheme = darkColorScheme(
 
 @Composable
 fun LocalReelTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = LocalReelColorScheme,
-        content = content
-    )
+    MaterialTheme(colorScheme = LocalReelColorScheme, content = content)
 }

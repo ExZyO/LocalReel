@@ -57,49 +57,19 @@ fun ManageFoldersDialog(
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (roots.isEmpty()) {
-                    Text(
-                        text = "No folders selected yet. Add any folder to scan it and all of its subfolders.",
-                        color = ReelColors.TextSecondary,
-                        fontSize = 14.sp
-                    )
+                    Text("No folders selected yet. Add any folder to scan it and all of its subfolders.", color = ReelColors.TextSecondary, fontSize = 14.sp)
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
                         items(roots.sorted(), key = { it }) { path ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Folder,
-                                    contentDescription = null,
-                                    tint = ReelColors.Accent,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Folder, null, tint = ReelColors.Accent, modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = File(path).name.ifEmpty { path },
-                                        color = ReelColors.TextPrimary,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = path,
-                                        color = ReelColors.TextSecondary,
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Text(File(path).name.ifEmpty { path }, color = ReelColors.TextPrimary, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(path, color = ReelColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 IconButton(onClick = { onRemoveRoot(path) }) {
-                                    Icon(
-                                        Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Remove folder",
-                                        tint = ReelColors.Danger
-                                    )
+                                    Icon(Icons.Rounded.DeleteOutline, "Remove folder", tint = ReelColors.Danger)
                                 }
                             }
                         }
@@ -109,32 +79,22 @@ fun ManageFoldersDialog(
         },
         confirmButton = {
             TextButton(onClick = onAddNewClick) {
-                Icon(Icons.Rounded.Add, contentDescription = null, tint = ReelColors.Accent, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Add, null, tint = ReelColors.Accent, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Add Folder", color = ReelColors.Accent, fontWeight = FontWeight.SemiBold)
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Done", color = ReelColors.TextSecondary)
-            }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Done", color = ReelColors.TextSecondary) } }
     )
 }
 
 @Composable
-fun StorageFolderPickerDialog(
-    repository: VideoRepository,
-    onSelectFolder: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
+fun StorageFolderPickerDialog(repository: VideoRepository, onSelectFolder: (String) -> Unit, onDismiss: () -> Unit) {
     val storageRoot = remember { StorageAccess.rootStoragePath() }
     var browsingDir by remember { mutableStateOf(storageRoot) }
     var subDirs by remember { mutableStateOf<List<StorageDirItem>>(emptyList()) }
 
-    LaunchedEffect(browsingDir) {
-        subDirs = repository.listSubdirectories(browsingDir)
-    }
+    LaunchedEffect(browsingDir) { subDirs = repository.listSubdirectories(browsingDir) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -142,27 +102,14 @@ fun StorageFolderPickerDialog(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (browsingDir != storageRoot) {
-                    IconButton(
-                        onClick = { browsingDir = File(browsingDir).parent ?: storageRoot },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Parent folder",
-                            tint = ReelColors.TextPrimary
-                        )
+                    IconButton(onClick = { browsingDir = File(browsingDir).parent ?: storageRoot }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Parent folder", tint = ReelColors.TextPrimary)
                     }
                     Spacer(Modifier.width(6.dp))
                 }
                 Column {
                     Text("Pick Folder to Scan", color = ReelColors.TextPrimary, fontSize = 17.sp)
-                    Text(
-                        text = browsingDir.removePrefix(storageRoot).ifEmpty { "Internal Storage" },
-                        color = ReelColors.TextSecondary,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Text(browsingDir.removePrefix(storageRoot).ifEmpty { "Internal Storage" }, color = ReelColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         },
@@ -171,49 +118,18 @@ fun StorageFolderPickerDialog(
                 HorizontalDivider(color = ReelColors.PlaceholderWave)
                 Spacer(Modifier.height(6.dp))
                 if (subDirs.isEmpty()) {
-                    Text(
-                        text = "No subfolders here. Tap \"Scan This Folder\" to include all videos inside.",
-                        color = ReelColors.TextSecondary,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(vertical = 16.dp)
-                    )
+                    Text("No subfolders here. Tap \"Scan This Folder\" to include all videos inside.", color = ReelColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp))
                 } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 340.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
+                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         items(subDirs, key = { it.path }) { item ->
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { browsingDir = item.path }
-                                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                                modifier = Modifier.fillMaxWidth().clickable { browsingDir = item.path }.padding(vertical = 10.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    Icons.Rounded.Folder,
-                                    contentDescription = null,
-                                    tint = ReelColors.Accent,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                                Icon(Icons.Rounded.Folder, null, tint = ReelColors.Accent, modifier = Modifier.size(22.dp))
                                 Spacer(Modifier.width(12.dp))
-                                Text(
-                                    text = item.name,
-                                    color = ReelColors.TextPrimary,
-                                    fontSize = 14.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (item.childDirCount > 0) {
-                                    Text(
-                                        text = "${item.childDirCount}",
-                                        color = ReelColors.TextSecondary,
-                                        fontSize = 12.sp
-                                    )
-                                }
+                                Text(item.name, color = ReelColors.TextPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                if (item.childDirCount > 0) Text("${item.childDirCount}", color = ReelColors.TextSecondary, fontSize = 12.sp)
                             }
                         }
                     }
@@ -221,14 +137,8 @@ fun StorageFolderPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSelectFolder(browsingDir) }) {
-                Text("Scan This Folder", color = ReelColors.Accent, fontWeight = FontWeight.SemiBold)
-            }
+            TextButton(onClick = { onSelectFolder(browsingDir) }) { Text("Scan This Folder", color = ReelColors.Accent, fontWeight = FontWeight.SemiBold) }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = ReelColors.TextSecondary)
-            }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = ReelColors.TextSecondary) } }
     )
 }

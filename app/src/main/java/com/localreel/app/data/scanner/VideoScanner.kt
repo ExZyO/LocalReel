@@ -42,11 +42,7 @@ class VideoScanner(private val dao: VideoDao) {
                         val size = file.length()
                         val prev = existing[path]
 
-                        if (prev != null &&
-                            prev.lastModified == modified &&
-                            prev.sizeBytes == size &&
-                            prev.rootPath == rootPath
-                        ) {
+                        if (prev != null && prev.lastModified == modified && prev.sizeBytes == size && prev.rootPath == rootPath) {
                             return@forEach
                         }
 
@@ -81,8 +77,7 @@ class VideoScanner(private val dao: VideoDao) {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(path)
-            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                ?.toLongOrNull() ?: 0L
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
         } catch (_: Throwable) {
             0L
         } finally {

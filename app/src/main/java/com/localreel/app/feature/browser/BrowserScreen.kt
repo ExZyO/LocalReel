@@ -21,14 +21,15 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -39,19 +40,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.localreel.app.core.model.FeedLaunchRequest
+import com.localreel.app.core.model.FolderItem
 import com.localreel.app.core.model.VideoItem
 import com.localreel.app.core.ui.ReelColors
 import com.localreel.app.core.util.Formatters
+import com.localreel.app.core.util.StorageAccess
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BrowserScreen(
-    viewModel: BrowserViewModel,
-    onLaunchFeed: (FeedLaunchRequest) -> Unit
-) {
+fun BrowserScreen(viewModel: BrowserViewModel, onLaunchFeed: (FeedLaunchRequest) -> Unit) {
+    val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val gridState = rememberLazyGridState()
     val snackbarHost = remember { SnackbarHostState() }
@@ -61,25 +64,21 @@ fun BrowserScreen(
     var showManageFolders by remember { mutableStateOf(false) }
     var showFolderPicker by remember { mutableStateOf(false) }
     var showCustomOrder by remember { mutableStateOf(false) }
-    var renameTarget by remember { mutableStateOf<VideoItem?>(null) }
-    var deleteTargets by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+    var renameVideoTarget by remember { mutableStateOf<VideoItem?>(null) }
+    var renameFolderTarget by remember { mutableStateOf<FolderItem?>(null) }
+    var deleteVideoTargets by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+    var deleteFolderTarget by remember { mutableStateOf<FolderItem?>(null) }
 
-    LaunchedEffect(Unit) {
-        viewModel.messages.collect { snackbarHost.showSnackbar(it) }
-    }
+    LaunchedEffect(Unit) { viewModel.messages.collect { snackbarHost.showSnackbar(it) } }
 
     val canNavigateBack = state.snapshot.currentDir != null || state.selectionMode || state.searchVisible
     BackHandler(enabled = canNavigateBack) { viewModel.navigateUp() }
 
     val letterIndexMap = remember(state.snapshot.folders, state.snapshot.videos) {
         val map = HashMap<Char, Int>(32)
-        state.snapshot.folders.forEachIndexed { i, f ->
-            map.putIfAbsent(Formatters.indexBucket(f.name), i)
-        }
+        state.snapshot.folders.forEachIndexed { i, f -> map.putIfAbsent(Formatters.indexBucket(f.name), i) }
         val offset = state.snapshot.folders.size
-        state.snapshot.videos.forEachIndexed { i, v ->
-            map.putIfAbsent(Formatters.indexBucket(v.displayName), offset + i)
-        }
+        state.snapshot.videos.forEachIndexed { i, v -> map.putIfAbsent(Formatters.indexBucket(v.displayName), offset + i) }
         map
     }
 
@@ -101,12 +100,7 @@ fun BrowserScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHost) }
     ) { _ ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(ReelColors.Background)
-                .windowInsetsPadding(WindowInsets.statusBars)
-        ) {
+        Box(modifier = Modifier.fillMaxSize().background(ReelColors.Background).windowInsetsPadding(WindowInsets.statusBars)) {
             Column(modifier = Modifier.fillMaxSize()) {
                 BrowserTopBar(
                     title = state.snapshot.title,
@@ -119,14 +113,6 @@ fun BrowserScreen(
                     onAddFolder = { showFolderPicker = true }
                 )
 
-                if (state.isScanning) {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = ReelColors.Accent,
-                        trackColor = ReelColors.Surface
-                    )
-                }
-
                 if (state.searchVisible) {
                     OutlinedTextField(
                         value = state.searchQuery,
@@ -134,76 +120,68 @@ fun BrowserScreen(
                         singleLine = true,
                         placeholder = { Text("Filter videos…") },
                         trailingIcon = {
-                            IconButton(onClick = { viewModel.setSearchVisible(false) }) {
-                                Icon(Icons.Rounded.Close, "Close search")
-                            }
+                            IconButton(onClick = { viewModel.setSearchVisible(false) }) { Icon(Icons.Rounded.Close, "Close search") }
                         },
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
                     )
                 }
 
                 if (state.rootFolders.isEmpty()) {
                     EmptyFoldersState(onPickFolder = { showFolderPicker = true })
                 } else {
-                    BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        val columns = (maxWidth / 164.dp).toInt().coerceAtLeast(2)
+                    PullToRefreshBox(
+                        isRefreshing = state.isScanning,
+                        onRefresh = viewModel::triggerRescan,
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    ) {
+                        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                            val columns = (maxWidth / 164.dp).toInt().coerceAtLeast(2)
 
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(columns),
-                            state = gridState,
-                            contentPadding = PaddingValues(start = 14.dp, end = 28.dp, top = 8.dp, bottom = 108.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            items(
-                                items = state.snapshot.folders,
-                                key = { "folder:${it.path}" },
-                                contentType = { "folder" }
-                            ) { folder ->
-                                FolderGridCard(
-                                    item = folder,
-                                    onClick = { viewModel.openFolder(folder.path) }
-                                )
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(columns),
+                                state = gridState,
+                                contentPadding = PaddingValues(start = 14.dp, end = 28.dp, top = 8.dp, bottom = 108.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                items(state.snapshot.folders, key = { "folder:${it.path}" }, contentType = { "folder" }) { folder ->
+                                    FolderGridCard(
+                                        item = folder,
+                                        onClick = { viewModel.openFolder(folder.path) },
+                                        onRename = { renameFolderTarget = folder },
+                                        onDelete = { deleteFolderTarget = folder }
+                                    )
+                                }
+
+                                items(state.snapshot.videos, key = { "video:${it.path}" }, contentType = { "video" }) { video ->
+                                    VideoGridCard(
+                                        item = video,
+                                        selected = video.path in state.selectedPaths,
+                                        selectionMode = state.selectionMode,
+                                        onClick = {
+                                            if (state.selectionMode) viewModel.toggleSelectPath(video.path)
+                                            else viewModel.buildFeedLaunch(clickedVideo = video, onReady = onLaunchFeed)
+                                        },
+                                        onLongClick = { viewModel.toggleSelectPath(video.path) },
+                                        onShare = { StorageAccess.shareVideo(context, video.path) },
+                                        onRename = { renameVideoTarget = video },
+                                        onDelete = { deleteVideoTargets = listOf(video) }
+                                    )
+                                }
                             }
 
-                            items(
-                                items = state.snapshot.videos,
-                                key = { "video:${it.path}" },
-                                contentType = { "video" }
-                            ) { video ->
-                                VideoGridCard(
-                                    item = video,
-                                    selected = video.path in state.selectedPaths,
-                                    selectionMode = state.selectionMode,
-                                    onClick = {
-                                        if (state.selectionMode) {
-                                            viewModel.toggleSelectPath(video.path)
-                                        } else {
-                                            viewModel.buildFeedLaunch(clickedVideo = video, onReady = onLaunchFeed)
-                                        }
+                            if (state.snapshot.folders.size + state.snapshot.videos.size > 6) {
+                                AlphabetFastScroller(
+                                    activeChar = activeChar,
+                                    onSelectChar = { ch ->
+                                        val target = letterIndexMap[ch] ?: return@AlphabetFastScroller
+                                        scope.launch { gridState.scrollToItem(target) }
                                     },
-                                    onLongClick = { viewModel.toggleSelectPath(video.path) },
-                                    onRename = { renameTarget = video },
-                                    onDelete = { deleteTargets = listOf(video) }
+                                    modifier = Modifier.align(Alignment.CenterEnd).padding(bottom = 84.dp)
                                 )
                             }
-                        }
-
-                        if (state.snapshot.folders.size + state.snapshot.videos.size > 6) {
-                            AlphabetFastScroller(
-                                activeChar = activeChar,
-                                onSelectChar = { ch ->
-                                    val target = letterIndexMap[ch] ?: return@AlphabetFastScroller
-                                    scope.launch { gridState.scrollToItem(target) }
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .padding(bottom = 84.dp)
-                            )
                         }
                     }
                 }
@@ -219,40 +197,28 @@ fun BrowserScreen(
                     onToggleSearch = { viewModel.setSearchVisible(!state.searchVisible) },
                     onToggleSelect = viewModel::toggleSelectionMode,
                     onSelectAll = viewModel::selectAllVisible,
-                    onDeleteSelected = {
-                        deleteTargets = state.snapshot.videos.filter { it.path in state.selectedPaths }
-                    },
+                    onDeleteSelected = { deleteVideoTargets = state.snapshot.videos.filter { it.path in state.selectedPaths } },
                     onOpenSort = { showSortSheet = true },
                     onOpenCustomOrder = { showCustomOrder = true },
                     onManageFolders = { showManageFolders = true },
                     onRescan = viewModel::triggerRescan,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(bottom = 14.dp)
+                    modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 14.dp)
                 )
             }
         }
     }
 
     BrowserDialogsHost(
-        state = state,
-        viewModel = viewModel,
-        showSortSheet = showSortSheet,
-        showManageFolders = showManageFolders,
-        showFolderPicker = showFolderPicker,
-        showCustomOrder = showCustomOrder,
-        renameTarget = renameTarget,
-        deleteTargets = deleteTargets,
+        state, viewModel, showSortSheet, showManageFolders, showFolderPicker, showCustomOrder,
+        renameVideoTarget, renameFolderTarget, deleteVideoTargets, deleteFolderTarget,
         onDismissSort = { showSortSheet = false },
         onDismissManage = { showManageFolders = false },
-        onSwitchManageToPicker = {
-            showManageFolders = false
-            showFolderPicker = true
-        },
+        onSwitchManageToPicker = { showManageFolders = false; showFolderPicker = true },
         onDismissPicker = { showFolderPicker = false },
         onDismissCustomOrder = { showCustomOrder = false },
-        onDismissRename = { renameTarget = null },
-        onDismissDelete = { deleteTargets = emptyList() }
+        onDismissRenameVideo = { renameVideoTarget = null },
+        onDismissRenameFolder = { renameFolderTarget = null },
+        onDismissDeleteVideos = { deleteVideoTargets = emptyList() },
+        onDismissDeleteFolder = { deleteFolderTarget = null }
     )
 }

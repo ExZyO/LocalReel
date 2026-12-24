@@ -1,10 +1,8 @@
 # LocalReel
 
-Fast, offline Android local video browser and TikTok-style vertical player built with Kotlin, Jetpack Compose, Media3 (ExoPlayer), NextLib (FFmpeg fallback), Coil 3, and Room (WAL).
+Fast, offline Android local video browser and TikTok-style vertical reel player built with Kotlin, Jetpack Compose, Media3 (ExoPlayer), NextLib (FFmpeg fallback), Coil 3, and Room (WAL).
 
-## Build APK with GitHub Actions
-1. Create a new GitHub repository and upload all files from this archive to the repo root (preserving `.github/workflows/build-apk.yml`).
-2. Open the **Actions** tab on GitHub -> **Build LocalReel APK**.
-3. Download the built artifact when green:
-   - `LocalReel-Release-APKs`: R8-optimized `arm64-v8a`, `armeabi-v7a`, and `universal` APKs ready to install.
-   - `LocalReel-Debug-APK`: Debug APK.
+## Highlights (v1.1.0)
+- **Studio-Grade Audio & Video:** 32-bit float PCM output, NextLib FFmpeg codec fallback, seamless frame-rate matching, 3-slot hardware-safe player pool, zero-flash thumbnail handoff, loudness boost up to +15 dB, and audio/subtitle track switching.
+- **Smooth 120Hz Gestures & Animations:** Spring-animated pause/seek/2x indicators, TikTok-style sticky Clear Display (2-finger spread/pinch or horizontal swipe) with true Immersive Mode, toggleable left/right edge brightness & volume swipes, and a 120Hz expanding scrubber bar.
+- **Full File & Folder Control:** Direct storage scanning, remembers last opened folder, pull-to-refresh rescan, folder & video rename/delete, multi-select batch delete, Share, Media Info, custom ordering, and A–Z fast scroller.

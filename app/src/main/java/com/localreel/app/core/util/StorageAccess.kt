@@ -1,7 +1,9 @@
 package com.localreel.app.core.util
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
@@ -10,6 +12,8 @@ import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.File
 
 object StorageAccess {
 
@@ -42,11 +46,29 @@ object StorageAccess {
 
     fun syncMediaStore(context: Context, paths: List<String>) {
         if (paths.isEmpty()) return
-        MediaScannerConnection.scanFile(
-            context.applicationContext,
-            paths.toTypedArray(),
-            null,
-            null
-        )
+        MediaScannerConnection.scanFile(context.applicationContext, paths.toTypedArray(), null, null)
+    }
+
+    fun shareVideo(context: Context, path: String) {
+        val file = File(path)
+        if (!file.exists()) return
+        runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "video/*"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share video").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    fun findActivity(context: Context): Activity? {
+        var ctx: Context? = context
+        while (ctx is ContextWrapper) {
+            if (ctx is Activity) return ctx
+            ctx = ctx.baseContext
+        }
+        return null
     }
 }

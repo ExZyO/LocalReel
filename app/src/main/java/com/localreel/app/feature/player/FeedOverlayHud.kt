@@ -21,20 +21,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,46 +61,49 @@ fun FeedOverlayHud(
     index: Int,
     totalCount: Int,
     sortOption: SortOption,
-    isPaused: Boolean,
-    isSpeedBoosted: Boolean,
     playbackSpeed: Float,
+    isMuted: Boolean,
     loopEnabled: Boolean,
     fillScreen: Boolean,
     positionMs: Long,
     durationMs: Long,
+    isScrubbing: Boolean,
     onBack: () -> Unit,
     onOpenSort: () -> Unit,
     onToggleFill: () -> Unit,
+    onToggleMute: () -> Unit,
     onToggleLoop: () -> Unit,
     onCycleSpeed: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
-    onSeekTo: (Long) -> Unit,
+    onOpenTracks: () -> Unit,
+    onOpenAudioBoost: () -> Unit,
+    onOpenInfo: () -> Unit,
+    onShare: () -> Unit,
+    onScrubStart: (Float) -> Unit,
+    onScrubMove: (Float) -> Unit,
+    onScrubEnd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
+
     Box(modifier = modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(listOf(Color(0xAA000000), Color.Transparent))
-                )
+                .background(Brush.verticalGradient(listOf(Color(0xAA000000), Color.Transparent)))
                 .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White)
-            }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White) }
             Text(
                 text = "${index + 1} / $totalCount",
                 color = Color.White,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .background(Color(0x66000000), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                modifier = Modifier.background(Color(0x66000000), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 4.dp)
             )
             Spacer(Modifier.weight(1f))
             Row(
@@ -111,42 +119,16 @@ fun FeedOverlayHud(
                 Text(sortOption.label, color = Color.White, fontSize = 12.sp)
             }
             IconButton(onClick = onToggleFill) {
-                Icon(
-                    Icons.Rounded.AspectRatio,
-                    contentDescription = "Fit or Fill",
-                    tint = if (fillScreen) ReelColors.Accent else Color.White
-                )
+                Icon(Icons.Rounded.AspectRatio, "Fit or Fill", tint = if (fillScreen) ReelColors.Accent else Color.White)
             }
-        }
-
-        if (isPaused) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(68.dp)
-                    .background(Color(0x88000000), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Rounded.PlayArrow,
-                    contentDescription = "Paused",
-                    tint = Color.White,
-                    modifier = Modifier.size(40.dp)
-                )
-            }
-        } else if (isSpeedBoosted) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(top = 56.dp)
-                    .background(Color(0xB3000000), RoundedCornerShape(18.dp))
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(Icons.Rounded.FastForward, null, tint = ReelColors.Accent, modifier = Modifier.size(18.dp))
-                Text("2.0x speed", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Box {
+                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = Color.White) }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = ReelColors.SurfaceElevated) {
+                    DropdownMenuItem(text = { Text("Audio & Subtitles", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onOpenTracks() })
+                    DropdownMenuItem(text = { Text("Volume Boost & Gestures", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onOpenAudioBoost() })
+                    DropdownMenuItem(text = { Text("Media Info", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onOpenInfo() })
+                    DropdownMenuItem(text = { Text("Share Video", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onShare() })
+                }
             }
         }
 
@@ -156,120 +138,58 @@ fun FeedOverlayHud(
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(end = 10.dp, bottom = 92.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            RailActionButton(
+                icon = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                label = if (isMuted) "Muted" else "Sound",
+                tint = if (isMuted) ReelColors.Danger else Color.White,
+                onClick = onToggleMute
+            )
             RailActionButton(
                 icon = if (loopEnabled) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                 label = if (loopEnabled) "Loop" else "Next",
                 tint = if (loopEnabled) ReelColors.Accent else Color.White,
                 onClick = onToggleLoop
             )
-            RailActionButton(
-                icon = Icons.Rounded.Speed,
-                label = "${playbackSpeed}x",
-                tint = if (playbackSpeed != 1f) ReelColors.Accent else Color.White,
-                onClick = onCycleSpeed
-            )
-            RailActionButton(
-                icon = Icons.Rounded.Edit,
-                label = "Rename",
-                tint = Color.White,
-                onClick = onRename
-            )
-            RailActionButton(
-                icon = Icons.Rounded.Delete,
-                label = "Delete",
-                tint = ReelColors.Danger,
-                onClick = onDelete
-            )
+            RailActionButton(Icons.Rounded.Speed, "${playbackSpeed}x", if (playbackSpeed != 1f) ReelColors.Accent else Color.White, onCycleSpeed)
+            RailActionButton(Icons.Rounded.Edit, "Rename", Color.White, onRename)
+            RailActionButton(Icons.Rounded.Delete, "Delete", ReelColors.Danger, onDelete)
         }
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))
-                )
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(start = 14.dp, end = 14.dp, bottom = 10.dp, top = 20.dp)
         ) {
-            Text(
-                text = video.displayName,
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(end = 68.dp)
-            )
-            Text(
-                text = "${video.parentName} • ${video.modifiedLabel} • ${video.sizeLabel}",
-                color = Color(0xCCFFFFFF),
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(end = 68.dp)
-            )
+            Text(video.displayName, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 68.dp))
+            Text("${video.parentName} • ${video.modifiedLabel} • ${video.sizeLabel}", color = Color(0xCCFFFFFF), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 68.dp))
             Spacer(Modifier.height(4.dp))
 
-            val safeDuration = durationMs.coerceAtLeast(1L)
-            val fraction = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = Formatters.formatDuration(positionMs).ifEmpty { "0:00" },
-                    color = Color.White,
-                    fontSize = 11.sp
-                )
-                Slider(
-                    value = fraction,
-                    onValueChange = { onSeekTo((it * safeDuration).toLong()) },
-                    colors = SliderDefaults.colors(
-                        thumbColor = ReelColors.Accent,
-                        activeTrackColor = ReelColors.Accent,
-                        inactiveTrackColor = Color(0x55FFFFFF)
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 8.dp)
-                )
-                Text(
-                    text = Formatters.formatDuration(durationMs).ifEmpty { video.durationLabel.ifEmpty { "0:00" } },
-                    color = Color(0xCCFFFFFF),
-                    fontSize = 11.sp
-                )
+            val safeDur = durationMs.coerceAtLeast(1L)
+            val fraction = (positionMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(Formatters.formatDuration(positionMs).ifEmpty { "0:00" }, color = Color.White, fontSize = 11.sp)
+                ReelScrubberBar(fraction, isScrubbing, onScrubStart, onScrubMove, onScrubEnd, Modifier.weight(1f).padding(horizontal = 10.dp))
+                Text(Formatters.formatDuration(durationMs).ifEmpty { video.durationLabel.ifEmpty { "0:00" } }, color = Color(0xCCFFFFFF), fontSize = 11.sp)
             }
         }
     }
 }
 
 @Composable
-private fun RailActionButton(
-    icon: ImageVector,
-    label: String,
-    tint: Color,
-    onClick: () -> Unit
-) {
+private fun RailActionButton(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 4.dp)
+        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 6.dp, vertical = 3.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .background(Color(0x73000000), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+        Box(modifier = Modifier.size(40.dp).background(Color(0x73000000), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, label, tint = tint, modifier = Modifier.size(21.dp))
         }
         Spacer(Modifier.height(2.dp))
-        Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
     }
 }
