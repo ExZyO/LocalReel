@@ -1,0 +1,249 @@
+package com.localreel.app.feature.network
+
+import androidx.compose.runtime.Immutable
+import com.hierynomus.msfscc.FileAttributes
+import com.hierynomus.protocol.commons.EnumWithValue
+import com.hierynomus.security.bc.BCSecurityProvider
+import com.hierynomus.smbj.SMBClient
+import com.hierynomus.smbj.SmbConfig
+import com.hierynomus.smbj.auth.AuthenticationContext
+import com.hierynomus.smbj.auth.NtlmAuthenticator
+import com.hierynomus.smbj.share.DiskShare
+import com.localreel.app.core.model.VideoItem
+import com.localreel.app.feature.media.StorageAnalyzer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Credentials
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.w3c.dom.Element
+import java.io.ByteArrayInputStream
+import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import javax.xml.parsers.DocumentBuilderFactory
+
+@Immutable
+data class NetworkFolderEntry(val name: String, val relativePath: String)
+
+@Immutable
+data class NetworkDirectoryListing(
+    val currentPath: String,
+    val folders: List<NetworkFolderEntry>,
+    val videos: List<VideoItem>
+)
+
+/**
+ * SMB2/SMB3 (via SMBJ 0.15.0 + BouncyCastle) and WebDAV (RFC 4918 PROPFIND via OkHttp) browser.
+ */
+object NetworkMediaClient {
+
+    private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "mov", "avi", "m4v", "ts", "m2ts", "3gp", "flv", "wmv", "mpg", "mpeg")
+    private val AUDIO_EXTS = setOf("mp3", "flac", "m4a", "aac", "opus", "ogg", "wav", "wma", "alac", "aiff", "mka")
+    private const val PROPFIND_BODY = """<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/><D:getcontentlength/><D:getlastmodified/></D:prop></D:propfind>"""
+
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+    }
+
+    internal fun buildSmbConfig(): SmbConfig = SmbConfig.builder()
+        .withSecurityProvider(BCSecurityProvider())
+        .withAuthenticators(listOf(NtlmAuthenticator.Factory()))
+        .withMultiProtocolNegotiate(true)
+        .withTimeout(15, TimeUnit.SECONDS)
+        .withSoTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    internal fun buildAuthContext(server: NetworkServer): AuthenticationContext = when {
+        server.username.isBlank() -> AuthenticationContext.guest()
+        else -> AuthenticationContext(server.username, server.password.toCharArray(), server.domain.ifBlank { null })
+    }
+
+    fun buildBasicAuthHeader(server: NetworkServer): String? =
+        if (server.username.isNotBlank() || server.password.isNotBlank()) {
+            Credentials.basic(server.username, server.password, Charsets.UTF_8)
+        } else null
+
+    fun buildWebDavUrl(server: NetworkServer, relativePath: String): String {
+        val rawBase = server.host.trim().trimEnd('/')
+        val base = if (rawBase.startsWith("http://", true) || rawBase.startsWith("https://", true)) rawBase else "https://$rawBase"
+        val fullRel = listOf(server.basePath, relativePath)
+            .flatMap { it.replace('\\', '/').split('/') }
+            .filter { it.isNotBlank() }
+            .joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+        return if (fullRel.isEmpty()) "$base/" else "$base/$fullRel"
+    }
+
+    suspend fun listDirectory(server: NetworkServer, relativePath: String): Result<NetworkDirectoryListing> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                when (server.protocol) {
+                    NetworkProtocol.SMB -> listSmbDirectory(server, relativePath)
+                    NetworkProtocol.WEBDAV -> listWebDavDirectory(server, relativePath)
+                }
+            }
+        }
+
+    private fun listSmbDirectory(server: NetworkServer, relativePath: String): NetworkDirectoryListing {
+        require(server.share.isNotBlank()) { "SMB share name is required" }
+        val cleanRel = relativePath.replace('\\', '/').trim('/')
+        val smbDir = listOf(server.basePath, cleanRel).filter { it.isNotBlank() }.joinToString("\\").replace('/', '\\')
+        val folders = ArrayList<NetworkFolderEntry>()
+        val files = ArrayList<VideoItem>()
+
+        SMBClient(buildSmbConfig()).use { client ->
+            val conn = if (server.port > 0) client.connect(server.host, server.port) else client.connect(server.host)
+            conn.use { c ->
+                c.authenticate(buildAuthContext(server)).use { session ->
+                    val share = session.connectShare(server.share) as? DiskShare
+                        ?: error("Share '${server.share}' is not a disk share")
+                    share.use { ds ->
+                        for (entry in ds.list(smbDir)) {
+                            val name = entry.fileName.orEmpty()
+                            if (name.isBlank() || name == "." || name == ".." || name.startsWith(".")) continue
+                            val childRel = if (cleanRel.isEmpty()) name else "$cleanRel/$name"
+                            val isDir = EnumWithValue.EnumUtils.isSet(entry.fileAttributes, FileAttributes.FILE_ATTRIBUTE_DIRECTORY)
+                            if (isDir) {
+                                folders += NetworkFolderEntry(name, childRel)
+                            } else if (isSupportedMedia(name)) {
+                                files += buildRemoteVideoItem(
+                                    server = server,
+                                    relativePath = childRel,
+                                    fileName = name,
+                                    sizeBytes = entry.endOfFile.coerceAtLeast(0L),
+                                    lastModified = runCatching { entry.lastWriteTime.toEpochMillis() }.getOrDefault(0L),
+                                    order = files.size
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return NetworkDirectoryListing(
+            currentPath = cleanRel,
+            folders = folders.sortedBy { it.name.lowercase(Locale.ROOT) },
+            videos = files.sortedBy { it.displayName.lowercase(Locale.ROOT) }
+        )
+    }
+
+    private fun listWebDavDirectory(server: NetworkServer, relativePath: String): NetworkDirectoryListing {
+        val cleanRel = relativePath.replace('\\', '/').trim('/')
+        val url = buildWebDavUrl(server, cleanRel).let { if (it.endsWith("/")) it else "$it/" }
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .header("Depth", "1")
+            .method("PROPFIND", PROPFIND_BODY.toRequestBody("application/xml; charset=utf-8".toMediaType()))
+        buildBasicAuthHeader(server)?.let { reqBuilder.header("Authorization", it) }
+
+        httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+            check(resp.code in 200..299 || resp.code == 207) { "WebDAV HTTP ${resp.code}: ${resp.message}" }
+            val xml = resp.body?.string().orEmpty()
+            return parseWebDavPropfind(server, cleanRel, url, xml)
+        }
+    }
+
+    internal fun parseWebDavPropfind(
+        server: NetworkServer,
+        currentRelPath: String,
+        requestedUrl: String,
+        xml: String
+    ): NetworkDirectoryListing {
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+        }
+        val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
+        val reqPathNorm = normalizeUrlPath(requestedUrl)
+
+        val folders = ArrayList<NetworkFolderEntry>()
+        val files = ArrayList<VideoItem>()
+        val responses = doc.getElementsByTagNameNS("*", "response")
+
+        for (i in 0 until responses.length) {
+            val el = responses.item(i) as? Element ?: continue
+            val href = firstTagText(el, "href")?.trim() ?: continue
+            val itemPathNorm = normalizeUrlPath(href)
+            if (itemPathNorm == reqPathNorm) continue
+
+            val name = itemPathNorm.substringAfterLast('/')
+            if (name.isBlank() || name.startsWith(".")) continue
+            val childRel = if (currentRelPath.isEmpty()) name else "$currentRelPath/$name"
+            val isDir = href.endsWith("/") || el.getElementsByTagNameNS("*", "collection").length > 0
+
+            if (isDir) {
+                folders += NetworkFolderEntry(name, childRel)
+            } else if (isSupportedMedia(name)) {
+                val size = firstTagText(el, "getcontentlength")?.trim()?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+                files += buildRemoteVideoItem(server, childRel, name, size, 0L, files.size)
+            }
+        }
+
+        return NetworkDirectoryListing(
+            currentPath = currentRelPath,
+            folders = folders.sortedBy { it.name.lowercase(Locale.ROOT) },
+            videos = files.sortedBy { it.displayName.lowercase(Locale.ROOT) }
+        )
+    }
+
+    private fun normalizeUrlPath(raw: String): String {
+        val pathOnly = runCatching { URI(raw).rawPath ?: raw }.getOrDefault(raw)
+        val decoded = runCatching { URLDecoder.decode(pathOnly, "UTF-8") }.getOrDefault(pathOnly)
+        return decoded.trimEnd('/').ifEmpty { "/" }
+    }
+
+    private fun firstTagText(parent: Element, localName: String): String? {
+        val nodes = parent.getElementsByTagNameNS("*", localName)
+        return if (nodes.length > 0) nodes.item(0)?.textContent else null
+    }
+
+    private fun isSupportedMedia(fileName: String): Boolean {
+        val ext = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        return ext in VIDEO_EXTS || ext in AUDIO_EXTS
+    }
+
+    private fun buildRemoteVideoItem(
+        server: NetworkServer,
+        relativePath: String,
+        fileName: String,
+        sizeBytes: Long,
+        lastModified: Long,
+        order: Int
+    ): VideoItem {
+        val display = fileName.substringBeforeLast('.').ifBlank { fileName }
+        val encodedPath = NetworkServerStore.encodePath(server, relativePath)
+        val tag = if (server.protocol == NetworkProtocol.SMB) "SMB" else "WebDAV"
+        return VideoItem(
+            path = encodedPath,
+            parentPath = "${server.protocol.scheme}:${server.id}",
+            parentName = server.name,
+            rootPath = "${server.protocol.scheme}:${server.id}",
+            name = fileName,
+            displayName = display,
+            lastModified = lastModified,
+            sizeBytes = sizeBytes,
+            durationMs = 0L,
+            customOrder = order,
+            lastPositionMs = 0L,
+            playCount = 0,
+            lastPlayedAt = 0L,
+            rating = 0,
+            sizeLabel = if (sizeBytes > 0L) StorageAnalyzer.formatBytes(sizeBytes) else tag,
+            durationLabel = "",
+            modifiedLabel = tag,
+            thumbKey = encodedPath,
+            isNew = false
+        )
+    }
+}
