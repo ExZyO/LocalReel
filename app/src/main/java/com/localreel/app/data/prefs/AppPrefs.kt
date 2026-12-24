@@ -31,6 +31,12 @@ class AppPrefs(context: Context) {
     private val _volumeBoost = MutableStateFlow(prefs.getInt(KEY_VOLUME_BOOST, 0).coerceIn(0, 100))
     val volumeBoost: StateFlow<Int> = _volumeBoost.asStateFlow()
 
+    private val _autoLevel = MutableStateFlow(prefs.getBoolean(KEY_AUTO_LEVEL, false))
+    val autoLevel: StateFlow<Boolean> = _autoLevel.asStateFlow()
+
+    private val _nightMode = MutableStateFlow(prefs.getBoolean(KEY_NIGHT_MODE, false))
+    val nightMode: StateFlow<Boolean> = _nightMode.asStateFlow()
+
     fun addRootFolder(path: String) {
         val next = _rootFolders.value + path
         prefs.edit().putStringSet(KEY_ROOTS, next).apply()
@@ -81,6 +87,16 @@ class AppPrefs(context: Context) {
         _volumeBoost.value = clamped
     }
 
+    fun setAutoLevel(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_LEVEL, enabled).apply()
+        _autoLevel.value = enabled
+    }
+
+    fun setNightMode(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NIGHT_MODE, enabled).apply()
+        _nightMode.value = enabled
+    }
+
     fun getLastOpenedDir(): String? = prefs.getString(KEY_LAST_DIR, null)
 
     fun setLastOpenedDir(path: String?) {
@@ -104,6 +120,8 @@ class AppPrefs(context: Context) {
         const val KEY_FILL_SCREEN = "fill_screen"
         const val KEY_EDGE_GESTURES = "edge_gestures"
         const val KEY_VOLUME_BOOST = "volume_boost"
+        const val KEY_AUTO_LEVEL = "auto_level"
+        const val KEY_NIGHT_MODE = "night_mode"
         const val KEY_LAST_DIR = "last_opened_dir"
     }
 }
