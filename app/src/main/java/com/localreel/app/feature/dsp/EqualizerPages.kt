@@ -117,7 +117,7 @@ fun DynamicsImportPage(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface)).padding(12.dp),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface).padding(12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             val icon = when (routeState.route) { AudioRouteType.SPEAKER -> Icons.Rounded.Speaker; AudioRouteType.USB_DAC -> Icons.Rounded.Usb; else -> Icons.Rounded.Headphones }
@@ -128,7 +128,7 @@ fun DynamicsImportPage(
             }
         }
 
-        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             DspSwitchRow("Per-Device Auto Profiles", "Save separate EQ & DSP per Speaker / Bluetooth / Wired / USB DAC.", perDevice, prefs::setPerDeviceProfiles)
             HorizontalDivider(color = ReelColors.PlaceholderWave)
             DspSwitchRow("Smart Auto-Skip Silence", "Speeds dead silence to 2.5x and snaps back on speech.", dsp.skipSilence) { on -> prefs.updateDsp { it.copy(skipSilence = on) } }
@@ -162,7 +162,7 @@ fun DynamicsImportPage(
             }
         }
 
-        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Poweramp & LocalReel Import / Export", color = ReelColors.Accent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
             Text("Import Poweramp Parametric/Graphic EQ (.json), Poweramp Backups (.poweramp-backup for ratings, history & bookmarks), or LocalReel backups.", color = ReelColors.TextSecondary, fontSize = 12.sp)
             Button(onClick = onImportClick, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.Accent), modifier = Modifier.fillMaxWidth()) {

@@ -96,6 +96,11 @@ fun VerticalFeedScreen(
     var capturingShot by remember { androidx.compose.runtime.mutableStateOf(false) }
     var pendingStepPosMs by remember(activeVideo?.path) { androidx.compose.runtime.mutableStateOf<Long?>(null) }
     val effectiveDsp = remember(dspSettings, activeVideo?.path, trackEqAssignments) { app.resolveDspForPath(activeVideo?.path) }
+    val activeStableKey = activeVideo?.path?.let { vm.stableKeyFor(it) }
+    val activeRule = remember(activeVideo?.path, request.sourceCategory, request.sourcePlaylistId, globalStartBegin, rulesMap) {
+        activeVideo?.let { app.playbackRules.resolveEffective(it.path, request.sourceCategory, globalStartBegin, request.sourcePlaylistId) }
+    }
+    var positionMs by remember(activeStableKey) { mutableLongStateOf(0L) }; var durationMs by remember(activeStableKey) { mutableLongStateOf(activeVideo?.durationMs ?: 0L) }
     DisposableEffect(app.castController, activeVideo?.path, positionMs) {
         app.castController.ensureInitialized()
         app.castController.onCastConnected = { playerPool.pauseAll(); activeVideo?.let { v -> app.castController.castVideo(v, positionMs) } }
@@ -104,11 +109,6 @@ fun VerticalFeedScreen(
         onDispose { }
     }
     LaunchedEffect(activeVideo?.path, castState.isCastingActive) { if (castState.isCastingActive) activeVideo?.let { app.castController.castVideo(it, 0L) } }
-    val activeStableKey = activeVideo?.path?.let { vm.stableKeyFor(it) }
-    val activeRule = remember(activeVideo?.path, request.sourceCategory, request.sourcePlaylistId, globalStartBegin, rulesMap) {
-        activeVideo?.let { app.playbackRules.resolveEffective(it.path, request.sourceCategory, globalStartBegin, request.sourcePlaylistId) }
-    }
-    var positionMs by remember(activeStableKey) { mutableLongStateOf(0L) }; var durationMs by remember(activeStableKey) { mutableLongStateOf(activeVideo?.durationMs ?: 0L) }
 
     val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val path = activeVideo?.path

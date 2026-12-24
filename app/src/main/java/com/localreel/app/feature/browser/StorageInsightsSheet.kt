@@ -148,8 +148,7 @@ private fun StorageOverviewTab(report: StorageReport, trashing: Boolean, onTrash
     LazyColumn(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "summary") {
             Row(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.SurfaceElevated)
-                    ).padding(12.dp),
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.SurfaceElevated).padding(12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 StatPill("Total", StorageAnalyzer.formatBytes(report.totalBytes))
@@ -244,8 +243,7 @@ private fun DuplicatesTab(
         LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(report.duplicateGroups, key = { it.hashHex }) { group ->
                 Column(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.SurfaceElevated)
-                        ).padding(10.dp),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.SurfaceElevated).padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text("${group.files.size} exact copies • ${StorageAnalyzer.formatBytes(group.sizeBytes)} each", color = ReelColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)

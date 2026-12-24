@@ -169,7 +169,6 @@ private fun ServerListContent(
         items(servers, key = { it.id }) { srv ->
             Row(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.SurfaceElevated)
-                    )
                     .clickable { onSelect(srv) }.padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
