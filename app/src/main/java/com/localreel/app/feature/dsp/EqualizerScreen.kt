@@ -53,7 +53,9 @@ fun EqualizerScreen(
     routeState: AudioRouteState,
     onRequestImportFile: () -> Unit = {},
     onNotify: (String) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    activeTrackPath: String? = null,
+    trackEqStore: PerTrackEqStore? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -62,6 +64,7 @@ fun EqualizerScreen(
     val perDevice by prefs.perDeviceProfiles.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     var showPresets by remember { mutableStateOf(false) }
+    val trackAssignments by (trackEqStore?.assignments ?: kotlinx.coroutines.flow.MutableStateFlow(emptyMap())).collectAsStateWithLifecycle()
 
     val curveDb = remember(dsp) { EqCurveMath.evaluateDsp(dsp) }
 
@@ -79,6 +82,14 @@ fun EqualizerScreen(
             }
         }
 
+        if (activeTrackPath != null && trackEqStore != null) {
+            val assigned = trackAssignments[activeTrackPath]
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
+                com.localreel.app.core.ui.FlatToggleChip(if (assigned == null) "Pin to Track" else "Track: $assigned ✕", assigned != null) {
+                    if (assigned == null) trackEqStore.assignPreset(activeTrackPath, dsp.presetName) else trackEqStore.clearTrack(activeTrackPath)
+                }
+            }
+        }
         HorizontalPager(state = pagerState, modifier = Modifier.weight(1f).fillMaxWidth()) { page ->
             val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
             Box(modifier = Modifier.fillMaxSize().reelPagerTransform(pageOffset)) {
