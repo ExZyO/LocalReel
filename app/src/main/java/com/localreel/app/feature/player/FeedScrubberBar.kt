@@ -65,6 +65,7 @@ fun ReelScrubberBar(
                 detectTapGestures { offset ->
                     val f = (offset.x / widthPx.toFloat()).coerceIn(0f, 1f)
                     latestStart(f)
+                    latestMove(f)
                     latestEnd()
                 }
             }

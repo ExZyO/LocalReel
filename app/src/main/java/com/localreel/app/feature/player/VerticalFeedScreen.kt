@@ -282,7 +282,7 @@ fun VerticalFeedScreen(
                         onScrubStart = { f -> vm.update { it.copy(scrubbingPosMs = (f * durationMs.coerceAtLeast(1L)).toLong()) } },
                         onScrubMove = { f -> val p = (f * durationMs.coerceAtLeast(1L)).toLong(); vm.update { it.copy(scrubbingPosMs = p) }; playerPool.seekPrecision(current.path, p, exactFrame = ui.scrubFineMode) },
                         onScrubFineModeChanged = { fine -> vm.update { it.copy(scrubFineMode = fine) }; if (fine) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
-                        onScrubEnd = { ui.scrubbingPosMs?.let { t -> playerPool.seekPrecision(current.path, t, true); positionMs = t }; vm.update { it.copy(scrubbingPosMs = null, scrubFineMode = false) } }
+                        onScrubEnd = { vm.state.value.scrubbingPosMs?.let { t -> playerPool.seekPrecision(current.path, t, true); positionMs = t }; vm.update { it.copy(scrubbingPosMs = null, scrubFineMode = false) } }
                     )
                 }
             }
