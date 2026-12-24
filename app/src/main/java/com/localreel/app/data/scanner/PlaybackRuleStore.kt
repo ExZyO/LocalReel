@@ -48,44 +48,7 @@ class PlaybackRuleStore(
         category: LibraryCategory?,
         globalStartFromBeginning: Boolean,
         playlistId: Long? = null
-    ): EffectivePlaybackRule {
-        val map = _rules.value
-        val chain = ArrayList<PlaybackRuleEntity>(6)
-
-        map[PlaybackRuleEntity.videoKey(videoPath)]?.let { chain += it }
-
-        if (!videoPath.startsWith("content://")) {
-            var dir: File? = File(videoPath).parentFile
-            var guard = 0
-            while (dir != null && guard++ < 16) {
-                map[PlaybackRuleEntity.folderKey(dir.absolutePath)]?.let { chain += it }
-                dir = dir.parentFile
-            }
-        }
-
-        if (playlistId != null) {
-            map[PlaybackRuleEntity.playlistKey(playlistId)]?.let { chain += it }
-        }
-        if (category != null) {
-            map[PlaybackRuleEntity.categoryKey(category.name)]?.let { chain += it }
-        }
-
-        val startMode = chain.firstOrNull { it.startFromBeginning != PlaybackRuleEntity.INHERIT }?.startFromBeginning
-        val startFromBeginning = when (startMode) {
-            PlaybackRuleEntity.FROM_BEGINNING -> true
-            PlaybackRuleEntity.RESUME -> false
-            else -> globalStartFromBeginning
-        }
-        val clipStart = chain.firstOrNull { it.clipStartMs >= 0L }?.clipStartMs
-        val clipEnd = chain.firstOrNull { it.clipEndMs > 0L }?.clipEndMs
-        val validEnd = if (clipEnd != null && clipEnd > (clipStart ?: 0L) + 300L) clipEnd else null
-
-        return EffectivePlaybackRule(
-            startFromBeginning = startFromBeginning,
-            clipStartMs = clipStart,
-            clipEndMs = validEnd
-        )
-    }
+    ): EffectivePlaybackRule = resolveFromMap(_rules.value, videoPath, category, globalStartFromBeginning, playlistId)
 
     suspend fun saveRule(
         targetKey: String,
@@ -149,6 +112,40 @@ class PlaybackRuleStore(
                 dao.deleteByKey(rule.targetKey)
                 dao.upsert(rule.copy(targetKey = "${rule.targetType}:$updatedPath"))
             }
+        }
+    }
+
+    companion object {
+        fun resolveFromMap(
+            map: Map<String, PlaybackRuleEntity>,
+            videoPath: String,
+            category: LibraryCategory?,
+            globalStartFromBeginning: Boolean,
+            playlistId: Long? = null
+        ): EffectivePlaybackRule {
+            val chain = ArrayList<PlaybackRuleEntity>(6)
+            map[PlaybackRuleEntity.videoKey(videoPath)]?.let { chain += it }
+            if (!videoPath.startsWith("content://") && !videoPath.startsWith("yt://") && !videoPath.startsWith("yta://")) {
+                var dir: File? = File(videoPath).parentFile
+                var guard = 0
+                while (dir != null && guard++ < 16) {
+                    map[PlaybackRuleEntity.folderKey(dir.absolutePath)]?.let { chain += it }
+                    dir = dir.parentFile
+                }
+            }
+            if (playlistId != null) map[PlaybackRuleEntity.playlistKey(playlistId)]?.let { chain += it }
+            if (category != null) map[PlaybackRuleEntity.categoryKey(category.name)]?.let { chain += it }
+
+            val startMode = chain.firstOrNull { it.startFromBeginning != PlaybackRuleEntity.INHERIT }?.startFromBeginning
+            val startFromBeginning = when (startMode) {
+                PlaybackRuleEntity.FROM_BEGINNING -> true
+                PlaybackRuleEntity.RESUME -> false
+                else -> globalStartFromBeginning
+            }
+            val clipStart = chain.firstOrNull { it.clipStartMs >= 0L }?.clipStartMs
+            val clipEnd = chain.firstOrNull { it.clipEndMs > 0L }?.clipEndMs
+            val validEnd = if (clipEnd != null && clipEnd > (clipStart ?: 0L) + 300L) clipEnd else null
+            return EffectivePlaybackRule(startFromBeginning, clipStart, validEnd)
         }
     }
 }

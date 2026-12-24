@@ -67,6 +67,7 @@ fun VerticalFeedScreen(
 
     val vm: PlayerViewModel = viewModel()
     LaunchedEffect(request) { vm.bindSession(request) }
+    LaunchedEffect(app) { app.streamErrors.collect { snackbarHost.showSnackbar(it) } }
     val ui by vm.state.collectAsStateWithLifecycle()
 
     val prefs = app.prefs; val repository = app.repository; val playerPool = app.playerPool

@@ -29,7 +29,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import com.localreel.app.feature.media.YouTubeStreamEngine
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
@@ -56,6 +60,7 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
         ReelPlayerPool(this).apply {
             onActivePlaybackEnded = { handleActiveTrackEnded() }
             onActiveStateEvent = { handleActivePlayerStateChanged() }
+            onStreamError = { msg -> _streamErrors.tryEmit(msg) }
         }
     }
 
@@ -70,6 +75,9 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
 
     private val _externalSkipToken = MutableStateFlow(0)
     val externalSkipToken: StateFlow<Int> = _externalSkipToken.asStateFlow()
+
+    private val _streamErrors = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val streamErrors: SharedFlow<String> = _streamErrors.asSharedFlow()
 
     private val _externalPlayToggleToken = MutableStateFlow(0)
     val externalPlayToggleToken: StateFlow<Int> = _externalPlayToggleToken.asStateFlow()
@@ -142,7 +150,7 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
         if (nextIdx == req.startIndex && delta != 0) return false
 
         // Save outgoing progress before switching (reset to 0 if track finished)
-        if (prevVideo != null && !req.fromVault && !prevVideo.path.startsWith("content://")) {
+        if (prevVideo != null && !req.fromVault && !prevVideo.path.startsWith("content://") && !YouTubeStreamEngine.isYouTubePath(prevVideo.path)) {
             val savePos = if (finishedPrevious) 0L else (playerPool.getBoundPlayer(prevVideo.path)?.currentPosition ?: 0L)
             appScope.launch { repository.saveProgress(prevVideo.path, savePos) }
         }
@@ -166,7 +174,7 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
         val startMs = rule.clipStartMs ?: 0L
         if (startMs > 0L) playerPool.seekPrecision(nextVideo.path, startMs, exactFrame = false)
 
-        if (!req.fromVault && !nextVideo.path.startsWith("content://")) {
+        if (!req.fromVault && !nextVideo.path.startsWith("content://") && !YouTubeStreamEngine.isYouTubePath(nextVideo.path)) {
             appScope.launch { repository.recordPlayStart(nextVideo.path) }
         }
 
@@ -189,7 +197,7 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
         if (!isFeedForeground) {
             val advanced = skipActiveQueue(1, finishedPrevious = true)
             if (!advanced) {
-                if (req != null && !req.fromVault && !video.path.startsWith("content://")) {
+                if (req != null && !req.fromVault && !video.path.startsWith("content://") && !YouTubeStreamEngine.isYouTubePath(video.path)) {
                     appScope.launch { repository.saveProgress(video.path, 0L) }
                 }
                 _isActivePlaying.value = false

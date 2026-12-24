@@ -1,10 +1,10 @@
 package com.localreel.app.feature.player
 
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -17,16 +17,20 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.CommandButton
+import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
+import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.localreel.app.LocalReelApp
 import com.localreel.app.MainActivity
 import com.localreel.app.R
 import com.localreel.app.core.util.Formatters
+import com.localreel.app.core.util.VaultCrypto
+import com.localreel.app.core.util.VaultMediaDataSource
 import com.localreel.app.feature.media.YouTubeStreamEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,13 +40,17 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * First-class Media3 MediaSessionService wrapping the active pooled ExoPlayer via ForwardingPlayer.
- * Delivers native Android 13+/One UI scrubbing seekbar, lockscreen & Bluetooth AVRCP controls,
- * Prev/Next queue navigation, embedded/video/YouTube artwork, and Loop + Stop CommandButtons.
+ * First-class Media3 MediaSessionService connected via MediaController:
+ * - Wraps the active pooled ExoPlayer in QueueForwardingPlayer
+ * - Pushes live artwork/metadata via Player.Listener.onMediaMetadataChanged (zero player-swap flicker)
+ * - Supports local, encrypted Vault (.lrv), embedded audio art, and YouTube thumbnails
+ * - Exposes Loop On/Off + Stop CommandButtons on Android 13+/One UI media controls
  */
 @OptIn(UnstableApi::class)
 class BackgroundPlaybackService : MediaSessionService() {
@@ -50,6 +58,7 @@ class BackgroundPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var idlePlayer: ExoPlayer? = null
     private var lastBoundExo: ExoPlayer? = null
+    private var activeForwarder: QueueForwardingPlayer? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var artJob: Job? = null
     private var cachedArtPath: String? = null
@@ -72,20 +81,11 @@ class BackgroundPlaybackService : MediaSessionService() {
         val callback = object : MediaSession.Callback {
             override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
                 val cmds = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
-                    .add(CMD_TOGGLE_LOOP)
-                    .add(CMD_STOP)
-                    .build()
-                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                    .setAvailableSessionCommands(cmds)
-                    .build()
+                    .add(CMD_TOGGLE_LOOP).add(CMD_STOP).build()
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(cmds).build()
             }
 
-            override fun onCustomCommand(
-                session: MediaSession,
-                controller: MediaSession.ControllerInfo,
-                customCommand: SessionCommand,
-                args: Bundle
-            ): ListenableFuture<SessionResult> {
+            override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
                 when (customCommand.customAction) {
                     ACTION_TOGGLE_LOOP -> { app.toggleLoopMode(); syncSession() }
                     ACTION_STOP -> { app.stopBackgroundPlayback(); stopSelf() }
@@ -94,7 +94,8 @@ class BackgroundPlaybackService : MediaSessionService() {
             }
         }
 
-        mediaSession = MediaSession.Builder(this, QueueForwardingPlayer(app, initialExo))
+        val forwarder = QueueForwardingPlayer(app, initialExo).also { activeForwarder = it }
+        mediaSession = MediaSession.Builder(this, forwarder)
             .setId("LocalReelMedia3Session")
             .setSessionActivity(openIntent)
             .setCallback(callback)
@@ -109,10 +110,7 @@ class BackgroundPlaybackService : MediaSessionService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         val app = application as LocalReelApp
-        if (app.currentPlayingVideo.value == null) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
+        if (app.currentPlayingVideo.value == null) { stopSelf(); return START_NOT_STICKY }
         syncSession()
         return START_NOT_STICKY
     }
@@ -120,8 +118,7 @@ class BackgroundPlaybackService : MediaSessionService() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         val app = application as LocalReelApp
         if (!app.isActivePlaying.value || app.currentPlayingVideo.value == null) {
-            app.stopBackgroundPlayback()
-            stopSelf()
+            app.stopBackgroundPlayback(); stopSelf()
         }
     }
 
@@ -130,7 +127,7 @@ class BackgroundPlaybackService : MediaSessionService() {
         artJob?.cancel(); serviceScope.cancel()
         mediaSession?.release(); mediaSession = null
         idlePlayer?.release(); idlePlayer = null
-        lastBoundExo = null
+        activeForwarder = null; lastBoundExo = null
         super.onDestroy()
     }
 
@@ -140,13 +137,17 @@ class BackgroundPlaybackService : MediaSessionService() {
         val activeExo = resolveActiveExo(app)
         if (activeExo != null && activeExo !== lastBoundExo) {
             lastBoundExo = activeExo
-            session.player = QueueForwardingPlayer(app, activeExo)
+            val nextForwarder = QueueForwardingPlayer(app, activeExo)
+            activeForwarder = nextForwarder
+            session.player = nextForwarder
         }
         val video = app.currentPlayingVideo.value
         if (video != null && video.path != cachedArtPath) {
-            cachedArtPath = video.path
-            cachedArtBytes = null
+            cachedArtPath = video.path; cachedArtBytes = null
+            activeForwarder?.notifyMetadataChanged()
             loadArtworkAsync(video.path, video.thumbKey)
+        } else {
+            activeForwarder?.notifyMetadataChanged()
         }
         session.setCustomLayout(buildCustomButtons(app.prefs.loopVideo.value))
     }
@@ -154,19 +155,15 @@ class BackgroundPlaybackService : MediaSessionService() {
     private fun resolveActiveExo(app: LocalReelApp): ExoPlayer? =
         app.currentPlayingVideo.value?.path?.let { app.playerPool.getBoundPlayer(it) }
 
-    private fun buildCustomButtons(loopEnabled: Boolean): List<CommandButton> {
-        val loopBtn = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+    private fun buildCustomButtons(loopEnabled: Boolean): List<CommandButton> = listOf(
+        CommandButton.Builder(CommandButton.ICON_UNDEFINED)
             .setCustomIconResId(if (loopEnabled) R.drawable.ic_notif_repeat_one else R.drawable.ic_notif_repeat_off)
             .setDisplayName(if (loopEnabled) "Loop: On" else "Loop: Off")
-            .setSessionCommand(CMD_TOGGLE_LOOP)
-            .build()
-        val stopBtn = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+            .setSessionCommand(CMD_TOGGLE_LOOP).build(),
+        CommandButton.Builder(CommandButton.ICON_UNDEFINED)
             .setCustomIconResId(R.drawable.ic_notif_close)
-            .setDisplayName("Stop")
-            .setSessionCommand(CMD_STOP)
-            .build()
-        return listOf(loopBtn, stopBtn)
-    }
+            .setDisplayName("Stop").setSessionCommand(CMD_STOP).build()
+    )
 
     private fun loadArtworkAsync(path: String, thumbKey: String) {
         artJob?.cancel()
@@ -180,50 +177,52 @@ class BackgroundPlaybackService : MediaSessionService() {
                 }
                 if (YouTubeStreamEngine.isYouTubePath(path)) return@withContext null
                 val r = MediaMetadataRetriever()
+                var vaultDs: VaultMediaDataSource? = null
                 try {
-                    if (path.startsWith("content://")) r.setDataSource(this@BackgroundPlaybackService, Uri.parse(path)) else r.setDataSource(path)
+                    when {
+                        path.endsWith(VaultCrypto.VAULT_EXT, true) -> {
+                            vaultDs = VaultMediaDataSource(this@BackgroundPlaybackService, File(path))
+                            r.setDataSource(vaultDs)
+                        }
+                        path.startsWith("content://") -> r.setDataSource(this@BackgroundPlaybackService, Uri.parse(path))
+                        else -> r.setDataSource(path)
+                    }
                     val embedded = r.embeddedPicture
                     if (embedded != null && embedded.isNotEmpty()) return@withContext embedded
                     if (!Formatters.isAudioOnly(path)) {
                         val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) r.getScaledFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 256, 256)
                         else r.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                        bmp?.let { b ->
-                            ByteArrayOutputStream().use { bos -> b.compress(Bitmap.CompressFormat.JPEG, 82, bos); bos.toByteArray() }
-                        }
+                        bmp?.let { b -> ByteArrayOutputStream().use { bos -> b.compress(Bitmap.CompressFormat.JPEG, 82, bos); bos.toByteArray() } }
                     } else null
-                } catch (_: Throwable) { null } finally { runCatching { r.release() } }
+                } catch (_: Throwable) { null } finally { runCatching { r.release() }; runCatching { vaultDs?.close() } }
             }
             if (bytes != null && cachedArtPath == path) {
                 cachedArtBytes = bytes
-                // Trigger metadata refresh on active MediaSession
-                mediaSession?.let { s ->
-                    val app = application as LocalReelApp
-                    resolveActiveExo(app)?.let { s.player = QueueForwardingPlayer(app, it) }
-                }
+                activeForwarder?.notifyMetadataChanged()
             }
         }
     }
 
-    private inner class QueueForwardingPlayer(
-        private val app: LocalReelApp,
-        wrapped: ExoPlayer
-    ) : ForwardingPlayer(wrapped) {
+    private inner class QueueForwardingPlayer(private val app: LocalReelApp, wrapped: ExoPlayer) : ForwardingPlayer(wrapped) {
+        private val listeners = CopyOnWriteArrayList<Player.Listener>()
+
+        override fun addListener(listener: Player.Listener) { listeners.addIfAbsent(listener); super.addListener(listener) }
+        override fun removeListener(listener: Player.Listener) { listeners.remove(listener); super.removeListener(listener) }
+
+        fun notifyMetadataChanged() {
+            val meta = mediaMetadata
+            listeners.forEach { runCatching { it.onMediaMetadataChanged(meta) } }
+        }
 
         override fun getAvailableCommands(): Player.Commands =
             super.getAvailableCommands().buildUpon()
-                .add(Player.COMMAND_SEEK_TO_NEXT)
-                .add(Player.COMMAND_SEEK_TO_PREVIOUS)
-                .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
-                .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-                .add(Player.COMMAND_GET_CURRENT_MEDIA_ITEM)
-                .add(Player.COMMAND_GET_METADATA)
-                .build()
+                .add(Player.COMMAND_SEEK_TO_NEXT).add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM).add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                .add(Player.COMMAND_GET_CURRENT_MEDIA_ITEM).add(Player.COMMAND_GET_METADATA).build()
 
         override fun getMediaMetadata(): MediaMetadata {
             val v = app.currentPlayingVideo.value
-            val builder = MediaMetadata.Builder()
-                .setTitle(v?.displayName ?: "LocalReel")
-                .setArtist(v?.parentName ?: "LocalReel")
+            val builder = MediaMetadata.Builder().setTitle(v?.displayName ?: "LocalReel").setArtist(v?.parentName ?: "LocalReel")
             cachedArtBytes?.let { builder.setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
             return builder.build()
         }
@@ -240,6 +239,7 @@ class BackgroundPlaybackService : MediaSessionService() {
 
     companion object {
         @Volatile private var activeInstance: BackgroundPlaybackService? = null
+        @Volatile private var controllerFuture: ListenableFuture<MediaController>? = null
         const val EXTRA_OPEN_PLAYER = "open_player"
         private const val ACTION_TOGGLE_LOOP = "com.localreel.app.session.TOGGLE_LOOP"
         private const val ACTION_STOP = "com.localreel.app.session.STOP"
@@ -247,11 +247,22 @@ class BackgroundPlaybackService : MediaSessionService() {
         private val CMD_STOP = SessionCommand(ACTION_STOP, Bundle.EMPTY)
 
         fun startOrUpdate(context: Context) {
+            val appCtx = context.applicationContext
+            if (controllerFuture == null) {
+                val token = SessionToken(appCtx, ComponentName(appCtx, BackgroundPlaybackService::class.java))
+                controllerFuture = MediaController.Builder(appCtx, token).buildAsync()
+            }
             val running = activeInstance
             if (running != null) { running.syncSession(); return }
-            runCatching { ContextCompat.startForegroundService(context, Intent(context, BackgroundPlaybackService::class.java)) }
+            runCatching { ContextCompat.startForegroundService(appCtx, Intent(appCtx, BackgroundPlaybackService::class.java)) }
         }
+
         fun syncIfRunning() { activeInstance?.syncSession() }
-        fun stop(context: Context) { runCatching { context.stopService(Intent(context, BackgroundPlaybackService::class.java)) } }
+
+        fun stop(context: Context) {
+            controllerFuture?.let { MediaController.releaseFuture(it) }
+            controllerFuture = null
+            runCatching { context.applicationContext.stopService(Intent(context.applicationContext, BackgroundPlaybackService::class.java)) }
+        }
     }
 }

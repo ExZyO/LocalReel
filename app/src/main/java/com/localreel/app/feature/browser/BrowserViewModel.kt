@@ -37,7 +37,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -61,6 +65,7 @@ data class BrowserUiState(
     val lowRatedCount: Int = 0, val recentCount: Int = 0, val longCount: Int = 0
 )
 
+@OptIn(FlowPreview::class)
 class BrowserViewModel(
     val repository: VideoRepository,
     val trashVault: TrashVaultRepository,
@@ -91,7 +96,8 @@ class BrowserViewModel(
         val viewPrefsFlow = combine(prefs.viewMode, combine(prefs.layoutMode, prefs.gridColumns) { l, c -> l to c }, prefs.sortOption, prefs.sortDescending, combine(prefs.showFileExt, prefs.showDurationBadge) { x, y -> x to y }) { vm, (lm, cols), s, desc, (ext, dur) ->
             ViewTuple(vm, lm, cols, s, desc, ext, dur)
         }
-        val controlFlow = combine(libraryHomeFlow, searchQueryFlow, shuffleSeedFlow) { h, q, seed -> Triple(h, q, seed) }
+        val debouncedSearch = searchQueryFlow.debounce { q -> if (q.isEmpty()) 0L else 100L }
+        val controlFlow = combine(libraryHomeFlow, debouncedSearch, shuffleSeedFlow) { h, q, seed -> Triple(h, q, seed) }
 
         combine(dataFlow, extraFlow, viewPrefsFlow, controlFlow) { data, extra, vp, (showHome, query, seed) ->
             val activePl = extra.activePlId?.let { id -> extra.playlists.firstOrNull { it.id == id } }
@@ -128,7 +134,7 @@ class BrowserViewModel(
                     longCount = data.entities.count { it.durationMs >= 5L * 60L * 1000L }
                 )
             }
-        }.launchIn(viewModelScope)
+        }.flowOn(Dispatchers.Default).launchIn(viewModelScope)
     }
 
     private fun setCurrentDir(path: String?) { currentDirFlow.value = path; prefs.setLastOpenedDir(path) }
@@ -155,12 +161,12 @@ class BrowserViewModel(
     fun saveAndLaunchYouTubePlaylist(extracted: ExtractedYouTubePlaylist, onReady: (FeedLaunchRequest) -> Unit) {
         viewModelScope.launch {
             val plId = playlistRepo.createPlaylist(extracted.title, extracted.items.map { "${it.path}|${it.displayName.replace("|", "-")}" })
-            _toasts.tryEmit(BrowserToast("Saved "${extracted.title}" (${extracted.items.size} streams)"))
+            _toasts.tryEmit(BrowserToast("Saved \"${extracted.title}\" (${extracted.items.size} streams)"))
             onReady(FeedLaunchRequest(extracted.items.toImmutableList(), 0, null, SortOption.CUSTOM, false, 1L, sourceCategory = LibraryCategory.PLAYLISTS, sourcePlaylistId = plId))
         }
     }
 
-    fun createPlaylist(name: String, paths: Collection<String> = emptyList()) { viewModelScope.launch { playlistRepo.createPlaylist(name, paths); clearSelection(); _toasts.tryEmit(BrowserToast("Created playlist "$name"")) } }
+    fun createPlaylist(name: String, paths: Collection<String> = emptyList()) { viewModelScope.launch { playlistRepo.createPlaylist(name, paths); clearSelection(); _toasts.tryEmit(BrowserToast("Created playlist \"$name\"")) } }
     fun addToPlaylist(pl: CustomPlaylistItem, paths: Collection<String>) { viewModelScope.launch { val n = playlistRepo.addVideos(pl.id, paths); clearSelection(); _toasts.tryEmit(BrowserToast("Added $n item(s) to ${pl.name}")) } }
     fun renamePlaylist(id: Long, name: String) { viewModelScope.launch { playlistRepo.renamePlaylist(id, name); _toasts.tryEmit(BrowserToast("Playlist renamed")) } }
     fun deletePlaylist(id: Long) { viewModelScope.launch { if (activePlaylistIdFlow.value == id) activePlaylistIdFlow.value = null; playlistRepo.deletePlaylist(id); _toasts.tryEmit(BrowserToast("Playlist deleted")) } }
@@ -194,10 +200,7 @@ class BrowserViewModel(
 
     fun updateSearchQuery(query: String) { searchQueryFlow.value = query }
     fun toggleSelectionMode() = _uiState.update { s -> if (s.selectionMode) s.copy(selectionMode = false, selectedPaths = persistentSetOf()) else s.copy(selectionMode = true) }
-    fun toggleSelectPath(path: String) = _uiState.update { s ->
-        val next = if (path in s.selectedPaths) s.selectedPaths - path else s.selectedPaths + path
-        s.copy(selectionMode = true, selectedPaths = next.toImmutableSet())
-    }
+    fun toggleSelectPath(path: String) = _uiState.update { s -> s.copy(selectionMode = true, selectedPaths = (if (path in s.selectedPaths) s.selectedPaths - path else s.selectedPaths + path).toImmutableSet()) }
     fun selectAllVisible() = _uiState.update { s -> s.copy(selectionMode = true, selectedPaths = s.snapshot.videos.map { it.path }.toImmutableSet()) }
     fun clearSelection() = _uiState.update { it.copy(selectionMode = false, selectedPaths = persistentSetOf()) }
 
@@ -211,10 +214,9 @@ class BrowserViewModel(
 
     fun renameFolder(oldPath: String, newName: String) {
         viewModelScope.launch {
-            repository.renameFolder(oldPath, newName).onSuccess { newPath ->
-                prefs.replaceRootFolder(oldPath, newPath); playbackRules.remapFolderPath(oldPath, newPath)
-                val cur = currentDirFlow.value
-                if (cur == oldPath) setCurrentDir(newPath) else if (cur?.startsWith("$oldPath${File.separator}") == true) setCurrentDir(newPath + cur.removePrefix(oldPath))
+            repository.renameFolder(oldPath, newName).onSuccess { np ->
+                prefs.replaceRootFolder(oldPath, np); playbackRules.remapFolderPath(oldPath, np)
+                val cur = currentDirFlow.value; if (cur == oldPath) setCurrentDir(np) else if (cur?.startsWith("$oldPath${File.separator}") == true) setCurrentDir(np + cur.removePrefix(oldPath))
                 _toasts.tryEmit(BrowserToast("Folder renamed"))
             }.onFailure { _toasts.tryEmit(BrowserToast(it.message ?: "Folder rename failed")) }
         }
@@ -222,10 +224,9 @@ class BrowserViewModel(
 
     fun deleteFolder(path: String) {
         viewModelScope.launch {
-            repository.deleteFolder(path).onSuccess { count ->
-                prefs.removeRootFolder(path)
-                val cur = currentDirFlow.value; if (cur == path || cur?.startsWith("$path${File.separator}") == true) setCurrentDir(null)
-                _toasts.tryEmit(BrowserToast("Deleted folder ($count files)"))
+            repository.deleteFolder(path).onSuccess { c ->
+                prefs.removeRootFolder(path); val cur = currentDirFlow.value; if (cur == path || cur?.startsWith("$path${File.separator}") == true) setCurrentDir(null)
+                _toasts.tryEmit(BrowserToast("Deleted folder ($c files)"))
             }.onFailure { _toasts.tryEmit(BrowserToast(it.message ?: "Folder delete failed")) }
         }
     }
@@ -251,8 +252,11 @@ class BrowserViewModel(
             val s = _uiState.value
             val effectiveSort = if (forceShuffle) SortOption.SHUFFLE else s.sortOption
             val seed = if (forceShuffle) System.currentTimeMillis() else s.shuffleSeed
-            val queue = if (clickedVideo != null && !forceShuffle && s.snapshot.videos.isNotEmpty()) s.snapshot.videos.toList()
-            else repository.buildPlaybackQueue(latestEntities, s.snapshot.category, s.snapshot.currentDir, s.viewMode, effectiveSort, s.sortDescending, s.searchQuery, seed, latestBookmarkPaths)
+            val queue = when {
+                s.activePlaylistId != null -> if (forceShuffle) s.snapshot.videos.shuffled(kotlin.random.Random(seed)) else s.snapshot.videos.toList()
+                clickedVideo != null && !forceShuffle && s.snapshot.videos.isNotEmpty() -> s.snapshot.videos.toList()
+                else -> repository.buildPlaybackQueue(latestEntities, s.snapshot.category, s.snapshot.currentDir, s.viewMode, effectiveSort, s.sortDescending, s.searchQuery, seed, latestBookmarkPaths)
+            }
             if (queue.isEmpty()) { _toasts.tryEmit(BrowserToast("No playable media here")); return@launch }
             val idx = clickedVideo?.let { t -> queue.indexOfFirst { it.path == t.path }.coerceAtLeast(0) } ?: 0
             onReady(FeedLaunchRequest(queue.toImmutableList(), idx, startPositionMs, effectiveSort, s.sortDescending, seed, sourceCategory = s.snapshot.category, sourcePlaylistId = s.activePlaylistId))

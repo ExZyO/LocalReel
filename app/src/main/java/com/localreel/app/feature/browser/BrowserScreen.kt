@@ -1,5 +1,6 @@
 package com.localreel.app.feature.browser
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -150,7 +151,8 @@ fun BrowserScreen(
         snackbarHost = { SnackbarHost(snackbarHost, modifier = Modifier.padding(bottom = bottomDockHeight + 52.dp)) }
     ) { _ ->
         Box(modifier = Modifier.fillMaxSize().background(ReelColors.Background).windowInsetsPadding(WindowInsets.statusBars)) {
-            Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { backdropOrigin = it.positionInRoot() }.drawWithContent { backdropLayer.record { this@drawWithContent.drawContent() }; drawLayer(backdropLayer) }) {
+            val blurEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { if (blurEnabled) backdropOrigin = it.positionInRoot() }.drawWithContent { if (blurEnabled && size.width > 0f && size.height > 0f) { backdropLayer.record { this@drawWithContent.drawContent() }; drawLayer(backdropLayer) } else drawContent() }) {
             AnimatedContent(
                 targetState = activeTab, label = "powerampTabMorph",
                 transitionSpec = { (fadeIn(tween(190)) + scaleIn(tween(210), initialScale = 0.94f)) togetherWith (fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 1.04f)) }
@@ -218,7 +220,7 @@ fun BrowserScreen(
                                         BrowserMediaContent(
                                             state, nowPlayingVideo?.path, gridState, listState, bottomDockHeight,
                                             canSwipeBack = tab == MainTab.SEARCH || !state.showLibraryHome, canSwipeEnterPlayer = nowPlayingVideo != null,
-                                            onPinchZoomStep = viewModel::pinchZoomStep,
+                                            onRefresh = viewModel::triggerRescan, onPinchZoomStep = viewModel::pinchZoomStep,
                                             onSwipeBackProgress = { dragExitProgress = it },
                                             onSwipeBackEnd = { commit -> dragExitProgress = 0f; if (commit) { if (tab == MainTab.SEARCH) { viewModel.updateSearchQuery(""); activeTab = MainTab.LIBRARY } else viewModel.navigateUp() } },
                                             onSwipeEnterPlayerProgress = onInteractiveEnterProgress, onSwipeEnterPlayerEnd = onInteractiveEnterEnd,

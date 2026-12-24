@@ -35,6 +35,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 object VaultThumbCache {
     private val cache = LruCache<String, ImageBitmap>(48)
@@ -45,8 +46,8 @@ object VaultThumbCache {
 
 object RemoteThumbCache {
     private val cache = LruCache<String, ImageBitmap>(64)
-    fun get(url: String): ImageBitmap? = cache.get(url)
-    fun put(url: String, bmp: ImageBitmap) { cache.put(url, bmp) }
+    fun get(key: String): ImageBitmap? = cache.get(key)
+    fun put(key: String, bmp: ImageBitmap) { cache.put(key, bmp) }
 }
 
 @Composable
@@ -60,15 +61,16 @@ fun VideoThumbImage(
 ) {
     val context = LocalContext.current
 
-    // 1. Remote HTTPS thumbnail (YouTube streams / playlists)
+    // 1. Remote HTTPS thumbnail (YouTube streams) with persistent disk cache + downscaled decode
     val remoteUrl = when {
         cacheKey.startsWith("https://") || cacheKey.startsWith("http://") -> cacheKey
         path.startsWith("https://") || path.startsWith("http://") -> path
         else -> null
     }
     if (remoteUrl != null) {
-        val remoteBmp by produceState<ImageBitmap?>(initialValue = RemoteThumbCache.get(remoteUrl), remoteUrl) {
-            if (value == null) value = fetchRemoteThumb(remoteUrl)?.also { RemoteThumbCache.put(remoteUrl, it) }
+        val memKey = "${remoteUrl}_$sizePx"
+        val remoteBmp by produceState<ImageBitmap?>(initialValue = RemoteThumbCache.get(memKey), remoteUrl, sizePx) {
+            if (value == null) value = fetchRemoteThumbCached(context, remoteUrl, sizePx)?.also { RemoteThumbCache.put(memKey, it) }
         }
         remoteBmp?.let { Image(bitmap = it, contentDescription = null, contentScale = contentScale, modifier = modifier) }
         return
@@ -85,7 +87,7 @@ fun VideoThumbImage(
         return
     }
 
-    // 3. Standard local video file
+    // 3. Local video file via Coil 3 VideoFrameDecoder
     val request = remember(path, cacheKey, sizePx, enableCrossfade) {
         ImageRequest.Builder(context)
             .data(File(path))
@@ -100,17 +102,38 @@ fun VideoThumbImage(
     AsyncImage(model = request, contentDescription = null, contentScale = contentScale, modifier = modifier)
 }
 
-private suspend fun fetchRemoteThumb(urlStr: String): ImageBitmap? = withContext(Dispatchers.IO) {
-    runCatching {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 8_000; readTimeout = 8_000; instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "LocalReel-Android")
-        }
-        try {
-            if (conn.responseCode !in 200..299) return@runCatching null
-            conn.inputStream.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
-        } finally { conn.disconnect() }
-    }.getOrNull()
+private suspend fun fetchRemoteThumbCached(context: Context, urlStr: String, maxDim: Int): ImageBitmap? =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val cacheDir = File(context.applicationContext.cacheDir, "yt_thumbs").apply { mkdirs() }
+            val hash = MessageDigest.getInstance("SHA-256").digest(urlStr.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
+            val diskFile = File(cacheDir, "$hash.jpg")
+
+            val bytes = if (diskFile.exists() && diskFile.length() > 128L) {
+                diskFile.readBytes()
+            } else {
+                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8_000; readTimeout = 8_000; instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "LocalReel-Android")
+                }
+                try {
+                    if (conn.responseCode !in 200..299) return@runCatching null
+                    conn.inputStream.use { it.readBytes() }.also { raw ->
+                        if (raw.size > 128) runCatching { diskFile.writeBytes(raw) }
+                    }
+                } finally { conn.disconnect() }
+            }
+            decodeDownscaled(bytes, maxDim)?.asImageBitmap()
+        }.getOrNull()
+    }
+
+private fun decodeDownscaled(bytes: ByteArray, maxDim: Int): Bitmap? {
+    val target = maxDim.coerceAtLeast(96)
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    var sample = 1
+    while (bounds.outWidth / sample > target * 2 || bounds.outHeight / sample > target * 2) sample *= 2
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
 }
 
 private suspend fun decodeEncryptedVaultThumb(context: Context, path: String, maxDim: Int): ImageBitmap? =

@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-val baseVersionName = "4.1.0"
+val baseVersionName = "4.2.0"
 val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
 
 android {
@@ -20,7 +20,7 @@ android {
         minSdk = 26
         targetSdk = 36
         val isTagBuild = System.getenv("GITHUB_REF_TYPE") == "tag"
-        versionCode = ciRunNumber?.let { 410 + it } ?: 410
+        versionCode = ciRunNumber?.let { 420 + it } ?: 420
         versionName = if (ciRunNumber != null && !isTagBuild) "$baseVersionName-b$ciRunNumber" else baseVersionName
 
         vectorDrawables.useSupportLibrary = true
@@ -28,11 +28,11 @@ android {
 
     signingConfigs {
         create("release") {
-            val envPath = System.getenv("SIGNING_STORE_FILE")
-            storeFile = if (!envPath.isNullOrBlank()) file(envPath) else file("localreel-release.jks")
-            storePassword = System.getenv("SIGNING_STORE_PASSWORD") ?: "***REMOVED***"
-            keyAlias = System.getenv("SIGNING_KEY_ALIAS") ?: "localreel"
-            keyPassword = System.getenv("SIGNING_KEY_PASSWORD") ?: "***REMOVED***"
+            val envPath = System.getenv("SIGNING_STORE_FILE")?.takeIf { it.isNotBlank() }
+            storeFile = if (envPath != null) file(envPath) else file("localreel-release.jks")
+            storePassword = System.getenv("SIGNING_STORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "***REMOVED***"
+            keyAlias = System.getenv("SIGNING_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "localreel"
+            keyPassword = System.getenv("SIGNING_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "***REMOVED***"
         }
     }
 
@@ -64,6 +64,10 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
 
     buildFeatures {
@@ -101,6 +105,7 @@ dependencies {
     implementation(libs.androidx.compose.material.icons)
 
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.session)
     implementation(libs.nextlib.media3ext)
 

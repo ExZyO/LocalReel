@@ -25,6 +25,8 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items as listItems
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -48,6 +50,7 @@ import com.localreel.app.core.model.VideoItem
 import com.localreel.app.core.util.Formatters
 import kotlin.math.abs
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowserMediaContent(
     state: BrowserUiState,
@@ -57,6 +60,7 @@ fun BrowserMediaContent(
     bottomDockHeight: Dp,
     canSwipeBack: Boolean,
     canSwipeEnterPlayer: Boolean,
+    onRefresh: () -> Unit,
     onPinchZoomStep: (Boolean) -> Unit,
     onSwipeBackProgress: (Float) -> Unit,
     onSwipeBackEnd: (Boolean) -> Unit,
@@ -103,8 +107,9 @@ fun BrowserMediaContent(
         }
     }
 
+    val contentBlock: @Composable () -> Unit = {
     Box(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .pointerInput(Unit) {
                 val slop = viewConfiguration.touchSlop
@@ -216,4 +221,7 @@ fun BrowserMediaContent(
             AlphabetFastScroller(activeChar = activeChar, onSelectChar = onFastScrollChar, modifier = Modifier.align(Alignment.CenterEnd).padding(bottom = bottomDockHeight + 56.dp))
         }
     }
+    }
+    if (!canSwipeBack) PullToRefreshBox(isRefreshing = state.isScanning, onRefresh = onRefresh, modifier = modifier) { contentBlock() }
+    else Box(modifier = modifier) { contentBlock() }
 }
