@@ -1,12 +1,17 @@
-# LocalReel v3.0
+# LocalReel
 
-Offline-first Android local video & audio player combining **Poweramp's library + 32-bit float DSP/AutoEQ**, **MX Player's gesture controls, quick bar, landscape, PiP & background play**, and **TikTok-style instant vertical swiping**.
+Offline-first Android local video & audio player combining a folder-hierarchy library, instant vertical-feed swiping, rich gesture controls, and a 32-bit float DSP/EQ engine.
 
-## What's New in v3.0
-- **Live Scrub Frame Preview & Audio Waveform Seekbar:** Hovering or dragging the seekbar shows a live decoded video frame preview above your thumb; audio files render an interactive 64-bar amplitude waveform seekbar.
-- **Picture-in-Picture (PiP):** One-tap floating window with Previous / Play-Pause / Next system controls and automatic PiP on Android 12+.
-- **Instant Clip Trimmer, Frame-Grab Screenshot & Animated GIF Export:** 1-tap lossless PNG frame capture, zero-reencode MP4 keyframe trimming, and pure-Kotlin GIF89a export with instant Share.
-- **Undo-Delete Trash Bin (7-Day Recycle):** Soft-delete moves files atomically to `.localreel_trash` with an instant **Undo** snackbar and 7-day auto-purge.
-- **AutoEQ Headphone Database & Per-Device Output Profiles:** 28 built-in AutoEQ headphone curves plus automatic DSP profile switching for Speaker, Bluetooth, Wired, and USB DAC.
-- **Biometric Private Vault:** Fingerprint/Face/PIN-locked hidden vault (`.localreel_vault` + `.nomedia`) that stays hidden from Android Gallery and auto-relocks on background.
-- **Smart Auto-Skip Silence & Embedded Chapter Markers:** Real-time 32-bit float RMS silence skipping (auto 2.5x over dead air) plus MKV/MP4 chapter parsing with scrubber tick marks and 1-tap chapter jumping.
+## Features
+- **Library:** Recursive folder scanning with hierarchy or flattened views, sorting, search, playlists, bookmarks, ratings, and playback rules.
+- **Vertical feed player:** TikTok-style swiping between videos, swipe-right to exit, pinch to exit, hold for speed, edge brightness/volume, double-tap seek, PiP, and background play.
+- **Scrubbing:** Live frame preview while dragging the seekbar; audio files get a waveform seekbar.
+- **Export:** Lossless frame-grab screenshots, keyframe clip trimming, and animated GIF export with instant share.
+- **Trash & vault:** Undo-delete trash bin with auto-purge, plus a biometric-locked private vault hidden from the gallery.
+- **Audio:** AutoEQ headphone curves, per-device output profiles (speaker, Bluetooth, wired, USB DAC), smart silence skipping, and embedded chapter markers.
+
+## Building
+Builds run on GitHub Actions on every push to `main` and publish per-ABI release APKs to GitHub Releases. Release signing is done entirely from GitHub Actions secrets; no keystore or signing password is stored in this repository. The app version is defined once, as `baseVersionName` in `app/build.gradle.kts`.
+
+## Licence
+See [LICENSE](LICENSE).
