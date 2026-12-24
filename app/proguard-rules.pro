@@ -35,3 +35,10 @@
 -dontwarn jdk.dynalink.**
 -dontwarn org.mozilla.javascript.**
 -dontwarn net.engio.mbassy.**
+
+# NewPipeExtractor + Innertube protobuf reflection (R8 renames break browseId_ lookup)
+-keep class org.schabi.newpipe.extractor.** { *; }
+-dontwarn org.schabi.newpipe.extractor.**
+-keep class com.google.protobuf.** { *; }
+-dontwarn com.google.protobuf.**
+-keep class * extends com.google.protobuf.GeneratedMessageLite { *; }
