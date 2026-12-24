@@ -8,7 +8,7 @@ import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import com.localreel.app.core.ui.ReelSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -150,7 +150,7 @@ fun FeedModalsHost(
                     .onSuccess(onNotify).onFailure { onNotify("Import failed: ${it.message}") }
             }
         }
-        ModalBottomSheet(onDismissRequest = onDismissAll, containerColor = ReelColors.Background) {
+        ReelSheet(onDismissRequest = onDismissAll, containerColor = ReelColors.Background) {
             EqualizerScreen(prefs, routeState, onRequestImportFile = { eqImporter.launch(arrayOf("*/*")) }, onNotify = onNotify)
         }
     }
