@@ -73,6 +73,12 @@ class AppPrefs(context: Context) {
     private val _preferSoftwareDecoder = MutableStateFlow(prefs.getBoolean(KEY_SW_DECODER, false))
     val preferSoftwareDecoder: StateFlow<Boolean> = _preferSoftwareDecoder.asStateFlow()
 
+    private val _subtitleSizeSp = MutableStateFlow(prefs.getInt(KEY_SUB_SIZE, 16).coerceIn(12, 24))
+    val subtitleSizeSp: StateFlow<Int> = _subtitleSizeSp.asStateFlow()
+
+    private val _subtitleBox = MutableStateFlow(prefs.getBoolean(KEY_SUB_BOX, true))
+    val subtitleBox: StateFlow<Boolean> = _subtitleBox.asStateFlow()
+
     private val _perDeviceProfiles = MutableStateFlow(prefs.getBoolean(KEY_PER_DEVICE_DSP, true))
     val perDeviceProfiles: StateFlow<Boolean> = _perDeviceProfiles.asStateFlow()
 
@@ -124,6 +130,8 @@ class AppPrefs(context: Context) {
             .put("edgeGestures", _edgeGestures.value)
             .put("backgroundPlay", _backgroundPlay.value)
             .put("preferSoftwareDecoder", _preferSoftwareDecoder.value)
+            .put("subtitleSizeSp", _subtitleSizeSp.value)
+            .put("subtitleBox", _subtitleBox.value)
             .put("perDeviceProfiles", _perDeviceProfiles.value)
             .put("gridColumns", _gridColumns.value)
             .put("activeDsp", dspToJson(_dspSettings.value))
@@ -138,6 +146,8 @@ class AppPrefs(context: Context) {
         if (root.has("edgeGestures")) setEdgeGestures(root.getBoolean("edgeGestures"))
         if (root.has("backgroundPlay")) setBackgroundPlay(root.getBoolean("backgroundPlay"))
         if (root.has("preferSoftwareDecoder")) setPreferSoftwareDecoder(root.getBoolean("preferSoftwareDecoder"))
+        if (root.has("subtitleSizeSp")) setSubtitleSizeSp(root.getInt("subtitleSizeSp"))
+        if (root.has("subtitleBox")) setSubtitleBox(root.getBoolean("subtitleBox"))
         if (root.has("perDeviceProfiles")) setPerDeviceProfiles(root.getBoolean("perDeviceProfiles"))
         if (root.has("gridColumns")) setGridColumns(root.getInt("gridColumns"))
         root.optJSONObject("activeDsp")?.let { obj -> updateDsp { jsonToDsp(obj) } }
@@ -174,6 +184,8 @@ class AppPrefs(context: Context) {
     fun setEdgeLandscapeOnly(e: Boolean) { prefs.edit().putBoolean(KEY_EDGE_LANDSCAPE_ONLY, e).apply(); _edgeLandscapeOnly.value = e }
     fun setBackgroundPlay(e: Boolean) { prefs.edit().putBoolean(KEY_BG_PLAY, e).apply(); _backgroundPlay.value = e }
     fun setPreferSoftwareDecoder(e: Boolean) { prefs.edit().putBoolean(KEY_SW_DECODER, e).apply(); _preferSoftwareDecoder.value = e }
+    fun setSubtitleSizeSp(sp: Int) { val v = sp.coerceIn(12, 24); prefs.edit().putInt(KEY_SUB_SIZE, v).apply(); _subtitleSizeSp.value = v }
+    fun setSubtitleBox(e: Boolean) { prefs.edit().putBoolean(KEY_SUB_BOX, e).apply(); _subtitleBox.value = e }
     fun setGithubRepo(r: String) { val c = r.trim().ifBlank { "ExZyO/LocalReel" }; prefs.edit().putString(KEY_REPO, c).apply(); _githubRepo.value = c }
     fun getLastOpenedDir(): String? = prefs.getString(KEY_LAST_DIR, null)
     fun setLastOpenedDir(path: String?) { prefs.edit().apply { if (path == null) remove(KEY_LAST_DIR) else putString(KEY_LAST_DIR, path) }.apply() }
@@ -202,7 +214,7 @@ class AppPrefs(context: Context) {
         })
         .put("bassBoost", s.bassBoost.toDouble()).put("trebleBoost", s.trebleBoost.toDouble())
         .put("balance", s.balance.toDouble()).put("stereoExpand", s.stereoExpand.toDouble()).put("mono", s.mono)
-        .put("volumeBoost", s.volumeBoost).put("autoLevel", s.autoLevel).put("nightMode", s.nightMode).put("skipSilence", s.skipSilence)
+        .put("volumeBoost", s.volumeBoost).put("autoLevel", s.autoLevel).put("nightMode", s.nightMode).put("skipSilence", s.skipSilence).put("audioDelayMs", s.audioDelayMs)
 
     private fun jsonToDsp(o: JSONObject): DspSettings {
         val gArr = o.optJSONArray("bandsDb")
@@ -222,7 +234,7 @@ class AppPrefs(context: Context) {
             bassBoost = o.optDouble("bassBoost", 0.0).toFloat(), trebleBoost = o.optDouble("trebleBoost", 0.0).toFloat(),
             balance = o.optDouble("balance", 0.0).toFloat(), stereoExpand = o.optDouble("stereoExpand", 0.0).toFloat(),
             mono = o.optBoolean("mono", false), volumeBoost = o.optInt("volumeBoost", 0).coerceIn(0, 100),
-            autoLevel = o.optBoolean("autoLevel", false), nightMode = o.optBoolean("nightMode", false), skipSilence = o.optBoolean("skipSilence", false)
+            autoLevel = o.optBoolean("autoLevel", false), nightMode = o.optBoolean("nightMode", false), skipSilence = o.optBoolean("skipSilence", false), audioDelayMs = o.optInt("audioDelayMs", 0).coerceIn(0, 500)
         )
     }
 
@@ -265,7 +277,7 @@ class AppPrefs(context: Context) {
         const val KEY_SHOW_EXT = "show_ext"; const val KEY_SHOW_DUR = "show_dur"; const val KEY_SHOW_HIDDEN = "show_hidden"
         const val KEY_RESPECT_NOMEDIA = "respect_nomedia"; const val KEY_LOOP = "loop_video"; const val KEY_START_FROM_BEGINNING = "start_from_beginning"; const val KEY_ASPECT = "aspect_mode"
         const val KEY_EDGE_GESTURES = "edge_gestures"; const val KEY_EDGE_LANDSCAPE_ONLY = "edge_landscape_only"; const val KEY_BG_PLAY = "bg_play"; const val KEY_SW_DECODER = "sw_decoder"
-        const val KEY_PER_DEVICE_DSP = "per_device_dsp"; const val KEY_USER_PRESETS = "user_eq_presets_v1"
+        const val KEY_PER_DEVICE_DSP = "per_device_dsp"; const val KEY_USER_PRESETS = "user_eq_presets_v1"; const val KEY_SUB_SIZE = "sub_size_sp"; const val KEY_SUB_BOX = "sub_box"
         const val KEY_REPO = "github_repo"; const val KEY_LAST_DIR = "last_opened_dir"
     }
 }

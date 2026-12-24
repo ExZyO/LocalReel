@@ -103,7 +103,7 @@ fun FeedOverlayHud(
     onHideUi: () -> Unit, onLockTouch: () -> Unit, onRotateScreen: () -> Unit,
     onToggleLockRotation: () -> Unit, onCycleAspect: () -> Unit, onTogglePlayPause: () -> Unit,
     onStepFrame: (Int) -> Unit, onPrevNext: (Int) -> Unit, onLockInVault: () -> Unit,
-    onRename: () -> Unit, onDelete: () -> Unit, onOpenRule: () -> Unit, onOpenTracks: () -> Unit,
+    onRename: () -> Unit, onDelete: () -> Unit, onOpenRule: () -> Unit, onAddToPlaylist: () -> Unit, onOpenTracks: () -> Unit,
     onRateVideo: (Int) -> Unit, onOpenInfo: () -> Unit, onShare: () -> Unit,
     onScrubStart: (Float) -> Unit, onScrubMove: (Float) -> Unit, onScrubFineModeChanged: (Boolean) -> Unit, onScrubEnd: () -> Unit,
     modifier: Modifier = Modifier
@@ -159,6 +159,7 @@ fun FeedOverlayHud(
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = ReelColors.SurfaceElevated) {
                         DropdownMenuItem(text = { Text("Audio & Subtitles", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onOpenTracks() })
                         if (!fromVault) DropdownMenuItem(text = { Text("Start / End & Resume Rule", color = ReelColors.Accent) }, onClick = { menuOpen = false; onOpenRule() })
+                        if (!fromVault) DropdownMenuItem(text = { Text("Add to Playlist", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onAddToPlaylist() })
                         DropdownMenuItem(text = { Text("Trim / GIF / Frame Grab", color = ReelColors.Accent) }, onClick = { menuOpen = false; onOpenTrimExport() })
                         if (!fromVault) DropdownMenuItem(text = { Text("Lock in Private Vault", color = ReelColors.Accent) }, onClick = { menuOpen = false; onLockInVault() })
                         DropdownMenuItem(text = { Text("Media Info", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onOpenInfo() })

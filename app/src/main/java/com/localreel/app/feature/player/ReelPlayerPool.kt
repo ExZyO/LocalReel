@@ -13,7 +13,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.localreel.app.core.model.DspSettings
@@ -198,6 +200,17 @@ class ReelPlayerPool(private val context: Context) {
         return result
     }
 
+    fun attachExternalSubtitle(path: String, subUri: Uri, label: String) {
+        val player = boundPlayers[path] ?: return
+        val pos = player.currentPosition.coerceAtLeast(0L); val wasPlaying = player.playWhenReady
+        val mime = when { label.endsWith(".vtt", true) -> MimeTypes.TEXT_VTT; label.endsWith(".ass", true) || label.endsWith(".ssa", true) -> MimeTypes.TEXT_SSA; else -> MimeTypes.APPLICATION_SUBRIP }
+        val subCfg = MediaItem.SubtitleConfiguration.Builder(subUri).setMimeType(mime).setLabel(label).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
+        val uri = if (path.startsWith("content://")) Uri.parse(path) else Uri.fromFile(File(path))
+        player.setMediaItem(MediaItem.Builder().setUri(uri).setSubtitleConfigurations(listOf(subCfg)).build(), pos)
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
+        player.prepare(); player.playWhenReady = wasPlaying
+    }
+
     fun selectTrack(player: ExoPlayer?, trackType: Int, choice: TrackChoice?) {
         player ?: return
         val builder = player.trackSelectionParameters.buildUpon().clearOverridesOfType(trackType)
@@ -265,7 +278,9 @@ class ReelPlayerPool(private val context: Context) {
         val audioAttrs = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
 
+        val mediaSourceFactory = DefaultMediaSourceFactory(VaultAwareDataSourceFactory(context.applicationContext))
         val player = ExoPlayer.Builder(context.applicationContext, renderersFactory)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)

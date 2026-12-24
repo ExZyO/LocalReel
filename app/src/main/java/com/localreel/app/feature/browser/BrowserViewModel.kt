@@ -17,7 +17,9 @@ import com.localreel.app.core.model.VideoItem
 import com.localreel.app.data.db.VideoEntity
 import com.localreel.app.data.prefs.AppPrefs
 import com.localreel.app.core.ui.PlaybackRuleTarget
+import com.localreel.app.data.scanner.CustomPlaylistItem
 import com.localreel.app.data.scanner.PlaybackRuleStore
+import com.localreel.app.data.scanner.PlaylistRepository
 import com.localreel.app.data.scanner.TrashVaultRepository
 import com.localreel.app.data.scanner.VideoRepository
 import kotlinx.collections.immutable.ImmutableList
@@ -45,39 +47,28 @@ data class BrowserToast(val message: String, val undoTrashPaths: List<String> = 
 @Immutable
 data class BrowserUiState(
     val snapshot: BrowserSnapshot = BrowserSnapshot(null, LibraryCategory.FOLDERS, "Folders", "Library > Folders", persistentListOf(), persistentListOf(), 0),
-    val showLibraryHome: Boolean = false,
-    val rootFolders: ImmutableSet<String> = persistentSetOf(),
-    val sortOption: SortOption = SortOption.MODIFIED,
-    val sortDescending: Boolean = true,
-    val viewMode: BrowserViewMode = BrowserViewMode.HIERARCHY,
-    val layoutMode: LayoutMode = LayoutMode.GRID,
-    val gridColumns: Int = 2,
-    val showFileExt: Boolean = false,
-    val showDurationBadge: Boolean = true,
-    val searchQuery: String = "",
-    val selectionMode: Boolean = false,
-    val selectedPaths: ImmutableSet<String> = persistentSetOf(),
-    val isScanning: Boolean = false,
-    val shuffleSeed: Long = 1L,
-    val bookmarks: ImmutableList<BookmarkItem> = persistentListOf(),
-    val trashItems: ImmutableList<TrashItem> = persistentListOf(),
-    val vaultItems: ImmutableList<VaultItem> = persistentListOf(),
-    val totalLibraryVideos: Int = 0,
-    val topRatedCount: Int = 0,
-    val lowRatedCount: Int = 0,
-    val recentCount: Int = 0,
-    val longCount: Int = 0
+    val showLibraryHome: Boolean = false, val rootFolders: ImmutableSet<String> = persistentSetOf(),
+    val sortOption: SortOption = SortOption.MODIFIED, val sortDescending: Boolean = true,
+    val viewMode: BrowserViewMode = BrowserViewMode.HIERARCHY, val layoutMode: LayoutMode = LayoutMode.GRID, val gridColumns: Int = 2,
+    val showFileExt: Boolean = false, val showDurationBadge: Boolean = true, val searchQuery: String = "",
+    val selectionMode: Boolean = false, val selectedPaths: ImmutableSet<String> = persistentSetOf(),
+    val isScanning: Boolean = false, val shuffleSeed: Long = 1L,
+    val bookmarks: ImmutableList<BookmarkItem> = persistentListOf(), val trashItems: ImmutableList<TrashItem> = persistentListOf(),
+    val vaultItems: ImmutableList<VaultItem> = persistentListOf(), val playlists: ImmutableList<CustomPlaylistItem> = persistentListOf(),
+    val activePlaylistId: Long? = null, val totalLibraryVideos: Int = 0, val topRatedCount: Int = 0,
+    val lowRatedCount: Int = 0, val recentCount: Int = 0, val longCount: Int = 0
 )
 
 class BrowserViewModel(
     val repository: VideoRepository,
     val trashVault: TrashVaultRepository,
     val playbackRules: PlaybackRuleStore,
+    val playlistRepo: PlaylistRepository,
     val prefs: AppPrefs
 ) : ViewModel() {
 
     private val currentDirFlow = MutableStateFlow(resolveInitialDir(prefs)); private val categoryFlow = MutableStateFlow(LibraryCategory.FOLDERS)
-    private val libraryHomeFlow = MutableStateFlow(false); private val searchQueryFlow = MutableStateFlow(""); private val shuffleSeedFlow = MutableStateFlow(System.currentTimeMillis())
+    private val libraryHomeFlow = MutableStateFlow(false); private val searchQueryFlow = MutableStateFlow(""); private val shuffleSeedFlow = MutableStateFlow(System.currentTimeMillis()); private val activePlaylistIdFlow = MutableStateFlow<Long?>(null)
 
     private var latestEntities: List<VideoEntity> = emptyList()
     private var latestBookmarkPaths: Set<String> = emptySet()
@@ -94,14 +85,22 @@ class BrowserViewModel(
             latestBookmarkPaths = b.map { it.videoPath }.toSet()
             DataTuple(e, b, r, d, c)
         }
-        val extraFlow = combine(trashVault.trashFlow, trashVault.vaultFlow) { tr, va -> tr to va }
+        val extraFlow = combine(trashVault.trashFlow, trashVault.vaultFlow, playlistRepo.playlistsFlow, activePlaylistIdFlow) { tr, va, pls, pid -> ExtraTuple(tr, va, pls, pid) }
         val viewPrefsFlow = combine(prefs.viewMode, combine(prefs.layoutMode, prefs.gridColumns) { l, c -> l to c }, prefs.sortOption, prefs.sortDescending, combine(prefs.showFileExt, prefs.showDurationBadge) { x, y -> x to y }) { vm, (lm, cols), s, desc, (ext, dur) ->
             ViewTuple(vm, lm, cols, s, desc, ext, dur)
         }
         val controlFlow = combine(libraryHomeFlow, searchQueryFlow, shuffleSeedFlow) { h, q, seed -> Triple(h, q, seed) }
 
-        combine(dataFlow, extraFlow, viewPrefsFlow, controlFlow) { data, (trash, vault), vp, (showHome, query, seed) ->
-            val snapshot = repository.buildSnapshot(data.entities, data.roots, data.category, data.dir, vp.viewMode, vp.sort, vp.desc, query, seed, latestBookmarkPaths)
+        combine(dataFlow, extraFlow, viewPrefsFlow, controlFlow) { data, extra, vp, (showHome, query, seed) ->
+            val activePl = extra.activePlId?.let { id -> extra.playlists.firstOrNull { it.id == id } }
+            val snapshot = if (data.category == LibraryCategory.PLAYLISTS && activePl != null) {
+                val byPath = data.entities.associateBy { it.path }
+                val plEntities = activePl.videoPaths.mapNotNull { byPath[it] }
+                val base = repository.buildSnapshot(plEntities, data.roots, LibraryCategory.ALL_VIDEOS, null, BrowserViewMode.ALL_FILES, vp.sort, vp.desc, query, seed, latestBookmarkPaths)
+                base.copy(category = LibraryCategory.PLAYLISTS, title = activePl.name, breadcrumb = "Library > Playlists > ${activePl.name}")
+            } else {
+                repository.buildSnapshot(data.entities, data.roots, data.category, data.dir, vp.viewMode, vp.sort, vp.desc, query, seed, latestBookmarkPaths)
+            }
             _uiState.update { state ->
                 val validSelected = state.selectedPaths.filter { p -> snapshot.videos.any { it.path == p } }.toImmutableSet()
                 state.copy(
@@ -114,13 +113,10 @@ class BrowserViewModel(
                     searchQuery = query, shuffleSeed = seed,
                     selectedPaths = validSelected,
                     selectionMode = state.selectionMode && snapshot.videos.isNotEmpty(),
-                    bookmarks = data.bookmarks.toImmutableList(),
-                    trashItems = trash.toImmutableList(),
-                    vaultItems = vault.toImmutableList(),
-                    totalLibraryVideos = data.entities.size,
-                    topRatedCount = data.entities.count { it.rating >= 4 },
-                    lowRatedCount = data.entities.count { it.rating in 1..2 },
-                    recentCount = data.entities.count { it.lastPlayedAt > 0L },
+                    bookmarks = data.bookmarks.toImmutableList(), trashItems = extra.trash.toImmutableList(),
+                    vaultItems = extra.vault.toImmutableList(), playlists = extra.playlists.toImmutableList(), activePlaylistId = activePl?.id,
+                    totalLibraryVideos = data.entities.size, topRatedCount = data.entities.count { it.rating >= 4 },
+                    lowRatedCount = data.entities.count { it.rating in 1..2 }, recentCount = data.entities.count { it.lastPlayedAt > 0L },
                     longCount = data.entities.count { it.durationMs >= 5L * 60L * 1000L }
                 )
             }
@@ -131,7 +127,7 @@ class BrowserViewModel(
     fun openLibraryHome() { clearSelection(); libraryHomeFlow.value = true }
 
     fun selectCategory(cat: LibraryCategory) {
-        clearSelection(); libraryHomeFlow.value = false; categoryFlow.value = cat
+        clearSelection(); libraryHomeFlow.value = false; activePlaylistIdFlow.value = null; categoryFlow.value = cat
         if (cat == LibraryCategory.FOLDERS && currentDirFlow.value == null) currentDirFlow.value = resolveInitialDir(prefs)
     }
 
@@ -155,11 +151,18 @@ class BrowserViewModel(
         triggerRescan()
     }
 
-    fun openFolder(path: String) { clearSelection(); libraryHomeFlow.value = false; categoryFlow.value = LibraryCategory.FOLDERS; setCurrentDir(path) }
+    fun openFolder(path: String) { clearSelection(); libraryHomeFlow.value = false; activePlaylistIdFlow.value = null; categoryFlow.value = LibraryCategory.FOLDERS; setCurrentDir(path) }
+    fun openCustomPlaylist(pl: CustomPlaylistItem) { clearSelection(); libraryHomeFlow.value = false; categoryFlow.value = LibraryCategory.PLAYLISTS; activePlaylistIdFlow.value = pl.id }
+    fun createPlaylist(name: String, paths: Collection<String> = emptyList()) { viewModelScope.launch { playlistRepo.createPlaylist(name, paths); clearSelection(); _toasts.tryEmit(BrowserToast("Created playlist "$name"")) } }
+    fun addToPlaylist(pl: CustomPlaylistItem, paths: Collection<String>) { viewModelScope.launch { val n = playlistRepo.addVideos(pl.id, paths); clearSelection(); _toasts.tryEmit(BrowserToast("Added $n item(s) to ${pl.name}")) } }
+    fun renamePlaylist(id: Long, name: String) { viewModelScope.launch { playlistRepo.renamePlaylist(id, name); _toasts.tryEmit(BrowserToast("Playlist renamed")) } }
+    fun deletePlaylist(id: Long) { viewModelScope.launch { if (activePlaylistIdFlow.value == id) activePlaylistIdFlow.value = null; playlistRepo.deletePlaylist(id); _toasts.tryEmit(BrowserToast("Playlist deleted")) } }
+    fun removeFromActivePlaylist(path: String) { val pid = activePlaylistIdFlow.value ?: return; viewModelScope.launch { playlistRepo.removeVideo(pid, path); _toasts.tryEmit(BrowserToast("Removed from playlist")) } }
 
     fun navigateUp(): Boolean {
         if (_uiState.value.selectionMode) { clearSelection(); return true }
         if (searchQueryFlow.value.isNotEmpty()) { searchQueryFlow.value = ""; return true }
+        if (activePlaylistIdFlow.value != null) { activePlaylistIdFlow.value = null; return true }
         if (categoryFlow.value != LibraryCategory.FOLDERS) { categoryFlow.value = LibraryCategory.FOLDERS; libraryHomeFlow.value = true; return true }
         val current = currentDirFlow.value ?: return if (!libraryHomeFlow.value) { libraryHomeFlow.value = true; true } else false
         val roots = prefs.rootFolders.value
@@ -192,7 +195,7 @@ class BrowserViewModel(
     fun clearSelection() = _uiState.update { it.copy(selectionMode = false, selectedPaths = persistentSetOf()) }
 
     fun renameVideo(oldPath: String, newName: String) {
-        viewModelScope.launch { repository.renameVideo(oldPath, newName).onSuccess { playbackRules.remapVideoPath(oldPath, it.path); _toasts.tryEmit(BrowserToast("Renamed to ${it.name}")) }.onFailure { _toasts.tryEmit(BrowserToast(it.message ?: "Rename failed")) } }
+        viewModelScope.launch { repository.renameVideo(oldPath, newName).onSuccess { playbackRules.remapVideoPath(oldPath, it.path); playlistRepo.remapVideoPath(oldPath, it.path); _toasts.tryEmit(BrowserToast("Renamed to ${it.name}")) }.onFailure { _toasts.tryEmit(BrowserToast(it.message ?: "Rename failed")) } }
     }
 
     fun moveToTrash(paths: Collection<String>) {
@@ -256,7 +259,7 @@ class BrowserViewModel(
             else repository.buildPlaybackQueue(latestEntities, s.snapshot.category, s.snapshot.currentDir, s.viewMode, effectiveSort, s.sortDescending, s.searchQuery, seed, latestBookmarkPaths)
             if (queue.isEmpty()) { _toasts.tryEmit(BrowserToast("No playable media here")); return@launch }
             val idx = clickedVideo?.let { t -> queue.indexOfFirst { it.path == t.path }.coerceAtLeast(0) } ?: 0
-            onReady(FeedLaunchRequest(queue.toImmutableList(), idx, startPositionMs, effectiveSort, s.sortDescending, seed, sourceCategory = s.snapshot.category))
+            onReady(FeedLaunchRequest(queue.toImmutableList(), idx, startPositionMs, effectiveSort, s.sortDescending, seed, sourceCategory = s.snapshot.category, sourcePlaylistId = s.activePlaylistId))
         }
     }
 
@@ -276,11 +279,12 @@ class BrowserViewModel(
     }
 
     private data class DataTuple(val entities: List<VideoEntity>, val bookmarks: List<BookmarkItem>, val roots: Set<String>, val dir: String?, val category: LibraryCategory)
+    private data class ExtraTuple(val trash: List<TrashItem>, val vault: List<VaultItem>, val playlists: List<CustomPlaylistItem>, val activePlId: Long?)
     private data class ViewTuple(val viewMode: BrowserViewMode, val layoutMode: LayoutMode, val cols: Int, val sort: SortOption, val desc: Boolean, val showExt: Boolean, val showDur: Boolean)
 
-    class Factory(private val repository: VideoRepository, private val trashVault: TrashVaultRepository, private val playbackRules: PlaybackRuleStore, private val prefs: AppPrefs) : ViewModelProvider.Factory {
+    class Factory(private val repository: VideoRepository, private val trashVault: TrashVaultRepository, private val playbackRules: PlaybackRuleStore, private val playlists: PlaylistRepository, private val prefs: AppPrefs) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = BrowserViewModel(repository, trashVault, playbackRules, prefs) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = BrowserViewModel(repository, trashVault, playbackRules, playlists, prefs) as T
     }
 
     private companion object {

@@ -100,7 +100,8 @@ data class FeedLaunchRequest(
     val sortDescending: Boolean,
     val shuffleSeed: Long,
     val fromVault: Boolean = false,
-    val sourceCategory: LibraryCategory? = null
+    val sourceCategory: LibraryCategory? = null,
+    val sourcePlaylistId: Long? = null
 )
 
 @Immutable
@@ -151,7 +152,8 @@ data class DspSettings(
     val volumeBoost: Int = 0,
     val autoLevel: Boolean = false,
     val nightMode: Boolean = false,
-    val skipSilence: Boolean = false
+    val skipSilence: Boolean = false,
+    val audioDelayMs: Int = 0
 )
 
 @Immutable

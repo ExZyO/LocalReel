@@ -76,6 +76,8 @@ fun GestureFeedbackLayer(
     edgeBoostPercent: Int,
     durationMs: Long,
     subtitleText: String,
+    subtitleSizeSp: Int,
+    subtitleBox: Boolean,
     uiHidden: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -230,9 +232,10 @@ fun GestureFeedbackLayer(
             Text(
                 text = subtitleText,
                 textAlign = TextAlign.Center,
-                style = TextStyle(color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, shadow = HudShadow),
+                style = TextStyle(color = Color.White, fontSize = subtitleSizeSp.sp, fontWeight = FontWeight.SemiBold, shadow = HudShadow),
                 modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(horizontal = 24.dp, vertical = if (uiHidden) 28.dp else 118.dp)
+                    .then(if (subtitleBox) Modifier.background(Color(0xA6080A10), RoundedCornerShape(4.dp)).padding(horizontal = 10.dp, vertical = 4.dp) else Modifier)
             )
         }
     }

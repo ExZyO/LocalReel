@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -128,9 +129,12 @@ fun LiquidGlassNavBar(
             .height(60.dp)
             .shadow(16.dp, glassShape, ambientColor = Color.Black, spotColor = Color(0x99000000))
             .clip(glassShape)
+            .background(Brush.verticalGradient(listOf(Color(0xBD1E273E), Color(0xCE101624), Color(0xD80A0E18))))
             .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xCC1E263A), Color(0xD8111623), Color(0xE00C101B))
+                Brush.radialGradient(
+                    colors = listOf(Color(if (isDragging) 0x3D8AB4FF else 0x227B9DFF), Color.Transparent),
+                    center = Offset((animatedPos + 0.5f) * slotWidthPx + outerPadPx, 30f),
+                    radius = (slotWidthPx * 1.35f).coerceAtLeast(120f)
                 )
             )
             .border(

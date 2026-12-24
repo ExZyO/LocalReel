@@ -46,7 +46,8 @@ class PlaybackRuleStore(
     fun resolveEffective(
         videoPath: String,
         category: LibraryCategory?,
-        globalStartFromBeginning: Boolean
+        globalStartFromBeginning: Boolean,
+        playlistId: Long? = null
     ): EffectivePlaybackRule {
         val map = _rules.value
         val chain = ArrayList<PlaybackRuleEntity>(6)
@@ -62,6 +63,9 @@ class PlaybackRuleStore(
             }
         }
 
+        if (playlistId != null) {
+            map[PlaybackRuleEntity.playlistKey(playlistId)]?.let { chain += it }
+        }
         if (category != null) {
             map[PlaybackRuleEntity.categoryKey(category.name)]?.let { chain += it }
         }

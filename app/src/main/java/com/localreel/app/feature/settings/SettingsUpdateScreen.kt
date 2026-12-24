@@ -207,7 +207,9 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
                 Button(
                     onClick = {
                         scope.launch {
-                            com.localreel.app.core.util.PowerampImporter.saveTextToDownloads(context, "LocalReel-backup.json", prefs.exportLocalReelBackupJson())
+                            val app = context.applicationContext as com.localreel.app.LocalReelApp
+                            val fullJson = com.localreel.app.core.util.FullBackupManager.exportFullBackupJson(prefs, app.database.videoDao(), app.database.bookmarkDao(), app.database.playbackRuleDao(), app.database.playlistDao())
+                            com.localreel.app.core.util.PowerampImporter.saveTextToDownloads(context, "LocalReel-full-backup.json", fullJson)
                                 .onSuccess { onNotify("Saved Downloads/LocalReel/${it.name}") }
                                 .onFailure { onNotify(it.message ?: "Export failed") }
                         }

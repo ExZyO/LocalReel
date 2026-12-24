@@ -6,6 +6,7 @@ import com.localreel.app.core.model.VaultItem
 import com.localreel.app.core.model.VideoItem
 import com.localreel.app.core.util.Formatters
 import com.localreel.app.core.util.StorageAccess
+import com.localreel.app.core.util.VaultCrypto
 import com.localreel.app.data.db.BookmarkDao
 import com.localreel.app.data.db.TrashDao
 import com.localreel.app.data.db.TrashEntity
@@ -176,8 +177,8 @@ class TrashVaultRepository(
             val src = File(path)
             if (!src.exists()) continue
             val existing = videoDao.getByPath(path)
-            val dst = File(vaultDir, "${UUID.randomUUID().toString().take(8)}_${src.name}")
-            if (StorageAccess.moveFileSafely(src, dst)) {
+            val dst = File(vaultDir, "${UUID.randomUUID().toString().take(12)}${VaultCrypto.VAULT_EXT}")
+            if (VaultCrypto.encryptFile(context, src, dst) && src.delete()) {
                 locked += VaultEntity(
                     vaultPath = dst.absolutePath,
                     originalPath = path,
@@ -207,7 +208,8 @@ class TrashVaultRepository(
         if (!src.exists()) { vaultDao.deleteByPath(vaultPath); return@withContext false }
 
         val target = uniqueDestination(File(entity.originalPath))
-        if (!StorageAccess.moveFileSafely(src, target)) return@withContext false
+        if (!VaultCrypto.decryptFile(context, src, target)) return@withContext false
+        runCatching { src.delete() }
 
         vaultDao.deleteByPath(vaultPath)
         videoDao.upsert(

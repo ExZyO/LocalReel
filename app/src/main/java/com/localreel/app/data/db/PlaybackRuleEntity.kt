@@ -28,9 +28,11 @@ data class PlaybackRuleEntity(
         const val TYPE_VIDEO = "VIDEO"
         const val TYPE_FOLDER = "FOLDER"
         const val TYPE_CATEGORY = "CATEGORY"
+        const val TYPE_PLAYLIST = "PLAYLIST"
 
         fun videoKey(path: String) = "$TYPE_VIDEO:$path"
         fun folderKey(path: String) = "$TYPE_FOLDER:$path"
         fun categoryKey(catName: String) = "$TYPE_CATEGORY:$catName"
+        fun playlistKey(id: Long) = "$TYPE_PLAYLIST:$id"
     }
 }

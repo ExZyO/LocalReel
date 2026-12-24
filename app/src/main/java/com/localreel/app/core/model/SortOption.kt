@@ -37,6 +37,7 @@ enum class AudioRouteType(val label: String) {
 
 enum class LibraryCategory(val label: String) {
     FOLDERS("Folders"),
+    PLAYLISTS("Playlists"),
     ALL_VIDEOS("All Videos"),
     TOP_RATED("Top Rated"),
     LOW_RATED("Low Rated"),

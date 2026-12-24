@@ -12,6 +12,9 @@ interface BookmarkDao {
     @Query("SELECT * FROM bookmarks ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<BookmarkEntity>>
 
+    @Query("SELECT * FROM bookmarks ORDER BY createdAt DESC")
+    suspend fun getAllSnapshot(): List<BookmarkEntity>
+
     @Query("SELECT * FROM bookmarks WHERE videoPath = :path ORDER BY positionMs ASC")
     fun observeForVideo(path: String): Flow<List<BookmarkEntity>>
 

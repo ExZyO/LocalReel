@@ -65,7 +65,10 @@ import com.localreel.app.core.model.FolderItem
 import com.localreel.app.core.model.MainTab
 import com.localreel.app.core.model.VideoItem
 import com.localreel.app.core.ui.CustomOrderDialog
+import com.localreel.app.core.ui.AddToPlaylistSheet
+import com.localreel.app.core.ui.CreatePlaylistDialog
 import com.localreel.app.core.ui.DeleteConfirmDialog
+import com.localreel.app.data.scanner.CustomPlaylistItem
 import com.localreel.app.core.ui.PlaybackRuleDialog
 import com.localreel.app.core.ui.PlaybackRuleTarget
 import com.localreel.app.core.ui.ReelColors
@@ -129,6 +132,8 @@ fun PowerampBottomDock(
     hasUpdateBadge: Boolean = false,
     onSelectTab: (MainTab) -> Unit,
     onMiniPlayerClick: () -> Unit,
+    onMiniDragEnterProgress: (Float) -> Unit,
+    onMiniDragEnterEnd: (Boolean) -> Unit,
     onMiniPlayPause: () -> Unit,
     onMiniSkip: (Int) -> Unit,
     onMiniDismiss: () -> Unit,
@@ -136,6 +141,8 @@ fun PowerampBottomDock(
 ) {
     val haptic = LocalHapticFeedback.current
     val latestClick by rememberUpdatedState(onMiniPlayerClick)
+    val latestEnterProg by rememberUpdatedState(onMiniDragEnterProgress)
+    val latestEnterEnd by rememberUpdatedState(onMiniDragEnterEnd)
     val latestSkip by rememberUpdatedState(onMiniSkip)
     val latestDismiss by rememberUpdatedState(onMiniDismiss)
     var dragX by remember { mutableFloatStateOf(0f) }
@@ -163,24 +170,25 @@ fun PowerampBottomDock(
                         scaleX = lift; scaleY = lift
                     }
                     .pointerInput(nowPlayingVideo.path) {
-                        var totalX = 0f; var totalY = 0f
+                        var totalX = 0f; var totalY = 0f; var liftingPlayer = false
                         detectDragGestures(
-                            onDragStart = { totalX = 0f; totalY = 0f },
+                            onDragStart = { totalX = 0f; totalY = 0f; liftingPlayer = false },
                             onDrag = { change, amount ->
-                                change.consume()
-                                totalX += amount.x; totalY += amount.y
-                                dragX = totalX * 0.65f; dragY = totalY * 0.55f
+                                change.consume(); totalX += amount.x; totalY += amount.y
+                                if (!liftingPlayer && totalY < -18f && abs(totalY) > abs(totalX) * 1.2f) liftingPlayer = true
+                                if (liftingPlayer) latestEnterProg((-totalY / 360f).coerceIn(0f, 1f))
+                                else { dragX = totalX * 0.65f; dragY = totalY * 0.55f }
                             },
                             onDragEnd = {
-                                when {
-                                    totalY < -56f && abs(totalY) > abs(totalX) -> { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); latestClick() }
+                                if (liftingPlayer) latestEnterEnd(-totalY > 95f)
+                                else when {
                                     totalY > 68f && abs(totalY) > abs(totalX) -> { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); latestDismiss() }
                                     totalX < -68f -> { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); latestSkip(1) }
                                     totalX > 68f -> { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); latestSkip(-1) }
                                 }
-                                dragX = 0f; dragY = 0f
+                                dragX = 0f; dragY = 0f; liftingPlayer = false
                             },
-                            onDragCancel = { dragX = 0f; dragY = 0f }
+                            onDragCancel = { if (liftingPlayer) latestEnterEnd(false); dragX = 0f; dragY = 0f; liftingPlayer = false }
                         )
                     }
                     .clickable(onClick = onMiniPlayerClick)
@@ -238,10 +246,12 @@ fun BrowserDialogsHost(
     showViewOptions: Boolean, showManageFolders: Boolean, showFolderPicker: Boolean, showCustomOrder: Boolean,
     renameVideoTarget: VideoItem?, renameFolderTarget: FolderItem?,
     deleteVideoTargets: List<VideoItem>, deleteFolderTarget: FolderItem?, ruleTarget: PlaybackRuleTarget?,
+    playlistAddPaths: List<String>, showCreatePlaylist: Boolean, renamePlaylistTarget: CustomPlaylistItem?,
     onDismissViewOptions: () -> Unit, onDismissManage: () -> Unit, onSwitchManageToPicker: () -> Unit,
     onDismissPicker: () -> Unit, onDismissCustomOrder: () -> Unit,
     onDismissRenameVideo: () -> Unit, onDismissRenameFolder: () -> Unit,
-    onDismissDeleteVideos: () -> Unit, onDismissDeleteFolder: () -> Unit, onDismissRule: () -> Unit
+    onDismissDeleteVideos: () -> Unit, onDismissDeleteFolder: () -> Unit, onDismissRule: () -> Unit,
+    onDismissPlaylistAdd: () -> Unit, onDismissCreatePlaylist: () -> Unit, onDismissRenamePlaylist: () -> Unit
 ) {
     if (showViewOptions) ViewOptionsSheet(prefs, viewModel::setSort, viewModel::triggerRescan, onDismissViewOptions)
     if (showManageFolders) ManageFoldersDialog(state.rootFolders, onSwitchManageToPicker, viewModel::removeRootFolder, onDismissManage)
@@ -259,7 +269,10 @@ fun BrowserDialogsHost(
     deleteFolderTarget?.let { f ->
         DeleteConfirmDialog(1, f.name, isFolder = true, permanent = true, onDismiss = onDismissDeleteFolder) { onDismissDeleteFolder(); viewModel.deleteFolder(f.path) }
     }
-    ruleTarget?.let { rt ->
-        PlaybackRuleDialog(rt, onDismiss = onDismissRule) { mode, s, e -> onDismissRule(); viewModel.savePlaybackRule(rt, mode, s, e) }
+    ruleTarget?.let { rt -> PlaybackRuleDialog(rt, onDismiss = onDismissRule) { mode, s, e -> onDismissRule(); viewModel.savePlaybackRule(rt, mode, s, e) } }
+    if (playlistAddPaths.isNotEmpty()) {
+        AddToPlaylistSheet(playlistAddPaths.size, state.playlists, { viewModel.addToPlaylist(it, playlistAddPaths) }, { viewModel.createPlaylist(it, playlistAddPaths) }, onDismissPlaylistAdd)
     }
+    if (showCreatePlaylist) CreatePlaylistDialog(onDismiss = onDismissCreatePlaylist) { name -> onDismissCreatePlaylist(); viewModel.createPlaylist(name) }
+    renamePlaylistTarget?.let { pl -> CreatePlaylistDialog("Rename Playlist", pl.name, onDismiss = onDismissRenamePlaylist) { name -> onDismissRenamePlaylist(); viewModel.renamePlaylist(pl.id, name) } }
 }

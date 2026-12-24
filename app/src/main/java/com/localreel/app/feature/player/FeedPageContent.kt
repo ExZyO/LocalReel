@@ -31,8 +31,8 @@ fun FeedPageContent(
     onSingleTapToggleUi: () -> Unit,
     onDoubleTapCenterPlayPause: () -> Unit,
     onDoubleTapSeek: (Int) -> Unit,
-    onPinchExitProgress: (Float) -> Unit,
-    onPinchExitCommit: (Boolean) -> Unit,
+    onExitDragProgress: (Float) -> Unit,
+    onExitDragEnd: (Boolean) -> Unit,
     onHoldSpeedStart: (Float) -> Unit,
     onHoldSpeedChange: (Float) -> Unit,
     onHoldSpeedEnd: () -> Unit,
@@ -47,8 +47,8 @@ fun FeedPageContent(
     val latestSingleTap by rememberUpdatedState(onSingleTapToggleUi)
     val latestCenterDoubleTap by rememberUpdatedState(onDoubleTapCenterPlayPause)
     val latestSeekDoubleTap by rememberUpdatedState(onDoubleTapSeek)
-    val latestPinchProg by rememberUpdatedState(onPinchExitProgress)
-    val latestPinchCommit by rememberUpdatedState(onPinchExitCommit)
+    val latestExitProg by rememberUpdatedState(onExitDragProgress)
+    val latestExitEnd by rememberUpdatedState(onExitDragEnd)
     val latestHoldStart by rememberUpdatedState(onHoldSpeedStart)
     val latestHoldChange by rememberUpdatedState(onHoldSpeedChange)
     val latestHoldEnd by rememberUpdatedState(onHoldSpeedEnd)
@@ -66,8 +66,8 @@ fun FeedPageContent(
                     isTouchLocked = isTouchLocked,
                     uiHidden = uiHidden,
                     isPagerScrolling = { latestPagerScrolling() },
-                    onPinchExitProgress = { latestPinchProg(it) },
-                    onPinchExitCommit = { latestPinchCommit(it) },
+                    onExitDragProgress = { latestExitProg(it) },
+                    onExitDragEnd = { latestExitEnd(it) },
                     onHoldSpeedStart = { latestHoldStart(it) },
                     onHoldSpeedChange = { latestHoldChange(it) },
                     onHoldSpeedEnd = { latestHoldEnd() },

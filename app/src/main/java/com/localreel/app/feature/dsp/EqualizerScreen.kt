@@ -104,7 +104,9 @@ fun EqualizerScreen(
                     },
                     onExportFullBackup = {
                         scope.launch {
-                            PowerampImporter.saveTextToDownloads(context, "LocalReel-backup.json", prefs.exportLocalReelBackupJson())
+                            val app = context.applicationContext as com.localreel.app.LocalReelApp
+                            val fullJson = com.localreel.app.core.util.FullBackupManager.exportFullBackupJson(prefs, app.database.videoDao(), app.database.bookmarkDao(), app.database.playbackRuleDao(), app.database.playlistDao())
+                            PowerampImporter.saveTextToDownloads(context, "LocalReel-full-backup.json", fullJson)
                                 .onSuccess { onNotify("Backup saved: Downloads/LocalReel/${it.name}") }
                                 .onFailure { onNotify(it.message ?: "Backup failed") }
                         }

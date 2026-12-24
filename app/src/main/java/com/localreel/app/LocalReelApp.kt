@@ -18,6 +18,7 @@ import com.localreel.app.core.util.UpdateManager
 import com.localreel.app.data.db.LocalReelDatabase
 import com.localreel.app.data.prefs.AppPrefs
 import com.localreel.app.data.scanner.PlaybackRuleStore
+import com.localreel.app.data.scanner.PlaylistRepository
 import com.localreel.app.data.scanner.TrashVaultRepository
 import com.localreel.app.data.scanner.VideoRepository
 import com.localreel.app.data.scanner.VideoScanner
@@ -44,6 +45,7 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
     val audioOutputMonitor: AudioOutputMonitor by lazy { AudioOutputMonitor(this) }
     val database: LocalReelDatabase by lazy { LocalReelDatabase.get(this) }
     val playbackRules: PlaybackRuleStore by lazy { PlaybackRuleStore(database.playbackRuleDao(), appScope) }
+    val playlists: PlaylistRepository by lazy { PlaylistRepository(database.playlistDao()) }
     val repository: VideoRepository by lazy {
         VideoRepository(this, database.videoDao(), database.bookmarkDao(), VideoScanner(database.videoDao()))
     }
@@ -109,7 +111,7 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
         val player = playerPool.getBoundPlayer(path) ?: return
         val next = forcePlay ?: !player.playWhenReady
         if (next && player.playbackState == Player.STATE_ENDED) {
-            val rule = playbackRules.resolveEffective(path, _activeSession.value?.sourceCategory, prefs.startFromBeginning.value)
+            val rule = playbackRules.resolveEffective(path, _activeSession.value?.sourceCategory, prefs.startFromBeginning.value, _activeSession.value?.sourcePlaylistId)
             player.seekTo(rule.clipStartMs ?: 0L)
         }
         player.playWhenReady = next
@@ -160,7 +162,7 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
             prefs.dspSettings.value, prefs.preferSoftwareDecoder.value
         )
 
-        val rule = playbackRules.resolveEffective(nextVideo.path, req.sourceCategory, prefs.startFromBeginning.value)
+        val rule = playbackRules.resolveEffective(nextVideo.path, req.sourceCategory, prefs.startFromBeginning.value, req.sourcePlaylistId)
         val startMs = rule.clipStartMs ?: 0L
         if (startMs > 0L) playerPool.seekPrecision(nextVideo.path, startMs, exactFrame = false)
 
@@ -178,7 +180,7 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
         val video = _currentPlayingVideo.value ?: return
         val req = _activeSession.value
         if (prefs.loopVideo.value) {
-            val rule = playbackRules.resolveEffective(video.path, req?.sourceCategory, prefs.startFromBeginning.value)
+            val rule = playbackRules.resolveEffective(video.path, req?.sourceCategory, prefs.startFromBeginning.value, req?.sourcePlaylistId)
             if (rule.clipStartMs != null && rule.clipStartMs > 0L) {
                 playerPool.seekPrecision(video.path, rule.clipStartMs, exactFrame = false)
             }
@@ -211,7 +213,7 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
         if (isFeedForeground || !_isActivePlaying.value) return
         val video = _currentPlayingVideo.value ?: return
         val req = _activeSession.value ?: return
-        val rule = playbackRules.resolveEffective(video.path, req.sourceCategory, prefs.startFromBeginning.value)
+        val rule = playbackRules.resolveEffective(video.path, req.sourceCategory, prefs.startFromBeginning.value, req.sourcePlaylistId)
         if (!rule.hasCustomWindow) return
 
         bgMonitorJob = appScope.launch {

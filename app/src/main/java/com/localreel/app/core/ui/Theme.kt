@@ -19,61 +19,41 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 object ReelColors {
-    val Background = Color(0xFF0A0C12)
-    val Surface = Color(0xFF141824)
-    val SurfaceElevated = Color(0xFF1D2333)
-    val Border = Color(0x28FFFFFF)
-    val PlaceholderBg = Color(0xFF121620)
-    val PlaceholderWave = Color(0xFF202636)
+    val Background = Color(0xFF080A10)
+    val Surface = Color(0xFF121724)
+    val SurfaceElevated = Color(0xFF1B2234)
+    val Border = Color(0x26FFFFFF)
+    val PlaceholderBg = Color(0xFF101521)
+    val PlaceholderWave = Color(0xFF222A3D)
     val Accent = Color(0xFF7B9DFF)
     val AccentGreen = Color(0xFF34D399)
     val AccentAmber = Color(0xFFFBBF24)
-    val TextPrimary = Color(0xFFF2F5FA)
-    val TextSecondary = Color(0xFF94A0B8)
+    val TextPrimary = Color(0xFFF3F6FC)
+    val TextSecondary = Color(0xFF96A3BC)
     val Danger = Color(0xFFFF6B6B)
 }
 
 private val LocalReelColorScheme = darkColorScheme(
-    primary = ReelColors.Accent,
-    onPrimary = Color(0xFF081020),
-    background = ReelColors.Background,
-    onBackground = ReelColors.TextPrimary,
-    surface = ReelColors.Surface,
-    onSurface = ReelColors.TextPrimary,
-    surfaceVariant = ReelColors.SurfaceElevated,
-    onSurfaceVariant = ReelColors.TextSecondary,
-    error = ReelColors.Danger,
-    onError = Color.White
+    primary = ReelColors.Accent, onPrimary = Color(0xFF081020),
+    background = ReelColors.Background, onBackground = ReelColors.TextPrimary,
+    surface = ReelColors.Surface, onSurface = ReelColors.TextPrimary,
+    surfaceVariant = ReelColors.SurfaceElevated, onSurfaceVariant = ReelColors.TextSecondary,
+    error = ReelColors.Danger, onError = Color.White
 )
 
 @Composable
-fun LocalReelTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = LocalReelColorScheme, content = content)
-}
+fun LocalReelTheme(content: @Composable () -> Unit) { MaterialTheme(colorScheme = LocalReelColorScheme, content = content) }
 
-/** Crisp flat architectural toggle button (replaces Material3 FilterChip / pill bubbles everywhere). */
 @Composable
-fun FlatToggleChip(
-    label: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val shape = RoundedCornerShape(4.dp)
+fun FlatToggleChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(6.dp)
     Box(
-        modifier = modifier
-            .clip(shape)
+        modifier = modifier.clip(shape)
             .background(if (selected) ReelColors.Accent.copy(alpha = 0.22f) else ReelColors.SurfaceElevated)
             .border(1.dp, if (selected) ReelColors.Accent else ReelColors.Border, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
+            .clickable(onClick = onClick).padding(horizontal = 11.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            color = if (selected) ReelColors.Accent else ReelColors.TextPrimary,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-        )
+        Text(label, color = if (selected) ReelColors.Accent else ReelColors.TextPrimary, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
     }
 }

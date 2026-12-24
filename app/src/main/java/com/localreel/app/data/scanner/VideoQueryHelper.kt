@@ -30,6 +30,7 @@ object VideoQueryHelper {
         val q = searchQuery.trim().lowercase(Locale.ROOT)
         if (category != LibraryCategory.FOLDERS) {
             val filtered = when (category) {
+                LibraryCategory.PLAYLISTS -> emptyList()
                 LibraryCategory.ALL_VIDEOS -> allEntities
                 LibraryCategory.TOP_RATED -> allEntities.filter { it.rating >= 4 }.sortedByDescending { it.rating }
                 LibraryCategory.LOW_RATED -> allEntities.filter { it.rating in 1..2 }.sortedBy { it.rating }

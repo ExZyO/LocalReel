@@ -135,6 +135,18 @@ fun DynamicsImportPage(
             DspSwitchRow("Auto-Level Volume (AGC)", "Evens out loud and quiet clips automatically while scrolling.", dsp.autoLevel) { on -> prefs.updateDsp { it.copy(autoLevel = on) } }
             HorizontalDivider(color = ReelColors.PlaceholderWave)
             DspSwitchRow("Night Mode (4:1 Compressor)", "Lifts quiet voices and tames sudden loud peaks.", dsp.nightMode) { on -> prefs.updateDsp { it.copy(nightMode = on) } }
+            HorizontalDivider(color = ReelColors.PlaceholderWave)
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Audio Sync Delay", color = ReelColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("${dsp.audioDelayMs} ms (for Bluetooth / LDAC sync)", color = ReelColors.TextSecondary, fontSize = 12.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DspModePill("-25", false) { prefs.updateDsp { it.copy(audioDelayMs = (it.audioDelayMs - 25).coerceAtLeast(0)) } }
+                    DspModePill("0", dsp.audioDelayMs == 0) { prefs.updateDsp { it.copy(audioDelayMs = 0) } }
+                    DspModePill("+25", false) { prefs.updateDsp { it.copy(audioDelayMs = (it.audioDelayMs + 25).coerceAtMost(500)) } }
+                }
+            }
         }
 
         Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(ReelColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

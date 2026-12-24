@@ -1,0 +1,95 @@
+package com.localreel.app.feature.browser
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.localreel.app.core.ui.ReelColors
+import com.localreel.app.data.db.PlaybackRuleEntity
+import com.localreel.app.data.scanner.CustomPlaylistItem
+import kotlinx.collections.immutable.ImmutableList
+
+@Composable
+fun PlaylistsListView(
+    playlists: ImmutableList<CustomPlaylistItem>,
+    activeRuleKeys: Set<String>,
+    onCreateClick: () -> Unit,
+    onOpenPlaylist: (CustomPlaylistItem) -> Unit,
+    onRulePlaylist: (CustomPlaylistItem) -> Unit,
+    onRenamePlaylist: (CustomPlaylistItem) -> Unit,
+    onDeletePlaylist: (CustomPlaylistItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxSize()) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.End) {
+            Button(onClick = onCreateClick, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.Accent)) {
+                Icon(Icons.Rounded.Add, null, tint = ReelColors.Background, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("New Playlist", color = ReelColors.Background, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (playlists.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Rounded.PlaylistPlay, null, tint = ReelColors.Accent, modifier = Modifier.size(52.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Text("No custom playlists yet", color = ReelColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Create a playlist or tap ⋮ -> Add to Playlist on any video.", color = ReelColors.TextSecondary, fontSize = 12.5.sp)
+                }
+            }
+        } else {
+            LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 152.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(playlists, key = { it.id }) { pl ->
+                    val hasRule = PlaybackRuleEntity.playlistKey(pl.id) in activeRuleKeys
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface)
+                            .clickable { onOpenPlaylist(pl) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.PlaylistPlay, null, tint = ReelColors.Accent, modifier = Modifier.size(28.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(pl.name, color = ReelColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${pl.count} file(s)", color = ReelColors.TextSecondary, fontSize = 12.sp)
+                        }
+                        IconButton(onClick = { onRulePlaylist(pl) }, modifier = Modifier.size(34.dp)) { Icon(Icons.Rounded.Tune, "Rules", tint = if (hasRule) ReelColors.Accent else ReelColors.TextSecondary, modifier = Modifier.size(18.dp)) }
+                        IconButton(onClick = { onRenamePlaylist(pl) }, modifier = Modifier.size(34.dp)) { Icon(Icons.Rounded.Edit, "Rename", tint = ReelColors.TextSecondary, modifier = Modifier.size(18.dp)) }
+                        IconButton(onClick = { onDeletePlaylist(pl) }, modifier = Modifier.size(34.dp)) { Icon(Icons.Rounded.DeleteOutline, "Delete", tint = ReelColors.Danger, modifier = Modifier.size(18.dp)) }
+                    }
+                }
+            }
+        }
+    }
+}

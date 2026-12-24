@@ -119,7 +119,9 @@ object PowerampImporter {
         uri: Uri,
         prefs: AppPrefs,
         videoDao: VideoDao,
-        bookmarkDao: BookmarkDao
+        bookmarkDao: BookmarkDao,
+        ruleDao: com.localreel.app.data.db.PlaybackRuleDao? = null,
+        playlistDao: com.localreel.app.data.db.PlaylistDao? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
@@ -133,8 +135,8 @@ object PowerampImporter {
 
             val text = bytes.toString(Charsets.UTF_8).trim()
             if (text.startsWith("{") && JSONObject(text).optString("app") == "LocalReel") {
-                val count = prefs.importLocalReelBackupJson(text)
-                return@runCatching "Restored LocalReel backup ($count custom EQ presets + settings)"
+                return@runCatching if (ruleDao != null && playlistDao != null) FullBackupManager.restoreFullBackupJson(text, prefs, videoDao, bookmarkDao, ruleDao, playlistDao)
+                else "Restored LocalReel backup (${prefs.importLocalReelBackupJson(text)} custom EQ presets + settings)"
             }
 
             val presets = parsePowerampEqJson(text)

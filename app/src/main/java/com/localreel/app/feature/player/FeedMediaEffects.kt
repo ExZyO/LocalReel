@@ -19,7 +19,7 @@ import com.localreel.app.feature.media.ScrubPreviewEngine
 import com.localreel.app.feature.media.WaveformExtractor
 import kotlinx.coroutines.delay
 
-enum class FeedModal { NONE, SORT, TRACKS, SPEED, EQ, SLEEP, BOOKMARKS, CHAPTERS, TRIM, INFO, RULE }
+enum class FeedModal { NONE, SORT, TRACKS, SPEED, EQ, SLEEP, BOOKMARKS, CHAPTERS, TRIM, INFO, RULE, PLAYLIST }
 
 @Composable
 fun FeedMediaMetadataEffects(
@@ -47,7 +47,7 @@ fun FeedMediaMetadataEffects(
         onChaptersLoaded(ChapterExtractor.extractChapters(v.path))
         onWaveformLoaded(if (Formatters.isAudioOnly(v.path)) WaveformExtractor.extractWaveform(v.path) else null)
         if (!request.fromVault && !v.path.startsWith("content://")) app.repository.recordPlayStart(v.path)
-        val rule = app.playbackRules.resolveEffective(v.path, request.sourceCategory, app.prefs.startFromBeginning.value)
+        val rule = app.playbackRules.resolveEffective(v.path, request.sourceCategory, app.prefs.startFromBeginning.value, request.sourcePlaylistId)
         val startBound = rule.clipStartMs ?: 0L
         val endBound = rule.clipEndMs
         val explicitPos = if (currentIndex == request.startIndex) request.startPositionMs else null
@@ -95,6 +95,7 @@ suspend fun renameClipInQueue(
         onRenamedInPlace(target.path, updated.path)
         app.playerPool.remapPath(target.path, updated.path)
         app.playbackRules.remapVideoPath(target.path, updated.path)
+        app.playlists.remapVideoPath(target.path, updated.path)
         val idx = queue.indexOfFirst { it.path == target.path }
         if (idx >= 0) queue[idx] = updated
         return
@@ -106,6 +107,7 @@ suspend fun renameClipInQueue(
         .onSuccess { updated ->
             onRenamedInPlace(target.path, updated.path)
             app.playbackRules.remapVideoPath(target.path, updated.path)
+        app.playlists.remapVideoPath(target.path, updated.path)
             val idx = queue.indexOfFirst { it.path == target.path }
             if (idx >= 0) queue[idx] = updated
             onBumpPool()

@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.Icon as AndroidIcon
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
@@ -19,21 +20,19 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.Button
@@ -47,9 +46,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,7 +67,6 @@ import com.localreel.app.core.model.FeedLaunchRequest
 import com.localreel.app.core.ui.LocalReelTheme
 import com.localreel.app.core.ui.ReelColors
 import com.localreel.app.core.ui.UpdateAvailableDialog
-import android.net.Uri
 import com.localreel.app.core.util.ExternalMediaResolver
 import com.localreel.app.core.util.StorageAccess
 import com.localreel.app.core.util.UpdateManager
@@ -73,15 +74,14 @@ import com.localreel.app.feature.browser.BrowserScreen
 import com.localreel.app.feature.browser.BrowserViewModel
 import com.localreel.app.feature.player.BackgroundPlaybackService
 import com.localreel.app.feature.player.VerticalFeedScreen
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     private var openPlayerSignal by mutableIntStateOf(0)
     private var externalMediaUri by mutableStateOf<Uri?>(null)
     private var inPipMode by mutableStateOf(false)
-    private var pipPlaying = false
-    private var pipW = 16
-    private var pipH = 9
+    private var pipPlaying = false; private var pipW = 16; private var pipH = 9
 
     private val notifPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
 
@@ -90,11 +90,7 @@ class MainActivity : ComponentActivity() {
             val app = application as LocalReelApp
             when (intent?.action) {
                 PIP_ACTION_PREV -> app.skipActiveQueue(-1)
-                PIP_ACTION_TOGGLE -> {
-                    app.toggleActivePlayPause()
-                    pipPlaying = app.isActivePlaying.value
-                    updatePipParams(pipPlaying, pipW, pipH)
-                }
+                PIP_ACTION_TOGGLE -> { app.toggleActivePlayPause(); pipPlaying = app.isActivePlaying.value; updatePipParams(pipPlaying, pipW, pipH) }
                 PIP_ACTION_NEXT -> app.skipActiveQueue(1)
             }
         }
@@ -102,16 +98,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        val filter = IntentFilter().apply {
-            addAction(PIP_ACTION_PREV); addAction(PIP_ACTION_TOGGLE); addAction(PIP_ACTION_NEXT)
-        }
+        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        val filter = IntentFilter().apply { addAction(PIP_ACTION_PREV); addAction(PIP_ACTION_TOGGLE); addAction(PIP_ACTION_NEXT) }
         ContextCompat.registerReceiver(this, pipReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
 
         if (intent?.getBooleanExtra(BackgroundPlaybackService.EXTRA_OPEN_PLAYER, false) == true) openPlayerSignal++
@@ -121,33 +110,25 @@ class MainActivity : ComponentActivity() {
         setContent {
             LocalReelTheme {
                 LocalReelRoot(
-                    app = app,
-                    openPlayerSignal = openPlayerSignal,
-                    externalMediaUri = externalMediaUri,
-                    onConsumeExternalUri = { externalMediaUri = null },
-                    isInPipMode = inPipMode,
-                    onEnterPip = { w, h -> enterPipNow(w, h) },
-                    onUpdatePipState = { playing, w, h ->
-                        pipPlaying = playing; pipW = w; pipH = h
-                        updatePipParams(playing, w, h)
-                    }
+                    app = app, openPlayerSignal = openPlayerSignal,
+                    externalMediaUri = externalMediaUri, onConsumeExternalUri = { externalMediaUri = null },
+                    isInPipMode = inPipMode, onEnterPip = { w, h -> enterPipNow(w, h) },
+                    onUpdatePipState = { playing, w, h -> pipPlaying = playing; pipW = w; pipH = h; updatePipParams(playing, w, h) }
                 )
             }
         }
     }
 
-    override fun onDestroy() {
-        runCatching { unregisterReceiver(pipReceiver) }
-        super.onDestroy()
-    }
-
+    override fun onDestroy() { runCatching { unregisterReceiver(pipReceiver) }; super.onDestroy() }
     override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent); if (intent.getBooleanExtra(BackgroundPlaybackService.EXTRA_OPEN_PLAYER, false)) openPlayerSignal++; extractViewUri(intent)?.let { externalMediaUri = it }
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(BackgroundPlaybackService.EXTRA_OPEN_PLAYER, false)) openPlayerSignal++
+        extractViewUri(intent)?.let { externalMediaUri = it }
     }
-    private fun extractViewUri(intent: Intent?): Uri? = if (intent?.action == Intent.ACTION_VIEW) intent.data else null
-
     override fun onUserLeaveHint() { super.onUserLeaveHint(); if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && pipPlaying && !inPipMode) enterPipNow(pipW, pipH) }
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) { super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig); inPipMode = isInPictureInPictureMode }
+
+    private fun extractViewUri(intent: Intent?): Uri? = if (intent?.action == Intent.ACTION_VIEW) intent.data else null
 
     private fun buildPipParams(playing: Boolean, w: Int, h: Int): PictureInPictureParams {
         val r = Rational(w.coerceAtLeast(1), h.coerceAtLeast(1))
@@ -164,11 +145,7 @@ class MainActivity : ComponentActivity() {
 
     private fun updatePipParams(playing: Boolean, w: Int, h: Int) { runCatching { setPictureInPictureParams(buildPipParams(playing, w, h)) } }
     private fun enterPipNow(w: Int, h: Int) { runCatching { enterPictureInPictureMode(buildPipParams(pipPlaying, w, h)) } }
-
-    private fun pipPending(action: String, code: Int): PendingIntent = PendingIntent.getBroadcast(
-        this, code, Intent(action).setPackage(packageName),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
+    private fun pipPending(action: String, code: Int): PendingIntent = PendingIntent.getBroadcast(this, code, Intent(action).setPackage(packageName), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     private companion object {
         const val PIP_ACTION_PREV = "com.localreel.app.pip.PREV"
@@ -179,101 +156,109 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun LocalReelRoot(
-    app: LocalReelApp,
-    openPlayerSignal: Int,
-    externalMediaUri: Uri?,
-    onConsumeExternalUri: () -> Unit,
-    isInPipMode: Boolean,
-    onEnterPip: (Int, Int) -> Unit,
-    onUpdatePipState: (Boolean, Int, Int) -> Unit
+    app: LocalReelApp, openPlayerSignal: Int, externalMediaUri: Uri?, onConsumeExternalUri: () -> Unit,
+    isInPipMode: Boolean, onEnterPip: (Int, Int) -> Unit, onUpdatePipState: (Boolean, Int, Int) -> Unit
 ) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val context = LocalContext.current; val lifecycleOwner = LocalLifecycleOwner.current; val scope = rememberCoroutineScope()
     var hasAccess by remember { mutableStateOf(StorageAccess.hasAllFilesAccess(context)) }
     var activeFeed by remember { mutableStateOf<FeedLaunchRequest?>(null) }
+    val playerReveal = remember { Animatable(0f) }
 
     val nowPlayingVideo by app.currentPlayingVideo.collectAsStateWithLifecycle(); val isPlayingNow by app.isActivePlaying.collectAsStateWithLifecycle()
     val savedSession by app.activeSession.collectAsStateWithLifecycle(); val routeState by app.audioOutputMonitor.routeState.collectAsStateWithLifecycle()
     val availableUpdate by app.availableUpdate.collectAsStateWithLifecycle(); var dismissedUpdateTag by remember { mutableStateOf<String?>(null) }
     val installedVersion = remember { StorageAccess.getInstalledVersion(context) }
 
-    LaunchedEffect(openPlayerSignal) { if (openPlayerSignal > 0 && savedSession != null) activeFeed = savedSession }
+    fun openFeedAnimated(req: FeedLaunchRequest) {
+        activeFeed = req
+        scope.launch { playerReveal.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) }
+    }
+
+    fun closeFeedAnimated() {
+        scope.launch {
+            playerReveal.animateTo(0f, spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMedium))
+            onUpdatePipState(false, 16, 9)
+            activeFeed = null
+        }
+    }
+
+    LaunchedEffect(openPlayerSignal) { if (openPlayerSignal > 0) savedSession?.let { openFeedAnimated(it) } }
     LaunchedEffect(externalMediaUri) {
         val uri = externalMediaUri ?: return@LaunchedEffect
-        ExternalMediaResolver.buildRequestFromUri(context, uri)?.let { activeFeed = it }
+        ExternalMediaResolver.buildRequestFromUri(context, uri)?.let { openFeedAnimated(it) }
         onConsumeExternalUri()
     }
 
     DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                hasAccess = StorageAccess.hasAllFilesAccess(context)
-                UpdateManager.resumePendingInstallIfReady(context)
+        val obs = LifecycleEventObserver { _, ev -> if (ev == Lifecycle.Event.ON_RESUME) { hasAccess = StorageAccess.hasAllFilesAccess(context); UpdateManager.resumePendingInstallIfReady(context) } }
+        lifecycleOwner.lifecycle.addObserver(obs); onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
+    if (!hasAccess) { PermissionGateScreen { context.startActivity(StorageAccess.buildManageAllFilesIntent(context)) }; return }
+
+    val browserVm: BrowserViewModel = viewModel(factory = remember(app) { BrowserViewModel.Factory(app.repository, app.trashVault, app.playbackRules, app.playlists, app.prefs) })
+    LaunchedEffect(Unit) { if (app.prefs.rootFolders.value.isNotEmpty()) browserVm.triggerRescan(silent = true); app.checkForUpdateSilently() }
+
+    // Dual-layer Poweramp live stack: Browser stays mounted underneath during interactive 1:1 transitions!
+    val reveal = playerReveal.value
+    Box(modifier = Modifier.fillMaxSize().background(ReelColors.Background)) {
+        if (!isInPipMode) {
+            Box(
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    val s = 1f - reveal * 0.08f
+                    scaleX = s; scaleY = s
+                    alpha = (1f - reveal * 0.55f).coerceIn(0.35f, 1f)
+                }
+            ) {
+                BrowserScreen(
+                    app = app, viewModel = browserVm, routeState = routeState, hasUpdateBadge = availableUpdate != null,
+                    nowPlayingVideo = nowPlayingVideo, isPlayingNow = isPlayingNow,
+                    onMiniPlayerClick = { savedSession?.let { openFeedAnimated(it) } },
+                    onInteractiveEnterProgress = { p ->
+                        val s = savedSession ?: return@BrowserScreen
+                        if (activeFeed == null) activeFeed = s
+                        scope.launch { playerReveal.snapTo(p.coerceIn(0f, 1f)) }
+                    },
+                    onInteractiveEnterEnd = { commit ->
+                        if (commit && activeFeed != null) scope.launch { playerReveal.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) }
+                        else closeFeedAnimated()
+                    },
+                    onMiniPlayPause = { app.toggleActivePlayPause(); if (app.prefs.backgroundPlay.value) BackgroundPlaybackService.startOrUpdate(context) },
+                    onMiniSkip = { delta -> app.skipActiveQueue(delta); if (app.prefs.backgroundPlay.value) BackgroundPlaybackService.startOrUpdate(context) },
+                    onMiniDismiss = { app.stopBackgroundPlayback(); app.clearActiveSession() },
+                    onLaunchFeed = { openFeedAnimated(it) }
+                )
             }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 
-    if (!hasAccess) {
-        PermissionGateScreen { context.startActivity(StorageAccess.buildManageAllFilesIntent(context)) }
-        return
-    }
-
-    val browserVm: BrowserViewModel = viewModel(
-        factory = remember(app) { BrowserViewModel.Factory(app.repository, app.trashVault, app.playbackRules, app.prefs) }
-    )
-
-    LaunchedEffect(Unit) {
-        if (app.prefs.rootFolders.value.isNotEmpty()) browserVm.triggerRescan(silent = true)
-        app.checkForUpdateSilently()
-    }
-
-    AnimatedContent(
-        targetState = activeFeed,
-        transitionSpec = {
-            if (targetState != null) {
-                (fadeIn(tween(210)) + scaleIn(tween(240), initialScale = 0.84f)) togetherWith
-                    (fadeOut(tween(160)) + scaleOut(tween(200), targetScale = 1.08f))
-            } else {
-                (fadeIn(tween(210)) + scaleIn(tween(240), initialScale = 1.08f)) togetherWith
-                    (fadeOut(tween(180)) + scaleOut(tween(210), targetScale = 0.84f))
-            }
-        },
-        label = "playerZoomMorph"
-    ) { feedRequest ->
+        val feedRequest = activeFeed
         if (feedRequest != null) {
-            VerticalFeedScreen(
-                app = app, request = feedRequest, isInPipMode = isInPipMode,
-                onEnterPip = onEnterPip, onUpdatePipState = onUpdatePipState,
-                onClose = { onUpdatePipState(false, 16, 9); activeFeed = null }
-            )
-        } else {
-            BrowserScreen(
-                app = app, viewModel = browserVm, routeState = routeState, hasUpdateBadge = availableUpdate != null,
-                nowPlayingVideo = nowPlayingVideo, isPlayingNow = isPlayingNow,
-                onMiniPlayerClick = { savedSession?.let { activeFeed = it } },
-                onMiniPlayPause = {
-                    app.toggleActivePlayPause()
-                    if (app.prefs.backgroundPlay.value) BackgroundPlaybackService.startOrUpdate(context)
-                },
-                onMiniSkip = { delta ->
-                    app.skipActiveQueue(delta)
-                    if (app.prefs.backgroundPlay.value) BackgroundPlaybackService.startOrUpdate(context)
-                },
-                onMiniDismiss = { app.stopBackgroundPlayback(); app.clearActiveSession() },
-                onLaunchFeed = { activeFeed = it }
-            )
+            Box(
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    val r = if (isInPipMode) 1f else reveal
+                    val s = 0.86f + r * 0.14f
+                    scaleX = s; scaleY = s
+                    translationY = (1f - r) * 140f
+                    alpha = (r * 1.4f).coerceIn(0f, 1f)
+                }.clip(RoundedCornerShape(if (isInPipMode) 0.dp else ((1f - reveal) * 26f).dp))
+            ) {
+                VerticalFeedScreen(
+                    app = app, request = feedRequest, isInPipMode = isInPipMode,
+                    onEnterPip = onEnterPip, onUpdatePipState = onUpdatePipState,
+                    onExitDragProgress = { exitP -> scope.launch { playerReveal.snapTo((1f - exitP).coerceIn(0f, 1f)) } },
+                    onExitDragEnd = { commit ->
+                        if (commit) closeFeedAnimated()
+                        else scope.launch { playerReveal.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)) }
+                    },
+                    onClose = { closeFeedAnimated() }
+                )
+            }
         }
     }
 
     val updateRel = availableUpdate
     if (updateRel != null && dismissedUpdateTag != updateRel.tagName && activeFeed == null) {
-        UpdateAvailableDialog(
-            release = updateRel,
-            installedVersion = installedVersion,
-            onDismiss = { dismissedUpdateTag = updateRel.tagName }
-        )
+        UpdateAvailableDialog(release = updateRel, installedVersion = installedVersion, onDismiss = { dismissedUpdateTag = updateRel.tagName })
     }
 }
 

@@ -111,7 +111,7 @@ fun FolderListRow(item: FolderItem, onClick: () -> Unit, onRule: () -> Unit, onR
 @Composable
 fun VideoGridCard(
     item: VideoItem, selected: Boolean, selectionMode: Boolean, showExt: Boolean, showDuration: Boolean,
-    onClick: () -> Unit, onLongClick: () -> Unit, onRule: () -> Unit, onShare: () -> Unit, onLockVault: () -> Unit,
+    onClick: () -> Unit, onLongClick: () -> Unit, onRule: () -> Unit, onAddToPlaylist: () -> Unit, onRemoveFromPlaylist: (() -> Unit)? = null, onShare: () -> Unit, onLockVault: () -> Unit,
     onRename: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -137,7 +137,7 @@ fun VideoGridCard(
                     IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(34.dp)) {
                         Icon(Icons.Rounded.MoreVert, "Options", tint = Color.White, modifier = Modifier.background(Color(0x800A0C12), CircleShape).padding(4.dp).size(16.dp))
                     }
-                    VideoOverflowMenu(menuExpanded, { menuExpanded = false }, onRule, onShare, onLockVault, onRename, onDelete)
+                    VideoOverflowMenu(menuExpanded, { menuExpanded = false }, onRule, onAddToPlaylist, onRemoveFromPlaylist, onShare, onLockVault, onRename, onDelete)
                 }
             }
         }
@@ -151,7 +151,7 @@ fun VideoGridCard(
 @Composable
 fun VideoListRow(
     item: VideoItem, selected: Boolean, selectionMode: Boolean, showExt: Boolean, showDuration: Boolean,
-    onClick: () -> Unit, onLongClick: () -> Unit, onRule: () -> Unit, onShare: () -> Unit, onLockVault: () -> Unit,
+    onClick: () -> Unit, onLongClick: () -> Unit, onRule: () -> Unit, onAddToPlaylist: () -> Unit, onRemoveFromPlaylist: (() -> Unit)? = null, onShare: () -> Unit, onLockVault: () -> Unit,
     onRename: () -> Unit, onDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -181,16 +181,18 @@ fun VideoListRow(
         } else {
             Box {
                 IconButton(onClick = { menuExpanded = true }) { Icon(Icons.Rounded.MoreVert, "Options", tint = ReelColors.TextSecondary) }
-                VideoOverflowMenu(menuExpanded, { menuExpanded = false }, onRule, onShare, onLockVault, onRename, onDelete)
+                VideoOverflowMenu(menuExpanded, { menuExpanded = false }, onRule, onAddToPlaylist, onRemoveFromPlaylist, onShare, onLockVault, onRename, onDelete)
             }
         }
     }
 }
 
 @Composable
-private fun VideoOverflowMenu(expanded: Boolean, onDismiss: () -> Unit, onRule: () -> Unit, onShare: () -> Unit, onLockVault: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
+private fun VideoOverflowMenu(expanded: Boolean, onDismiss: () -> Unit, onRule: () -> Unit, onAddToPlaylist: () -> Unit, onRemoveFromPlaylist: (() -> Unit)?, onShare: () -> Unit, onLockVault: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = ReelColors.SurfaceElevated) {
         DropdownMenuItem(text = { Text("Start / End & Resume", color = ReelColors.Accent) }, onClick = { onDismiss(); onRule() })
+        DropdownMenuItem(text = { Text("Add to Playlist", color = ReelColors.TextPrimary) }, onClick = { onDismiss(); onAddToPlaylist() })
+        if (onRemoveFromPlaylist != null) DropdownMenuItem(text = { Text("Remove from Playlist", color = ReelColors.Danger) }, onClick = { onDismiss(); onRemoveFromPlaylist() })
         DropdownMenuItem(text = { Text("Share", color = ReelColors.TextPrimary) }, onClick = { onDismiss(); onShare() })
         DropdownMenuItem(text = { Text("Lock in Vault", color = ReelColors.Accent) }, onClick = { onDismiss(); onLockVault() })
         DropdownMenuItem(text = { Text("Rename", color = ReelColors.TextPrimary) }, onClick = { onDismiss(); onRename() })

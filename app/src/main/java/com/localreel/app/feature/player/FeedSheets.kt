@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,9 @@ import java.util.Locale
 @Composable
 fun TracksPickerSheet(
     audioTracks: List<TrackChoice>, subtitleTracks: List<TrackChoice>,
+    subtitleSizeSp: Int, subtitleBox: Boolean,
+    onSubtitleSizeChange: (Int) -> Unit, onSubtitleBoxChange: (Boolean) -> Unit,
+    onPickExternalSubtitle: () -> Unit,
     onSelectAudio: (TrackChoice) -> Unit, onSelectSubtitle: (TrackChoice?) -> Unit, onDismiss: () -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
@@ -56,7 +60,16 @@ fun TracksPickerSheet(
             if (audioTracks.isEmpty()) Text("Default audio track", color = ReelColors.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
             else audioTracks.forEach { t -> TrackRow(t.label, t.selected) { onSelectAudio(t); onDismiss() } }
             HorizontalDivider(color = ReelColors.PlaceholderWave, modifier = Modifier.padding(vertical = 10.dp))
-            Text("Subtitles", color = ReelColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Subtitles", color = ReelColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = { onDismiss(); onPickExternalSubtitle() }) { Text("+ Load .SRT / .VTT / .ASS", color = ReelColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+                FlatToggleChip("S", subtitleSizeSp <= 14) { onSubtitleSizeChange(13) }
+                FlatToggleChip("M", subtitleSizeSp in 15..18) { onSubtitleSizeChange(16) }
+                FlatToggleChip("L", subtitleSizeSp >= 19) { onSubtitleSizeChange(20) }
+                FlatToggleChip(if (subtitleBox) "Box: On" else "Box: Off", subtitleBox) { onSubtitleBoxChange(!subtitleBox) }
+            }
             TrackRow("Off", subtitleTracks.none { it.selected }) { onSelectSubtitle(null); onDismiss() }
             subtitleTracks.forEach { t -> TrackRow(t.label, t.selected) { onSelectSubtitle(t); onDismiss() } }
         }

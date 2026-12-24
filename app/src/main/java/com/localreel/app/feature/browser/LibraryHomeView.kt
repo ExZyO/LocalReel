@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.Timer
@@ -53,6 +54,7 @@ import kotlinx.collections.immutable.ImmutableList
 fun LibraryHomeView(
     totalCount: Int,
     folderCount: Int,
+    playlistCount: Int,
     topRatedCount: Int,
     lowRatedCount: Int,
     recentCount: Int,
@@ -69,6 +71,7 @@ fun LibraryHomeView(
 ) {
     val entries = listOf(
         Triple(LibraryCategory.FOLDERS, Icons.Rounded.Folder, Color(0xFF4F8CFF) to "$folderCount root(s)"),
+        Triple(LibraryCategory.PLAYLISTS, Icons.Rounded.PlaylistPlay, Color(0xFF38BDF8) to "$playlistCount playlist(s)"),
         Triple(LibraryCategory.ALL_VIDEOS, Icons.Rounded.Movie, Color(0xFF60A5FA) to "$totalCount files"),
         Triple(LibraryCategory.TOP_RATED, Icons.Rounded.ThumbUp, Color(0xFFFBBF24) to "$topRatedCount rated"),
         Triple(LibraryCategory.LOW_RATED, Icons.Rounded.ThumbDown, Color(0xFF94A3B8) to "$lowRatedCount rated"),
@@ -98,7 +101,7 @@ fun LibraryHomeView(
                 Spacer(Modifier.width(14.dp))
                 Text(cat.label, color = ReelColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(style.second, color = ReelColors.TextSecondary, fontSize = 12.sp)
-                if (cat != LibraryCategory.FOLDERS && cat != LibraryCategory.PRIVATE_VAULT && cat != LibraryCategory.TRASH_BIN) {
+                if (cat != LibraryCategory.FOLDERS && cat != LibraryCategory.PLAYLISTS && cat != LibraryCategory.PRIVATE_VAULT && cat != LibraryCategory.TRASH_BIN) {
                     val hasRule = PlaybackRuleEntity.categoryKey(cat.name) in activeRuleKeys
                     IconButton(onClick = { onCategoryRule(cat) }, modifier = Modifier.size(34.dp)) {
                         Icon(Icons.Rounded.Tune, "Playback rules", tint = if (hasRule) ReelColors.Accent else ReelColors.TextSecondary, modifier = Modifier.size(18.dp))

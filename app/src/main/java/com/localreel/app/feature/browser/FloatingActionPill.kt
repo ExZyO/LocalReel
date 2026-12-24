@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -48,6 +49,7 @@ fun FloatingActionPill(
     onToggleSelect: () -> Unit,
     onSelectAll: () -> Unit,
     onRuleSelected: () -> Unit,
+    onPlaylistSelected: () -> Unit,
     onVaultSelected: () -> Unit,
     onDeleteSelected: () -> Unit,
     onOpenScopeRule: () -> Unit,
@@ -65,9 +67,8 @@ fun FloatingActionPill(
                 IconButton(onClick = onToggleSelect) { Icon(Icons.Rounded.Close, "Exit", tint = ReelColors.TextPrimary) }
                 Text("$selectedCount", color = ReelColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
                 IconButton(onClick = onSelectAll) { Icon(Icons.Rounded.SelectAll, "Select all", tint = ReelColors.TextPrimary) }
-                IconButton(onClick = onRuleSelected, enabled = selectedCount > 0) {
-                    Icon(Icons.Rounded.Timer, "Start/End Rules", tint = if (selectedCount > 0) ReelColors.Accent else ReelColors.TextSecondary)
-                }
+                IconButton(onClick = onRuleSelected, enabled = selectedCount > 0) { Icon(Icons.Rounded.Timer, "Start/End Rules", tint = if (selectedCount > 0) ReelColors.Accent else ReelColors.TextSecondary) }
+                IconButton(onClick = onPlaylistSelected, enabled = selectedCount > 0) { Icon(Icons.Rounded.PlaylistAdd, "Add to Playlist", tint = if (selectedCount > 0) ReelColors.TextPrimary else ReelColors.TextSecondary) }
                 IconButton(onClick = onVaultSelected, enabled = selectedCount > 0) {
                     Icon(Icons.Rounded.Lock, "Lock in Vault", tint = if (selectedCount > 0) ReelColors.Accent else ReelColors.TextSecondary)
                 }
