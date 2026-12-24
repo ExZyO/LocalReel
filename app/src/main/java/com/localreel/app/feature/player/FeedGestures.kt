@@ -18,6 +18,27 @@ private const val DEFAULT_HOLD_INDEX = 5 // 2.0x
 private const val HOLD_ACTIVATION_MS = 300L
 private const val PORTRAIT_FLICK_DP_PER_MS = 0.90f
 
+/** True when movement is clearly rightward-dominant (horizontal exit direction). */
+internal fun isRightwardDominant(dispX: Float, dispY: Float): Boolean =
+    dispX > 0f && dispX > abs(dispY) * 1.2f
+
+/** True when a rightward swipe has travelled far enough to engage the exit drag. */
+internal fun shouldTriggerHorizontalExit(dispX: Float, dispY: Float, triggerPx: Float, inSafeBand: Boolean): Boolean =
+    inSafeBand && dispX >= triggerPx && isRightwardDominant(dispX, dispY)
+
+/**
+ * True while a rightward-dominant swipe is still short of the exit trigger.
+ * The gesture must stay alive here instead of yielding to the vertical pager,
+ * otherwise a normal-speed swipe is killed before it can engage the exit.
+ * Vertical-dominant movement returns false, so feed scrolling is untouched.
+ */
+internal fun shouldKeepHorizontalExitAlive(dispX: Float, dispY: Float, inSafeBand: Boolean): Boolean =
+    inSafeBand && isRightwardDominant(dispX, dispY)
+
+/** True when movement is large enough that the gesture should yield to the pager / cancel hold. */
+internal fun shouldYieldToPager(dispX: Float, dispY: Float, totalTravelPx: Float, holdMoveLimitPx: Float, holdTravelLimitPx: Float): Boolean =
+    abs(dispY) >= holdMoveLimitPx || abs(dispX) >= holdMoveLimitPx || totalTravelPx >= holdTravelLimitPx
+
 suspend fun PointerInputScope.detectFeedGestures(
     edgeGesturesEnabled: Boolean,
     isTouchLocked: Boolean,
@@ -122,11 +143,11 @@ suspend fun PointerInputScope.detectFeedGestures(
             if (!yieldedToPager) {
                 if (isPagerScrolling()) {
                     yieldedToPager = true
-                } else if (inSafeBand && dispX >= horizExitTriggerPx && dispX > abs(dispY) * 1.2f) {
+                } else if (shouldTriggerHorizontalExit(dispX, dispY, horizExitTriggerPx, inSafeBand)) {
                     horizExiting = true
                     horizProgress = (dispX / (size.width * 0.48f).coerceAtLeast(180f)).coerceIn(0f, 1f)
                     onExitDragProgress(horizProgress); change.consume()
-                } else if (inSafeBand && dispX > 0f && dispX > abs(dispY) * 1.2f) {
+                } else if (shouldKeepHorizontalExitAlive(dispX, dispY, inSafeBand)) {
                     // Rightward-dominant: keep the horizontal exit gesture alive.
                     // Vertical-dominant movement still yields to the pager below.
                 } else if (edgeCandidate != null && abs(dispY) >= edgeTriggerPx) {
@@ -136,7 +157,7 @@ suspend fun PointerInputScope.detectFeedGestures(
                         activeEdge = edgeCandidate; onEdgeAdjustStart(edgeCandidate)
                         onEdgeAdjustDelta(edgeCandidate, -dispY / (size.height * 0.50f).coerceAtLeast(220f)); change.consume()
                     } else yieldedToPager = true
-                } else if (abs(dispY) >= holdMoveLimitPx || abs(dispX) >= holdMoveLimitPx || totalTravelPx >= holdTravelLimitPx) {
+                } else if (shouldYieldToPager(dispX, dispY, totalTravelPx, holdMoveLimitPx, holdTravelLimitPx)) {
                     yieldedToPager = true
                 } else if (inSafeBand && SystemClock.uptimeMillis() >= holdDeadlineMs) {
                     if (tryStartHold(change.position.x)) change.consume()
