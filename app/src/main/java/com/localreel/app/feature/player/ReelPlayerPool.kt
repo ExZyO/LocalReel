@@ -7,9 +7,11 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Metadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -47,6 +49,8 @@ class ReelPlayerPool(private val context: Context) {
     private var released = false
     private var activeListenerPlayer: ExoPlayer? = null
     private var activeBoundPath: String? = null
+    private val rgTracker = ReplayGainTracker()
+    private var activeMuted = false; private var activeDsp = DspSettings()
 
     var onActivePlaybackEnded: (() -> Unit)? = null
     var onActiveStateEvent: (() -> Unit)? = null
@@ -58,6 +62,8 @@ class ReelPlayerPool(private val context: Context) {
             if (playbackState == Player.STATE_ENDED) onActivePlaybackEnded?.invoke()
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) { onActiveStateEvent?.invoke() }
+        override fun onTracksChanged(tracks: Tracks) { activeListenerPlayer?.let { rgTracker.onTracks(it, tracks, processors[it], activeDsp, activeMuted) } }
+        override fun onMetadata(metadata: Metadata) { activeListenerPlayer?.let { rgTracker.onMetadata(it, metadata, processors[it], activeDsp, activeMuted) } }
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { onActiveStateEvent?.invoke() }
         override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) { onActiveStateEvent?.invoke() }
         override fun onPositionDiscontinuity(oldPos: Player.PositionInfo, newPos: Player.PositionInfo, reason: Int) { onActiveStateEvent?.invoke() }
@@ -106,22 +112,30 @@ class ReelPlayerPool(private val context: Context) {
             }
             player.repeatMode = repeatMode
             if (path == activePath) {
-                activeBoundPath = path
+                activeBoundPath = path; activeMuted = isMuted; activeDsp = dspSettings
                 attachActiveListener(player)
                 player.volume = if (isMuted) 0f else 1f
                 if (kotlin.math.abs(player.playbackParameters.speed - playbackSpeed) > 0.01f) player.setPlaybackSpeed(playbackSpeed)
                 if (shouldPlayActive && player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
                 player.playWhenReady = shouldPlayActive
                 processors[player]?.updateSettings(if (isMuted) DspSettings() else dspSettings)
+                rgTracker.apply(player, processors[player], dspSettings, isMuted)
             } else {
                 player.volume = 0f; player.setPlaybackSpeed(1f); player.playWhenReady = false
-                processors[player]?.updateSettings(DspSettings())
+                processors[player]?.apply { updateSettings(DspSettings()); setReplayGainDb(0f) }
                 if (player.currentPosition > 0L) player.seekTo(0L)
             }
         }
     }
 
     fun getBoundPlayer(path: String): ExoPlayer? = boundPlayers[path]
+    fun applyActiveDsp(dsp: DspSettings) {
+        activeDsp = dsp
+        activeBoundPath?.let { boundPlayers[it] }?.let { p ->
+            processors[p]?.updateSettings(if (activeMuted) DspSettings() else dsp)
+            rgTracker.apply(p, processors[p], dsp, activeMuted)
+        }
+    }
     fun isActiveSilent(path: String): Boolean = boundPlayers[path]?.let { processors[it]?.isCurrentlySilent == true } ?: false
     fun setSpeedImmediate(path: String, speed: Float) { boundPlayers[path]?.setPlaybackSpeed(speed.coerceIn(0.25f, 4f)) }
 
@@ -170,7 +184,7 @@ class ReelPlayerPool(private val context: Context) {
         attachActiveListener(null)
         boundPlayers.values.forEach { runCatching { it.release() } }; boundPlayers.clear()
         while (idlePlayers.isNotEmpty()) runCatching { idlePlayers.removeFirst().release() }
-        processors.clear()
+        processors.clear(); rgTracker.clear()
     }
 
     fun reopenIfNeeded() { released = false }
@@ -199,7 +213,7 @@ class ReelPlayerPool(private val context: Context) {
     private fun recycle(player: ExoPlayer) {
         if (activeListenerPlayer === player) attachActiveListener(null)
         player.playWhenReady = false; player.clearVideoSurface(); player.stop(); player.clearMediaItems()
-        processors[player]?.resetEnvelope()
+        processors[player]?.apply { resetEnvelope(); setReplayGainDb(0f) }; rgTracker.reset(player)
         idlePlayers.addLast(player)
     }
 
@@ -243,6 +257,7 @@ class ReelPlayerPool(private val context: Context) {
 
     @OptIn(UnstableApi::class)
     private fun preparePlayerForPath(player: ExoPlayer, path: String, seekMs: Long, forceRefresh: Boolean = false) {
+        rgTracker.reset(player); processors[player]?.setReplayGainDb(0f)
         if (!YouTubeStreamEngine.isYouTubePath(path)) {
             player.setMediaItem(toMediaItem(path)); player.prepare()
             if (seekMs > 0L) player.seekTo(seekMs)

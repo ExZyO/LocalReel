@@ -13,7 +13,6 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.pow
-import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -21,6 +20,8 @@ import kotlin.math.sqrt
 class ReelAudioProcessor : BaseAudioProcessor() {
 
     @Volatile private var settings: DspSettings = DspSettings()
+    @Volatile private var replayGainDb: Float = 0f
+    fun setReplayGainDb(gainDb: Float) { replayGainDb = gainDb.coerceIn(-18f, 18f) }
     @Volatile private var coeffsDirty: Boolean = true
     @Volatile private var resetPending: Boolean = false
     @Volatile var isCurrentlySilent: Boolean = false
@@ -38,8 +39,10 @@ class ReelAudioProcessor : BaseAudioProcessor() {
     private val z1 = FloatArray(MAX_FILTERS * MAX_CH); private val z2 = FloatArray(MAX_FILTERS * MAX_CH)
 
     private var agcRms: Float = TARGET_RMS; private var agcGain: Float = 1f
-    private var compEnv: Float = 0f; private var smoothedGain: Float = 1f; private var limiterGain: Float = 1f
+    private var compEnv: Float = 0f; private var smoothedGain: Float = 1f
     private var delayBuf = FloatArray(0); private var delayWritePos: Int = 0; private var delayBufFrames: Int = 0
+    private val limiter = LookaheadLimiter()
+    private var limiterActive: Boolean = false
 
     fun updateSettings(next: DspSettings) {
         if (next != settings) {
@@ -52,13 +55,18 @@ class ReelAudioProcessor : BaseAudioProcessor() {
 
     private fun performResetOnAudioThread() {
         resetPending = false; coeffsInitialized = false
-        agcRms = TARGET_RMS; agcGain = 1f; compEnv = 0f; smoothedGain = 1f; limiterGain = 1f
+        agcRms = TARGET_RMS; agcGain = 1f; compEnv = 0f; smoothedGain = 1f
         silentFrameCount = 0; isCurrentlySilent = false; z1.fill(0f); z2.fill(0f)
         delayBuf.fill(0f); delayWritePos = 0
+        limiter.reset()
     }
 
     override fun onFlush() { performResetOnAudioThread() }
-    override fun onReset() { performResetOnAudioThread(); delayBuf = FloatArray(0); delayBufFrames = 0 }
+    override fun onReset() {
+        performResetOnAudioThread()
+        delayBuf = FloatArray(0); delayBufFrames = 0
+        limiter.release(); limiterActive = false
+    }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         val enc = inputAudioFormat.encoding
@@ -67,6 +75,7 @@ class ReelAudioProcessor : BaseAudioProcessor() {
         channelCount = inputAudioFormat.channelCount.coerceIn(1, MAX_CH)
         isFloatPcm = enc == C.ENCODING_PCM_FLOAT
         if (frameScratch.size < channelCount) frameScratch = FloatArray(channelCount)
+        limiter.configure(sampleRate, channelCount)
         coeffsDirty = true; performResetOnAudioThread()
         return inputAudioFormat
     }
@@ -83,10 +92,13 @@ class ReelAudioProcessor : BaseAudioProcessor() {
         val anyPreamp = s.eqEnabled && abs(s.preampDb) > 0.05f
         val anySpatial = (s.stereoExpand > 0.01f || abs(s.balance) > 0.01f || s.mono) && channelCount == 2
         val anyDyn = s.volumeBoost > 0 || s.autoLevel || s.nightMode
+        val rgDb = if (s.replayGainMode != ReplayGainParser.MODE_OFF) replayGainDb else 0f
+        val anyRg = abs(rgDb) > 0.05f
         val delayFrames = ((s.audioDelayMs.coerceIn(0, 500) * sampleRate) / 1000).coerceAtLeast(0)
 
-        if (!anyFilter && !anyPreamp && !anySpatial && !anyDyn && !s.skipSilence && delayFrames == 0) {
+        if (!anyFilter && !anyPreamp && !anySpatial && !anyDyn && !anyRg && !s.skipSilence && delayFrames == 0) {
             isCurrentlySilent = false
+            if (limiterActive) { limiter.reset(); limiterActive = false }
             val out = replaceOutputBuffer(remaining); out.put(inputBuffer); out.flip(); return
         }
 
@@ -94,10 +106,13 @@ class ReelAudioProcessor : BaseAudioProcessor() {
         val frameBytes = bytesPerSample * channels; val frameCount = remaining / frameBytes
         if (frameCount <= 0) return
         if (delayFrames > 0) ensureDelayBuffer(channels)
+        if (s.limiterEnabled && !limiterActive) { limiter.reset(); limiterActive = true }
+        else if (!s.limiterEnabled && limiterActive) { limiter.reset(); limiterActive = false }
 
         val out = replaceOutputBuffer(frameCount * frameBytes)
         val preampGain = if (anyPreamp) 10f.pow(s.preampDb / 20f) else 1f
         val boostGain = if (s.volumeBoost > 0) 10f.pow(s.volumeBoost * 0.0075f) else 1f
+        val rgGain = if (anyRg) 10f.pow(rgDb / 20f) else 1f
         val stereoWidth = 1f + s.stereoExpand * 0.75f
         val leftBal = (1f - s.balance.coerceAtLeast(0f)).coerceIn(0f, 1f)
         val rightBal = (1f + s.balance.coerceAtMost(0f)).coerceIn(0f, 1f)
@@ -106,7 +121,6 @@ class ReelAudioProcessor : BaseAudioProcessor() {
         val smoothAlpha = coeff(0.015f); val coeffSmooth = coeff(0.006f)
         val agcAttack = coeff(0.08f); val agcRelease = coeff(0.55f)
         val compAttack = coeff(0.008f); val compRelease = coeff(0.14f)
-        val limAttack = coeff(0.0012f); val limRelease = coeff(0.065f)
         val scratch = frameScratch
 
         for (f in 0 until frameCount) {
@@ -145,29 +159,26 @@ class ReelAudioProcessor : BaseAudioProcessor() {
                 (if (compEnv > COMP_THRESHOLD) (COMP_THRESHOLD + (compEnv - COMP_THRESHOLD) / COMP_RATIO) / compEnv else 1f) * COMP_MAKEUP
             } else { compEnv = 0f; 1f }
 
-            smoothedGain += (boostGain * desiredAgc * desiredComp - smoothedGain) * smoothAlpha
+            smoothedGain += (rgGain * boostGain * desiredAgc * desiredComp - smoothedGain) * smoothAlpha
 
             var framePeakAfterGain = 0f
             for (c in 0 until channels) {
                 val v = scratch[c] * smoothedGain; scratch[c] = v
                 val av = abs(v); if (av > framePeakAfterGain) framePeakAfterGain = av
             }
-            val limMult = if (s.limiterEnabled) {
-                val targetLim = if (framePeakAfterGain > LIMIT_CEIL) LIMIT_CEIL / framePeakAfterGain else 1f
-                limiterGain += (targetLim - limiterGain) * (if (targetLim < limiterGain) limAttack else limRelease)
-                limiterGain
-            } else { limiterGain = 1f; 1f }
+
+            if (s.limiterEnabled) limiter.processFrame(scratch, channels, framePeakAfterGain)
 
             val readPos = if (delayFrames > 0) (delayWritePos - delayFrames + delayBufFrames) % delayBufFrames else 0
             for (c in 0 until channels) {
-                var finalSample = (scratch[c] * limMult).coerceIn(-1f, 1f)
+                var finalSample = if (s.limiterEnabled) scratch[c] else scratch[c].coerceIn(-1f, 1f)
                 if (delayFrames > 0) {
                     val delayed = delayBuf[readPos * channels + c]
                     delayBuf[delayWritePos * channels + c] = finalSample
                     finalSample = delayed
                 }
                 if (isFloatPcm) out.putFloat(finalSample)
-                else out.putShort((finalSample * 32767f).roundToInt().coerceIn(-32768, 32767).toShort())
+                else out.putShort(limiter.quantize16Bit(finalSample))
             }
             if (delayFrames > 0) delayWritePos = (delayWritePos + 1) % delayBufFrames
         }
@@ -255,6 +266,5 @@ class ReelAudioProcessor : BaseAudioProcessor() {
         const val MAX_FILTERS = 32; const val MAX_CH = 8
         const val TARGET_RMS = 0.16f; const val NOISE_GATE_RMS = 0.004f; const val SILENCE_SKIP_RMS = 0.016f
         const val COMP_THRESHOLD = 0.16f; const val COMP_RATIO = 4.0f; const val COMP_MAKEUP = 1.65f
-        const val LIMIT_CEIL = 0.96f
     }
 }
