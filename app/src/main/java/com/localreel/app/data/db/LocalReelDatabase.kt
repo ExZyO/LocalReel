@@ -5,9 +5,10 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
-@Database(entities = [VideoEntity::class], version = 1, exportSchema = false)
+@Database(entities = [VideoEntity::class, BookmarkEntity::class], version = 2, exportSchema = false)
 abstract class LocalReelDatabase : RoomDatabase() {
     abstract fun videoDao(): VideoDao
+    abstract fun bookmarkDao(): BookmarkDao
 
     companion object {
         @Volatile

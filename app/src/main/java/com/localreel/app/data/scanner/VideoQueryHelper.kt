@@ -1,7 +1,9 @@
 package com.localreel.app.data.scanner
 
 import com.localreel.app.core.model.BrowserSnapshot
+import com.localreel.app.core.model.BrowserViewMode
 import com.localreel.app.core.model.FolderItem
+import com.localreel.app.core.model.LibraryCategory
 import com.localreel.app.core.model.SortOption
 import com.localreel.app.core.model.VideoItem
 import com.localreel.app.core.util.Formatters
@@ -16,57 +18,103 @@ object VideoQueryHelper {
     fun buildSnapshot(
         allEntities: List<VideoEntity>,
         roots: Set<String>,
+        category: LibraryCategory,
         currentDir: String?,
-        flatten: Boolean,
+        viewMode: BrowserViewMode,
         sortOption: SortOption,
+        descending: Boolean,
         searchQuery: String,
-        shuffleSeed: Long
+        shuffleSeed: Long,
+        bookmarkedPaths: Set<String>
     ): BrowserSnapshot {
         val q = searchQuery.trim().lowercase(Locale.ROOT)
-        val scoped = filterByScope(allEntities, currentDir, flatten)
+        if (category != LibraryCategory.FOLDERS) {
+            val filtered = when (category) {
+                LibraryCategory.ALL_VIDEOS -> allEntities
+                LibraryCategory.RECENTLY_PLAYED -> allEntities.filter { it.lastPlayedAt > 0L }.sortedByDescending { it.lastPlayedAt }
+                LibraryCategory.RECENTLY_ADDED -> allEntities.sortedByDescending { it.lastModified }.take(120)
+                LibraryCategory.MOST_PLAYED -> allEntities.filter { it.playCount > 0 }.sortedByDescending { it.playCount }
+                LibraryCategory.BOOKMARKS -> allEntities.filter { it.path in bookmarkedPaths }
+                LibraryCategory.LONG_VIDEOS -> allEntities.filter { it.durationMs >= 5L * 60L * 1000L }
+                LibraryCategory.FOLDERS -> allEntities
+            }.filter { q.isEmpty() || it.name.lowercase(Locale.ROOT).contains(q) }
 
-        val folders = if (flatten || q.isNotEmpty()) emptyList()
-        else buildChildFolders(allEntities, roots, currentDir, sortOption)
-
-        val directOrFlatVideos = if (flatten || q.isNotEmpty()) {
-            scoped.filter { q.isEmpty() || it.name.lowercase(Locale.ROOT).contains(q) }
-        } else if (currentDir == null) {
-            emptyList()
-        } else {
-            scoped.filter { it.parentPath == currentDir }
+            val ordered = if (category == LibraryCategory.RECENTLY_PLAYED || category == LibraryCategory.MOST_PLAYED) {
+                filtered
+            } else {
+                sortEntities(filtered, sortOption, descending, shuffleSeed)
+            }
+            return BrowserSnapshot(
+                currentDir = null,
+                category = category,
+                title = category.label,
+                breadcrumb = "Library > ${category.label}",
+                folders = emptyList<FolderItem>().toImmutableList(),
+                videos = ordered.map { it.toUiModel() }.toImmutableList(),
+                totalVideoCount = ordered.size
+            )
         }
 
-        val sortedVideos = sortEntities(directOrFlatVideos, sortOption, shuffleSeed).map { it.toUiModel() }
-        val title = if (currentDir == null) "Folders" else File(currentDir).name.ifEmpty { currentDir }
+        val scoped = filterByScope(allEntities, currentDir, recursive = viewMode == BrowserViewMode.ALL_FILES || q.isNotEmpty())
+        val folders = when {
+            q.isNotEmpty() || viewMode == BrowserViewMode.ALL_FILES -> emptyList()
+            viewMode == BrowserViewMode.ALL_FOLDERS && currentDir == null -> buildFlatFolders(allEntities, sortOption, descending)
+            else -> buildChildFolders(allEntities, roots, currentDir, sortOption, descending)
+        }
 
-        return BrowserSnapshot(currentDir, title, folders.toImmutableList(), sortedVideos.toImmutableList(), scoped.size)
+        val visibleVideos = when {
+            q.isNotEmpty() || viewMode == BrowserViewMode.ALL_FILES ->
+                scoped.filter { q.isEmpty() || it.name.lowercase(Locale.ROOT).contains(q) }
+            currentDir == null -> emptyList()
+            else -> scoped.filter { it.parentPath == currentDir }
+        }
+
+        val sortedVideos = sortEntities(visibleVideos, sortOption, descending, shuffleSeed).map { it.toUiModel() }
+        val title = if (currentDir == null) "Folders" else File(currentDir).name.ifEmpty { currentDir }
+        val breadcrumb = currentDir?.removePrefix("/storage/emulated/0/")?.replace("/", " > ") ?: "Library > Folders"
+
+        return BrowserSnapshot(
+            currentDir = currentDir,
+            category = category,
+            title = title,
+            breadcrumb = breadcrumb,
+            folders = folders.toImmutableList(),
+            videos = sortedVideos.toImmutableList(),
+            totalVideoCount = if (currentDir == null && viewMode != BrowserViewMode.ALL_FILES) allEntities.size else scoped.size
+        )
     }
 
     fun buildPlaybackQueue(
         allEntities: List<VideoEntity>,
+        category: LibraryCategory,
         currentDir: String?,
-        flatten: Boolean,
+        viewMode: BrowserViewMode,
         sortOption: SortOption,
+        descending: Boolean,
         searchQuery: String,
-        shuffleSeed: Long
+        shuffleSeed: Long,
+        bookmarkedPaths: Set<String>
     ): List<VideoItem> {
-        val q = searchQuery.trim().lowercase(Locale.ROOT)
-        val scoped = filterByScope(allEntities, currentDir, flatten = flatten || currentDir == null)
-            .filter { q.isEmpty() || it.name.lowercase(Locale.ROOT).contains(q) }
-        return sortEntities(scoped, sortOption, shuffleSeed).map { it.toUiModel() }
+        val snap = buildSnapshot(
+            allEntities, emptySet(), category, currentDir,
+            if (category == LibraryCategory.FOLDERS) BrowserViewMode.ALL_FILES else viewMode,
+            sortOption, descending, searchQuery, shuffleSeed, bookmarkedPaths
+        )
+        return snap.videos
     }
 
-    fun sortVideoItems(items: List<VideoItem>, sortOption: SortOption, shuffleSeed: Long): List<VideoItem> =
-        when (sortOption) {
-            SortOption.MODIFIED_DESC -> items.sortedByDescending { it.lastModified }
-            SortOption.MODIFIED_ASC -> items.sortedBy { it.lastModified }
-            SortOption.NAME_ASC -> items.sortedBy { it.name.lowercase(Locale.ROOT) }
-            SortOption.NAME_DESC -> items.sortedByDescending { it.name.lowercase(Locale.ROOT) }
-            SortOption.SIZE_DESC -> items.sortedByDescending { it.sizeBytes }
-            SortOption.DURATION_DESC -> items.sortedByDescending { it.durationMs }
-            SortOption.CUSTOM -> items.sortedWith(compareBy<VideoItem> { it.customOrder }.thenByDescending { it.lastModified })
-            SortOption.SHUFFLE -> items.shuffled(Random(shuffleSeed))
+    fun sortVideoItems(items: List<VideoItem>, sortOption: SortOption, descending: Boolean, shuffleSeed: Long): List<VideoItem> {
+        val base = when (sortOption) {
+            SortOption.MODIFIED -> items.sortedBy { it.lastModified }
+            SortOption.NAME -> items.sortedBy { it.name.lowercase(Locale.ROOT) }
+            SortOption.PLAYED_TIME -> items.sortedBy { it.lastPlayedAt }
+            SortOption.DURATION -> items.sortedBy { it.durationMs }
+            SortOption.SIZE -> items.sortedBy { it.sizeBytes }
+            SortOption.CUSTOM -> return items.sortedWith(compareBy<VideoItem> { it.customOrder }.thenByDescending { it.lastModified })
+            SortOption.SHUFFLE -> return items.shuffled(Random(shuffleSeed))
         }
+        return if (descending) base.asReversed() else base
+    }
 
     fun VideoEntity.toUiModel(): VideoItem {
         val parentDir = File(parentPath).name.ifEmpty { "Storage" }
@@ -81,25 +129,35 @@ object VideoQueryHelper {
             sizeBytes = sizeBytes,
             durationMs = durationMs,
             customOrder = customOrder,
+            lastPositionMs = lastPositionMs,
+            playCount = playCount,
+            lastPlayedAt = lastPlayedAt,
             sizeLabel = Formatters.formatSize(sizeBytes),
             durationLabel = Formatters.formatDuration(durationMs),
             modifiedLabel = Formatters.formatDate(lastModified),
-            thumbKey = "${path}_${lastModified}_${sizeBytes}"
+            thumbKey = "${path}_${lastModified}_${sizeBytes}",
+            isNew = playCount == 0
         )
     }
 
-    private fun filterByScope(all: List<VideoEntity>, currentDir: String?, flatten: Boolean): List<VideoEntity> {
+    private fun filterByScope(all: List<VideoEntity>, currentDir: String?, recursive: Boolean): List<VideoEntity> {
         if (currentDir == null) return all
         val prefix = "$currentDir${File.separator}"
-        return if (flatten) all.filter { it.parentPath == currentDir || it.path.startsWith(prefix) }
+        return if (recursive) all.filter { it.parentPath == currentDir || it.path.startsWith(prefix) }
         else all.filter { it.parentPath == currentDir }
+    }
+
+    private fun buildFlatFolders(all: List<VideoEntity>, sortOption: SortOption, descending: Boolean): List<FolderItem> {
+        val grouped = all.groupBy { it.parentPath }
+        return sortFolders(grouped.map { (dir, vids) -> toFolderItem(dir, vids) }, sortOption, descending)
     }
 
     private fun buildChildFolders(
         all: List<VideoEntity>,
         roots: Set<String>,
         currentDir: String?,
-        sortOption: SortOption
+        sortOption: SortOption,
+        descending: Boolean
     ): List<FolderItem> {
         val grouped = LinkedHashMap<String, MutableList<VideoEntity>>()
         if (currentDir == null) {
@@ -109,45 +167,57 @@ object VideoQueryHelper {
             val prefix = "$currentDir${File.separator}"
             for (v in all) {
                 if (!v.path.startsWith(prefix) || v.parentPath == currentDir) continue
-                val relative = v.path.substring(prefix.length)
-                val slash = relative.indexOf(File.separatorChar)
-                if (slash > 0) grouped.getOrPut("$prefix${relative.substring(0, slash)}") { ArrayList() }.add(v)
+                val rel = v.path.substring(prefix.length)
+                val slash = rel.indexOf(File.separatorChar)
+                if (slash > 0) grouped.getOrPut("$prefix${rel.substring(0, slash)}") { ArrayList() }.add(v)
             }
         }
-
-        val items = grouped.map { (dirPath, videos) ->
-            val dirFile = File(dirPath)
-            val newest = videos.maxByOrNull { it.lastModified }
-            val parentLabel = dirFile.parentFile?.name.orEmpty().ifEmpty { "Storage" }
-            FolderItem(
-                path = dirPath,
-                name = dirFile.name.ifEmpty { dirPath },
-                parentName = parentLabel,
-                videoCount = videos.size,
-                latestModified = newest?.lastModified ?: dirFile.lastModified(),
-                coverVideoPath = newest?.path,
-                coverThumbKey = newest?.let { "${it.path}_${it.lastModified}_${it.sizeBytes}" },
-                subtitleLabel = "$parentLabel • ${videos.size}"
-            )
-        }
-
-        return when (sortOption) {
-            SortOption.MODIFIED_DESC -> items.sortedByDescending { it.latestModified }
-            SortOption.MODIFIED_ASC -> items.sortedBy { it.latestModified }
-            SortOption.NAME_DESC -> items.sortedByDescending { it.name.lowercase(Locale.ROOT) }
-            else -> items.sortedBy { it.name.lowercase(Locale.ROOT) }
-        }
+        return sortFolders(grouped.map { (dir, vids) -> toFolderItem(dir, vids) }, sortOption, descending)
     }
 
-    private fun sortEntities(list: List<VideoEntity>, sortOption: SortOption, shuffleSeed: Long): List<VideoEntity> =
-        when (sortOption) {
-            SortOption.MODIFIED_DESC -> list.sortedByDescending { it.lastModified }
-            SortOption.MODIFIED_ASC -> list.sortedBy { it.lastModified }
-            SortOption.NAME_ASC -> list.sortedBy { it.name.lowercase(Locale.ROOT) }
-            SortOption.NAME_DESC -> list.sortedByDescending { it.name.lowercase(Locale.ROOT) }
-            SortOption.SIZE_DESC -> list.sortedByDescending { it.sizeBytes }
-            SortOption.DURATION_DESC -> list.sortedByDescending { it.durationMs }
-            SortOption.CUSTOM -> list.sortedWith(compareBy<VideoEntity> { it.customOrder }.thenByDescending { it.lastModified })
-            SortOption.SHUFFLE -> list.shuffled(Random(shuffleSeed))
+    private fun toFolderItem(dirPath: String, videos: List<VideoEntity>): FolderItem {
+        val dirFile = File(dirPath)
+        val newest = videos.maxByOrNull { it.lastModified }
+        val parentLabel = dirFile.parentFile?.name.orEmpty().ifEmpty { "Storage" }
+        val unplayed = videos.count { it.playCount == 0 }
+        return FolderItem(
+            path = dirPath,
+            name = dirFile.name.ifEmpty { dirPath },
+            parentName = parentLabel,
+            videoCount = videos.size,
+            newCount = unplayed,
+            latestModified = newest?.lastModified ?: dirFile.lastModified(),
+            coverVideoPath = newest?.path,
+            coverThumbKey = newest?.let { "${it.path}_${it.lastModified}_${it.sizeBytes}" },
+            subtitleLabel = "$parentLabel • ${videos.size} files"
+        )
+    }
+
+    private fun sortFolders(items: List<FolderItem>, sortOption: SortOption, descending: Boolean): List<FolderItem> {
+        val base = when (sortOption) {
+            SortOption.MODIFIED -> items.sortedBy { it.latestModified }
+            else -> items.sortedBy { it.name.lowercase(Locale.ROOT) }
         }
+        return if (descending && sortOption == SortOption.MODIFIED) base.asReversed()
+        else if (descending && sortOption == SortOption.NAME) base.asReversed()
+        else base
+    }
+
+    private fun sortEntities(
+        list: List<VideoEntity>,
+        sortOption: SortOption,
+        descending: Boolean,
+        shuffleSeed: Long
+    ): List<VideoEntity> {
+        val base = when (sortOption) {
+            SortOption.MODIFIED -> list.sortedBy { it.lastModified }
+            SortOption.NAME -> list.sortedBy { it.name.lowercase(Locale.ROOT) }
+            SortOption.PLAYED_TIME -> list.sortedBy { it.lastPlayedAt }
+            SortOption.DURATION -> list.sortedBy { it.durationMs }
+            SortOption.SIZE -> list.sortedBy { it.sizeBytes }
+            SortOption.CUSTOM -> return list.sortedWith(compareBy<VideoEntity> { it.customOrder }.thenByDescending { it.lastModified })
+            SortOption.SHUFFLE -> return list.shuffled(Random(shuffleSeed))
+        }
+        return if (descending) base.asReversed() else base
+    }
 }

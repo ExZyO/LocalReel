@@ -1,9 +1,12 @@
 package com.localreel.app.feature.player
 
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
@@ -13,16 +16,22 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
+import com.localreel.app.core.model.BookmarkItem
 import com.localreel.app.core.model.SortOption
 import com.localreel.app.core.model.VideoItem
 import com.localreel.app.core.ui.DeleteConfirmDialog
+import com.localreel.app.core.ui.ReelColors
 import com.localreel.app.core.ui.RenameItemDialog
 import com.localreel.app.core.ui.SortPickerSheet
 import com.localreel.app.core.util.StorageAccess
+import com.localreel.app.data.prefs.AppPrefs
+import com.localreel.app.feature.dsp.EqualizerScreen
 import kotlin.math.roundToInt
 
+enum class OrientationMode { AUTO, PORTRAIT, LANDSCAPE, LOCKED }
+
 @Composable
-fun FeedSystemEffects(uiHidden: Boolean, isPaused: Boolean) {
+fun FeedSystemEffects(uiHidden: Boolean, isPaused: Boolean, orientationMode: OrientationMode) {
     val context = LocalContext.current
     val view = LocalView.current
 
@@ -42,13 +51,25 @@ fun FeedSystemEffects(uiHidden: Boolean, isPaused: Boolean) {
         onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
+    DisposableEffect(orientationMode) {
+        val activity = StorageAccess.findActivity(context)
+        activity?.requestedOrientation = when (orientationMode) {
+            OrientationMode.AUTO -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            OrientationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            OrientationMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            OrientationMode.LOCKED -> ActivityInfo.SCREEN_ORIENTATION_LOCKED
+        }
+        onDispose {}
+    }
+
     DisposableEffect(Unit) {
         onDispose {
-            val window = StorageAccess.findActivity(context)?.window ?: return@onDispose
-            val lp = window.attributes
+            val activity = StorageAccess.findActivity(context) ?: return@onDispose
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            val lp = activity.window.attributes
             if (lp.screenBrightness >= 0f) {
                 lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                window.attributes = lp
+                activity.window.attributes = lp
             }
         }
     }
@@ -68,74 +89,81 @@ fun readEdgeInitialLevel(context: Context, audioManager: AudioManager, kind: Edg
     }
 }
 
-fun applyEdgeLevel(context: Context, audioManager: AudioManager, kind: EdgeAdjustKind, targetLevel: Float): Float {
-    val clamped = targetLevel.coerceIn(if (kind == EdgeAdjustKind.BRIGHTNESS) 0.02f else 0f, 1f)
-    when (kind) {
-        EdgeAdjustKind.BRIGHTNESS -> {
-            val window = StorageAccess.findActivity(context)?.window ?: return clamped
+fun applyEdgeLevelWithBoost(
+    context: Context,
+    audioManager: AudioManager,
+    kind: EdgeAdjustKind,
+    currentBase: Float,
+    currentBoost: Int,
+    delta: Float
+): Pair<Float, Int> {
+    if (kind == EdgeAdjustKind.BRIGHTNESS) {
+        val next = (currentBase + delta).coerceIn(0.02f, 1f)
+        val window = StorageAccess.findActivity(context)?.window
+        if (window != null) {
             val lp = window.attributes
-            lp.screenBrightness = clamped
+            lp.screenBrightness = next
             window.attributes = lp
         }
-        EdgeAdjustKind.VOLUME -> {
-            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (clamped * max).roundToInt(), 0)
-        }
+        return next to currentBoost
     }
-    return clamped
+    val combined = (currentBase + currentBoost / 100f + delta).coerceIn(0f, 2f)
+    val baseVol = combined.coerceIn(0f, 1f)
+    val boostPct = ((combined - 1f).coerceIn(0f, 1f) * 100f).roundToInt()
+    val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (baseVol * max).roundToInt(), 0)
+    return baseVol to boostPct
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FeedDialogsHost(
+fun FeedModalsHost(
+    prefs: AppPrefs,
+    playerPool: ReelPlayerPool,
     activeVideo: VideoItem?,
     activePlayer: ExoPlayer?,
-    playerPool: ReelPlayerPool,
     activeSort: SortOption,
-    volumeBoost: Int,
-    autoLevel: Boolean,
-    nightMode: Boolean,
-    edgeGestures: Boolean,
-    showSortSheet: Boolean,
-    showTracksSheet: Boolean,
-    showBoostSheet: Boolean,
-    showInfoSheet: Boolean,
+    sortDesc: Boolean,
+    playbackSpeed: Float,
+    sleepMinutesLeft: Int?,
+    positionMs: Long,
+    bookmarks: List<BookmarkItem>,
+    showSort: Boolean,
+    showTracks: Boolean,
+    showSpeed: Boolean,
+    showEq: Boolean,
+    showSleep: Boolean,
+    showBookmarks: Boolean,
+    showInfo: Boolean,
     renameTarget: VideoItem?,
     deleteTarget: VideoItem?,
-    onSelectSort: (SortOption) -> Unit,
-    onVolumeBoostChange: (Int) -> Unit,
-    onAutoLevelChange: (Boolean) -> Unit,
-    onNightModeChange: (Boolean) -> Unit,
-    onEdgeGesturesChange: (Boolean) -> Unit,
+    onSelectSort: (SortOption, Boolean) -> Unit,
+    onSelectSpeed: (Float) -> Unit,
+    onSelectSleep: (Int?) -> Unit,
+    onAddBookmark: () -> Unit,
+    onJumpBookmark: (Long) -> Unit,
+    onDeleteBookmark: (Long) -> Unit,
     onConfirmRename: (VideoItem, String) -> Unit,
     onConfirmDelete: (VideoItem) -> Unit,
-    onDismissSort: () -> Unit,
-    onDismissTracks: () -> Unit,
-    onDismissBoost: () -> Unit,
-    onDismissInfo: () -> Unit,
-    onDismissRename: () -> Unit,
-    onDismissDelete: () -> Unit
+    onDismissAll: () -> Unit
 ) {
-    if (showSortSheet) SortPickerSheet(activeSort, onSelectSort, onDismissSort)
-    if (showTracksSheet) {
+    if (showSort) SortPickerSheet(activeSort, sortDesc, onSelectSort, onDismissAll)
+    if (showTracks) {
         TracksPickerSheet(
-            audioTracks = playerPool.getTracks(activePlayer, C.TRACK_TYPE_AUDIO),
-            subtitleTracks = playerPool.getTracks(activePlayer, C.TRACK_TYPE_TEXT),
-            onSelectAudio = { playerPool.selectTrack(activePlayer, C.TRACK_TYPE_AUDIO, it) },
-            onSelectSubtitle = { playerPool.selectTrack(activePlayer, C.TRACK_TYPE_TEXT, it) },
-            onDismiss = onDismissTracks
+            playerPool.getTracks(activePlayer, C.TRACK_TYPE_AUDIO),
+            playerPool.getTracks(activePlayer, C.TRACK_TYPE_TEXT),
+            { playerPool.selectTrack(activePlayer, C.TRACK_TYPE_AUDIO, it) },
+            { playerPool.selectTrack(activePlayer, C.TRACK_TYPE_TEXT, it) },
+            onDismissAll
         )
     }
-    if (showBoostSheet) {
-        AudioAndGestureSheet(
-            volumeBoost, autoLevel, nightMode, edgeGestures,
-            onVolumeBoostChange, onAutoLevelChange, onNightModeChange, onEdgeGesturesChange, onDismissBoost
-        )
+    if (showSpeed) SpeedSelectorSheet(playbackSpeed, onSelectSpeed, onDismissAll)
+    if (showEq) ModalBottomSheet(onDismissRequest = onDismissAll, containerColor = ReelColors.Background) { EqualizerScreen(prefs) }
+    if (showSleep) SleepTimerSheet(sleepMinutesLeft, onSelectSleep, onDismissAll)
+    if (showBookmarks && activeVideo != null) {
+        BookmarksSheet(positionMs, bookmarks, onAddBookmark, onJumpBookmark, onDeleteBookmark, onDismissAll)
     }
-    if (showInfoSheet && activeVideo != null) MediaInfoSheet(activeVideo, playerPool.extractMediaInfo(activePlayer), onDismissInfo)
-    renameTarget?.let { target ->
-        RenameItemDialog("Rename video", target.name, onDismiss = onDismissRename) { newName -> onConfirmRename(target, newName) }
-    }
-    deleteTarget?.let { target ->
-        DeleteConfirmDialog(1, target.name, onDismiss = onDismissDelete) { onConfirmDelete(target) }
-    }
+    if (showInfo && activeVideo != null) MediaInfoSheet(activeVideo, playerPool.extractMediaInfo(activePlayer), onDismissAll)
+    renameTarget?.let { t -> RenameItemDialog("Rename file", t.name, onDismiss = onDismissAll) { n -> onConfirmRename(t, n) } }
+    deleteTarget?.let { t -> DeleteConfirmDialog(1, t.name, onDismiss = onDismissAll) { onConfirmDelete(t) } }
 }

@@ -1,11 +1,15 @@
 package com.localreel.app
 
+import android.Manifest
+import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.localreel.app.core.model.FeedLaunchRequest
 import com.localreel.app.core.ui.LocalReelTheme
@@ -44,9 +49,16 @@ import com.localreel.app.core.ui.ReelColors
 import com.localreel.app.core.util.StorageAccess
 import com.localreel.app.feature.browser.BrowserScreen
 import com.localreel.app.feature.browser.BrowserViewModel
+import com.localreel.app.feature.player.BackgroundPlaybackService
 import com.localreel.app.feature.player.VerticalFeedScreen
 
 class MainActivity : ComponentActivity() {
+
+    private var openPlayerSignal by mutableStateOf(0)
+
+    private val notifPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ -> }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,35 +66,52 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (intent?.getBooleanExtra(BackgroundPlaybackService.EXTRA_OPEN_PLAYER, false) == true) {
+            openPlayerSignal++
+        }
 
         val app = application as LocalReelApp
         setContent {
-            LocalReelTheme { LocalReelRoot(app = app) }
+            LocalReelTheme { LocalReelRoot(app = app, openPlayerSignal = openPlayerSignal) }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(BackgroundPlaybackService.EXTRA_OPEN_PLAYER, false)) {
+            openPlayerSignal++
         }
     }
 }
 
 @Composable
-private fun LocalReelRoot(app: LocalReelApp) {
+private fun LocalReelRoot(app: LocalReelApp, openPlayerSignal: Int) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var hasAccess by remember { mutableStateOf(StorageAccess.hasAllFilesAccess(context)) }
     var activeFeed by remember { mutableStateOf<FeedLaunchRequest?>(null) }
 
+    val nowPlayingVideo by app.currentPlayingVideo.collectAsStateWithLifecycle()
+    val isPlayingNow by app.isActivePlaying.collectAsStateWithLifecycle()
+    val savedSession by app.activeSession.collectAsStateWithLifecycle()
+
+    LaunchedEffect(openPlayerSignal) {
+        if (openPlayerSignal > 0 && savedSession != null) activeFeed = savedSession
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                hasAccess = StorageAccess.hasAllFilesAccess(context)
-            }
+            if (event == Lifecycle.Event.ON_RESUME) hasAccess = StorageAccess.hasAllFilesAccess(context)
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     if (!hasAccess) {
-        PermissionGateScreen {
-            context.startActivity(StorageAccess.buildManageAllFilesIntent(context))
-        }
+        PermissionGateScreen { context.startActivity(StorageAccess.buildManageAllFilesIntent(context)) }
         return
     }
 
@@ -97,13 +126,22 @@ private fun LocalReelRoot(app: LocalReelApp) {
     val feedRequest = activeFeed
     if (feedRequest != null) {
         VerticalFeedScreen(
+            app = app,
             request = feedRequest,
-            repository = app.repository,
-            prefs = app.prefs,
             onClose = { activeFeed = null }
         )
     } else {
-        BrowserScreen(viewModel = browserVm, onLaunchFeed = { activeFeed = it })
+        BrowserScreen(
+            viewModel = browserVm,
+            nowPlayingVideo = nowPlayingVideo,
+            isPlayingNow = isPlayingNow,
+            onMiniPlayerClick = { savedSession?.let { activeFeed = it } },
+            onMiniPlayPause = {
+                app.toggleActivePlayPause()
+                if (app.prefs.backgroundPlay.value) BackgroundPlaybackService.startOrUpdate(context)
+            },
+            onLaunchFeed = { activeFeed = it }
+        )
     }
 }
 
@@ -119,7 +157,7 @@ private fun PermissionGateScreen(onGrantClick: () -> Unit) {
         Text("All Files Access Required", color = ReelColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         Spacer(Modifier.height(10.dp))
         Text(
-            "Grant All Files Access so LocalReel can recursively scan your chosen folders and instantly rename or delete videos without system popups.",
+            "Grant All Files Access so LocalReel can recursively scan your chosen folders and instantly rename or delete files without system popups.",
             color = ReelColors.TextSecondary, fontSize = 14.sp, textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(24.dp))

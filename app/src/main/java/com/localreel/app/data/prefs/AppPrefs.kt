@@ -1,6 +1,10 @@
 package com.localreel.app.data.prefs
 
 import android.content.Context
+import com.localreel.app.core.model.AspectMode
+import com.localreel.app.core.model.BrowserViewMode
+import com.localreel.app.core.model.DspSettings
+import com.localreel.app.core.model.LayoutMode
 import com.localreel.app.core.model.SortOption
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,29 +17,50 @@ class AppPrefs(context: Context) {
     private val _rootFolders = MutableStateFlow(readRoots())
     val rootFolders: StateFlow<Set<String>> = _rootFolders.asStateFlow()
 
-    private val _sortOption = MutableStateFlow(readSortOption())
+    private val _sortOption = MutableStateFlow(readEnum(KEY_SORT, SortOption.MODIFIED))
     val sortOption: StateFlow<SortOption> = _sortOption.asStateFlow()
 
-    private val _flattenFolders = MutableStateFlow(prefs.getBoolean(KEY_FLATTEN, false))
-    val flattenFolders: StateFlow<Boolean> = _flattenFolders.asStateFlow()
+    private val _sortDescending = MutableStateFlow(prefs.getBoolean(KEY_SORT_DESC, true))
+    val sortDescending: StateFlow<Boolean> = _sortDescending.asStateFlow()
+
+    private val _viewMode = MutableStateFlow(readEnum(KEY_VIEW_MODE, BrowserViewMode.HIERARCHY))
+    val viewMode: StateFlow<BrowserViewMode> = _viewMode.asStateFlow()
+
+    private val _layoutMode = MutableStateFlow(readEnum(KEY_LAYOUT_MODE, LayoutMode.GRID))
+    val layoutMode: StateFlow<LayoutMode> = _layoutMode.asStateFlow()
+
+    private val _showFileExt = MutableStateFlow(prefs.getBoolean(KEY_SHOW_EXT, false))
+    val showFileExt: StateFlow<Boolean> = _showFileExt.asStateFlow()
+
+    private val _showDurationBadge = MutableStateFlow(prefs.getBoolean(KEY_SHOW_DUR, true))
+    val showDurationBadge: StateFlow<Boolean> = _showDurationBadge.asStateFlow()
+
+    private val _showHiddenFiles = MutableStateFlow(prefs.getBoolean(KEY_SHOW_HIDDEN, false))
+    val showHiddenFiles: StateFlow<Boolean> = _showHiddenFiles.asStateFlow()
+
+    private val _respectNomedia = MutableStateFlow(prefs.getBoolean(KEY_RESPECT_NOMEDIA, true))
+    val respectNomedia: StateFlow<Boolean> = _respectNomedia.asStateFlow()
 
     private val _loopVideo = MutableStateFlow(prefs.getBoolean(KEY_LOOP, true))
     val loopVideo: StateFlow<Boolean> = _loopVideo.asStateFlow()
 
-    private val _fillScreen = MutableStateFlow(prefs.getBoolean(KEY_FILL_SCREEN, false))
-    val fillScreen: StateFlow<Boolean> = _fillScreen.asStateFlow()
+    private val _aspectMode = MutableStateFlow(readEnum(KEY_ASPECT, AspectMode.FIT))
+    val aspectMode: StateFlow<AspectMode> = _aspectMode.asStateFlow()
 
     private val _edgeGestures = MutableStateFlow(prefs.getBoolean(KEY_EDGE_GESTURES, true))
     val edgeGestures: StateFlow<Boolean> = _edgeGestures.asStateFlow()
 
-    private val _volumeBoost = MutableStateFlow(prefs.getInt(KEY_VOLUME_BOOST, 0).coerceIn(0, 100))
-    val volumeBoost: StateFlow<Int> = _volumeBoost.asStateFlow()
+    private val _backgroundPlay = MutableStateFlow(prefs.getBoolean(KEY_BG_PLAY, false))
+    val backgroundPlay: StateFlow<Boolean> = _backgroundPlay.asStateFlow()
 
-    private val _autoLevel = MutableStateFlow(prefs.getBoolean(KEY_AUTO_LEVEL, false))
-    val autoLevel: StateFlow<Boolean> = _autoLevel.asStateFlow()
+    private val _preferSoftwareDecoder = MutableStateFlow(prefs.getBoolean(KEY_SW_DECODER, false))
+    val preferSoftwareDecoder: StateFlow<Boolean> = _preferSoftwareDecoder.asStateFlow()
 
-    private val _nightMode = MutableStateFlow(prefs.getBoolean(KEY_NIGHT_MODE, false))
-    val nightMode: StateFlow<Boolean> = _nightMode.asStateFlow()
+    private val _dspSettings = MutableStateFlow(readDspSettings())
+    val dspSettings: StateFlow<DspSettings> = _dspSettings.asStateFlow()
+
+    private val _githubRepo = MutableStateFlow(prefs.getString(KEY_REPO, "ExZyO/LocalReel") ?: "ExZyO/LocalReel")
+    val githubRepo: StateFlow<String> = _githubRepo.asStateFlow()
 
     fun addRootFolder(path: String) {
         val next = _rootFolders.value + path
@@ -61,67 +86,108 @@ class AppPrefs(context: Context) {
         _sortOption.value = option
     }
 
-    fun setFlattenFolders(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_FLATTEN, enabled).apply()
-        _flattenFolders.value = enabled
+    fun setSortDescending(desc: Boolean) {
+        prefs.edit().putBoolean(KEY_SORT_DESC, desc).apply()
+        _sortDescending.value = desc
     }
 
-    fun setLoopVideo(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_LOOP, enabled).apply()
-        _loopVideo.value = enabled
+    fun setViewMode(mode: BrowserViewMode) {
+        prefs.edit().putString(KEY_VIEW_MODE, mode.name).apply()
+        _viewMode.value = mode
     }
 
-    fun setFillScreen(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_FILL_SCREEN, enabled).apply()
-        _fillScreen.value = enabled
+    fun setLayoutMode(mode: LayoutMode) {
+        prefs.edit().putString(KEY_LAYOUT_MODE, mode.name).apply()
+        _layoutMode.value = mode
     }
 
-    fun setEdgeGestures(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_EDGE_GESTURES, enabled).apply()
-        _edgeGestures.value = enabled
+    fun setShowFileExt(enabled: Boolean) { prefs.edit().putBoolean(KEY_SHOW_EXT, enabled).apply(); _showFileExt.value = enabled }
+    fun setShowDurationBadge(enabled: Boolean) { prefs.edit().putBoolean(KEY_SHOW_DUR, enabled).apply(); _showDurationBadge.value = enabled }
+    fun setShowHiddenFiles(enabled: Boolean) { prefs.edit().putBoolean(KEY_SHOW_HIDDEN, enabled).apply(); _showHiddenFiles.value = enabled }
+    fun setRespectNomedia(enabled: Boolean) { prefs.edit().putBoolean(KEY_RESPECT_NOMEDIA, enabled).apply(); _respectNomedia.value = enabled }
+    fun setLoopVideo(enabled: Boolean) { prefs.edit().putBoolean(KEY_LOOP, enabled).apply(); _loopVideo.value = enabled }
+    fun setAspectMode(mode: AspectMode) { prefs.edit().putString(KEY_ASPECT, mode.name).apply(); _aspectMode.value = mode }
+    fun setEdgeGestures(enabled: Boolean) { prefs.edit().putBoolean(KEY_EDGE_GESTURES, enabled).apply(); _edgeGestures.value = enabled }
+    fun setBackgroundPlay(enabled: Boolean) { prefs.edit().putBoolean(KEY_BG_PLAY, enabled).apply(); _backgroundPlay.value = enabled }
+    fun setPreferSoftwareDecoder(enabled: Boolean) { prefs.edit().putBoolean(KEY_SW_DECODER, enabled).apply(); _preferSoftwareDecoder.value = enabled }
+    fun setGithubRepo(repo: String) {
+        val clean = repo.trim().ifBlank { "ExZyO/LocalReel" }
+        prefs.edit().putString(KEY_REPO, clean).apply()
+        _githubRepo.value = clean
     }
 
-    fun setVolumeBoost(percent: Int) {
-        val clamped = percent.coerceIn(0, 100)
-        prefs.edit().putInt(KEY_VOLUME_BOOST, clamped).apply()
-        _volumeBoost.value = clamped
-    }
-
-    fun setAutoLevel(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_AUTO_LEVEL, enabled).apply()
-        _autoLevel.value = enabled
-    }
-
-    fun setNightMode(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_NIGHT_MODE, enabled).apply()
-        _nightMode.value = enabled
+    fun updateDsp(transform: (DspSettings) -> DspSettings) {
+        val next = transform(_dspSettings.value)
+        _dspSettings.value = next
+        prefs.edit()
+            .putBoolean(KEY_EQ_ON, next.eqEnabled)
+            .putString(KEY_EQ_PRESET, next.presetName)
+            .putString(KEY_EQ_BANDS, next.bandsDb.joinToString(","))
+            .putFloat(KEY_BASS, next.bassBoost)
+            .putFloat(KEY_TREBLE, next.trebleBoost)
+            .putFloat(KEY_STEREO, next.stereoExpand)
+            .putInt(KEY_VOLUME_BOOST, next.volumeBoost.coerceIn(0, 100))
+            .putBoolean(KEY_AUTO_LEVEL, next.autoLevel)
+            .putBoolean(KEY_NIGHT_MODE, next.nightMode)
+            .apply()
     }
 
     fun getLastOpenedDir(): String? = prefs.getString(KEY_LAST_DIR, null)
-
     fun setLastOpenedDir(path: String?) {
-        prefs.edit().apply {
-            if (path == null) remove(KEY_LAST_DIR) else putString(KEY_LAST_DIR, path)
-        }.apply()
+        prefs.edit().apply { if (path == null) remove(KEY_LAST_DIR) else putString(KEY_LAST_DIR, path) }.apply()
     }
 
     private fun readRoots(): Set<String> = prefs.getStringSet(KEY_ROOTS, emptySet())?.toSet().orEmpty()
 
-    private fun readSortOption(): SortOption {
-        val saved = prefs.getString(KEY_SORT, SortOption.MODIFIED_DESC.name)
-        return SortOption.entries.firstOrNull { it.name == saved } ?: SortOption.MODIFIED_DESC
+    private fun readDspSettings(): DspSettings {
+        val rawBands = prefs.getString(KEY_EQ_BANDS, null)
+            ?.split(",")
+            ?.mapNotNull { it.toFloatOrNull() }
+            ?.takeIf { it.size == 10 }
+            ?: List(10) { 0f }
+        return DspSettings(
+            eqEnabled = prefs.getBoolean(KEY_EQ_ON, false),
+            presetName = prefs.getString(KEY_EQ_PRESET, "Flat") ?: "Flat",
+            bandsDb = rawBands,
+            bassBoost = prefs.getFloat(KEY_BASS, 0f).coerceIn(0f, 1f),
+            trebleBoost = prefs.getFloat(KEY_TREBLE, 0f).coerceIn(0f, 1f),
+            stereoExpand = prefs.getFloat(KEY_STEREO, 0f).coerceIn(0f, 1f),
+            volumeBoost = prefs.getInt(KEY_VOLUME_BOOST, 0).coerceIn(0, 100),
+            autoLevel = prefs.getBoolean(KEY_AUTO_LEVEL, false),
+            nightMode = prefs.getBoolean(KEY_NIGHT_MODE, false)
+        )
+    }
+
+    private inline fun <reified T : Enum<T>> readEnum(key: String, default: T): T {
+        val saved = prefs.getString(key, default.name)
+        return enumValues<T>().firstOrNull { it.name == saved } ?: default
     }
 
     private companion object {
         const val KEY_ROOTS = "root_folders"
-        const val KEY_SORT = "sort_option"
-        const val KEY_FLATTEN = "flatten_folders"
+        const val KEY_SORT = "sort_option_v2"
+        const val KEY_SORT_DESC = "sort_desc"
+        const val KEY_VIEW_MODE = "view_mode"
+        const val KEY_LAYOUT_MODE = "layout_mode"
+        const val KEY_SHOW_EXT = "show_ext"
+        const val KEY_SHOW_DUR = "show_dur"
+        const val KEY_SHOW_HIDDEN = "show_hidden"
+        const val KEY_RESPECT_NOMEDIA = "respect_nomedia"
         const val KEY_LOOP = "loop_video"
-        const val KEY_FILL_SCREEN = "fill_screen"
+        const val KEY_ASPECT = "aspect_mode"
         const val KEY_EDGE_GESTURES = "edge_gestures"
+        const val KEY_BG_PLAY = "bg_play"
+        const val KEY_SW_DECODER = "sw_decoder"
+        const val KEY_EQ_ON = "eq_enabled"
+        const val KEY_EQ_PRESET = "eq_preset"
+        const val KEY_EQ_BANDS = "eq_bands"
+        const val KEY_BASS = "eq_bass"
+        const val KEY_TREBLE = "eq_treble"
+        const val KEY_STEREO = "eq_stereo"
         const val KEY_VOLUME_BOOST = "volume_boost"
         const val KEY_AUTO_LEVEL = "auto_level"
         const val KEY_NIGHT_MODE = "night_mode"
+        const val KEY_REPO = "github_repo"
         const val KEY_LAST_DIR = "last_opened_dir"
     }
 }

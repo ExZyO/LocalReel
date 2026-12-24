@@ -1,16 +1,23 @@
 package com.localreel.app.data.scanner
 
 import android.content.Context
+import com.localreel.app.core.model.BookmarkItem
 import com.localreel.app.core.model.BrowserSnapshot
+import com.localreel.app.core.model.BrowserViewMode
+import com.localreel.app.core.model.LibraryCategory
 import com.localreel.app.core.model.SortOption
 import com.localreel.app.core.model.StorageDirItem
 import com.localreel.app.core.model.VideoItem
+import com.localreel.app.core.util.Formatters
 import com.localreel.app.core.util.StorageAccess
+import com.localreel.app.data.db.BookmarkDao
+import com.localreel.app.data.db.BookmarkEntity
 import com.localreel.app.data.db.VideoDao
 import com.localreel.app.data.db.VideoEntity
 import com.localreel.app.data.scanner.VideoQueryHelper.toUiModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
@@ -18,25 +25,56 @@ import java.util.Locale
 class VideoRepository(
     private val context: Context,
     private val dao: VideoDao,
+    private val bookmarkDao: BookmarkDao,
     private val scanner: VideoScanner
 ) {
     val allVideosFlow: Flow<List<VideoEntity>> = dao.observeAll()
+    val allBookmarksFlow: Flow<List<BookmarkItem>> = bookmarkDao.observeAll().map { list ->
+        list.map { it.toUiModel() }
+    }
 
-    suspend fun syncRoots(roots: Set<String>): Int = scanner.syncRoots(roots)
+    fun observeBookmarksForVideo(path: String): Flow<List<BookmarkItem>> =
+        bookmarkDao.observeForVideo(path).map { list -> list.map { it.toUiModel() } }
 
-    suspend fun listSubdirectories(dirPath: String): List<StorageDirItem> =
+    suspend fun syncRoots(roots: Set<String>, showHidden: Boolean, respectNomedia: Boolean): Int =
+        scanner.syncRoots(roots, showHidden, respectNomedia)
+
+    suspend fun listSubdirectories(dirPath: String, showHidden: Boolean = false): List<StorageDirItem> =
         withContext(Dispatchers.IO) {
             File(dirPath).listFiles()
                 .orEmpty()
                 .asSequence()
-                .filter { it.isDirectory && !it.name.startsWith(".") }
+                .filter { it.isDirectory && (showHidden || !it.name.startsWith(".")) }
                 .sortedBy { it.name.lowercase(Locale.ROOT) }
                 .map { child ->
-                    val subCount = child.listFiles()?.count { it.isDirectory && !it.name.startsWith(".") } ?: 0
+                    val subCount = child.listFiles()?.count { it.isDirectory && (showHidden || !it.name.startsWith(".")) } ?: 0
                     StorageDirItem(child.absolutePath, child.name, subCount)
                 }
                 .toList()
         }
+
+    suspend fun saveProgress(path: String, positionMs: Long) = withContext(Dispatchers.IO) {
+        dao.updateProgress(path, positionMs.coerceAtLeast(0L), System.currentTimeMillis())
+    }
+
+    suspend fun recordPlayStart(path: String) = withContext(Dispatchers.IO) {
+        dao.incrementPlayCount(path, System.currentTimeMillis())
+    }
+
+    suspend fun addBookmark(videoPath: String, videoName: String, positionMs: Long, note: String = "") =
+        withContext(Dispatchers.IO) {
+            bookmarkDao.insert(
+                BookmarkEntity(
+                    videoPath = videoPath,
+                    videoName = videoName,
+                    positionMs = positionMs.coerceAtLeast(0L),
+                    note = note.trim(),
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+        }
+
+    suspend fun deleteBookmark(id: Long) = withContext(Dispatchers.IO) { bookmarkDao.deleteById(id) }
 
     suspend fun renameVideo(oldPath: String, requestedName: String): Result<VideoItem> =
         withContext(Dispatchers.IO) {
@@ -67,9 +105,13 @@ class VideoRepository(
                     lastModified = newFile.lastModified(),
                     sizeBytes = newFile.length(),
                     durationMs = existing?.durationMs ?: 0L,
-                    customOrder = existing?.customOrder ?: 0
+                    customOrder = existing?.customOrder ?: 0,
+                    lastPositionMs = existing?.lastPositionMs ?: 0L,
+                    playCount = existing?.playCount ?: 0,
+                    lastPlayedAt = existing?.lastPlayedAt ?: 0L
                 )
                 dao.replaceRenamed(oldPath, updated)
+                bookmarkDao.remapVideoPath(oldPath, updated.path, updated.name)
                 StorageAccess.syncMediaStore(context, listOf(oldPath, updated.path))
                 updated.toUiModel()
             }
@@ -82,7 +124,10 @@ class VideoRepository(
             if (!file.exists() || file.delete()) deleted += path
         }
         if (deleted.isNotEmpty()) {
-            deleted.chunked(450).forEach { dao.deleteByPaths(it) }
+            deleted.chunked(450).forEach {
+                dao.deleteByPaths(it)
+                bookmarkDao.deleteByVideoPaths(it)
+            }
             StorageAccess.syncMediaStore(context, deleted)
         }
         deleted.size
@@ -134,7 +179,10 @@ class VideoRepository(
 
             if (dir.exists()) check(dir.deleteRecursively()) { "Could not delete folder completely" }
             if (affectedPaths.isNotEmpty()) {
-                affectedPaths.chunked(450).forEach { dao.deleteByPaths(it) }
+                affectedPaths.chunked(450).forEach {
+                    dao.deleteByPaths(it)
+                    bookmarkDao.deleteByVideoPaths(it)
+                }
                 StorageAccess.syncMediaStore(context, affectedPaths)
             }
             affectedPaths.size
@@ -146,19 +194,50 @@ class VideoRepository(
     }
 
     suspend fun buildSnapshot(
-        allEntities: List<VideoEntity>, roots: Set<String>, currentDir: String?,
-        flatten: Boolean, sortOption: SortOption, searchQuery: String, shuffleSeed: Long
+        allEntities: List<VideoEntity>,
+        roots: Set<String>,
+        category: LibraryCategory,
+        currentDir: String?,
+        viewMode: BrowserViewMode,
+        sortOption: SortOption,
+        descending: Boolean,
+        searchQuery: String,
+        shuffleSeed: Long,
+        bookmarkedPaths: Set<String>
     ): BrowserSnapshot = withContext(Dispatchers.Default) {
-        VideoQueryHelper.buildSnapshot(allEntities, roots, currentDir, flatten, sortOption, searchQuery, shuffleSeed)
+        VideoQueryHelper.buildSnapshot(
+            allEntities, roots, category, currentDir, viewMode,
+            sortOption, descending, searchQuery, shuffleSeed, bookmarkedPaths
+        )
     }
 
     suspend fun buildPlaybackQueue(
-        allEntities: List<VideoEntity>, currentDir: String?, flatten: Boolean,
-        sortOption: SortOption, searchQuery: String, shuffleSeed: Long
+        allEntities: List<VideoEntity>,
+        category: LibraryCategory,
+        currentDir: String?,
+        viewMode: BrowserViewMode,
+        sortOption: SortOption,
+        descending: Boolean,
+        searchQuery: String,
+        shuffleSeed: Long,
+        bookmarkedPaths: Set<String>
     ): List<VideoItem> = withContext(Dispatchers.Default) {
-        VideoQueryHelper.buildPlaybackQueue(allEntities, currentDir, flatten, sortOption, searchQuery, shuffleSeed)
+        VideoQueryHelper.buildPlaybackQueue(
+            allEntities, category, currentDir, viewMode,
+            sortOption, descending, searchQuery, shuffleSeed, bookmarkedPaths
+        )
     }
 
-    fun sortVideoItems(items: List<VideoItem>, sortOption: SortOption, shuffleSeed: Long): List<VideoItem> =
-        VideoQueryHelper.sortVideoItems(items, sortOption, shuffleSeed)
+    fun sortVideoItems(items: List<VideoItem>, sortOption: SortOption, descending: Boolean, shuffleSeed: Long): List<VideoItem> =
+        VideoQueryHelper.sortVideoItems(items, sortOption, descending, shuffleSeed)
+
+    private fun BookmarkEntity.toUiModel() = BookmarkItem(
+        id = id,
+        videoPath = videoPath,
+        videoName = Formatters.stripExtension(videoName),
+        positionMs = positionMs,
+        positionLabel = Formatters.formatDuration(positionMs).ifEmpty { "0:00" },
+        note = note,
+        createdAt = createdAt
+    )
 }

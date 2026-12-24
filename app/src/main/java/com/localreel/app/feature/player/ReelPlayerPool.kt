@@ -13,8 +13,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import com.localreel.app.core.model.DspSettings
 import com.localreel.app.core.model.MediaTechInfo
 import com.localreel.app.core.model.TrackChoice
 import com.localreel.app.core.util.Formatters
@@ -27,6 +29,7 @@ class ReelPlayerPool(private val context: Context) {
     private val boundPlayers = mutableStateMapOf<String, ExoPlayer>()
     private val idlePlayers = ArrayDeque<ExoPlayer>(MAX_PLAYERS)
     private val processors = HashMap<ExoPlayer, ReelAudioProcessor>(MAX_PLAYERS)
+    private var preferSoftware: Boolean = false
     private var released = false
 
     fun syncWindow(
@@ -36,13 +39,25 @@ class ReelPlayerPool(private val context: Context) {
         loopEnabled: Boolean,
         playbackSpeed: Float,
         isMuted: Boolean,
-        volumeBoostPercent: Int,
-        autoLevel: Boolean,
-        nightMode: Boolean
+        dspSettings: DspSettings,
+        preferSwDecoder: Boolean
     ) {
         if (released) return
-        val repeatMode = if (loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        if (preferSwDecoder != preferSoftware) {
+            preferSoftware = preferSwDecoder
+            val savedPos = activePath?.let { boundPlayers[it]?.currentPosition } ?: 0L
+            releaseAll()
+            released = false
+            if (activePath != null) {
+                val rebuilt = acquireOrCreatePlayer()
+                rebuilt.setMediaItem(MediaItem.fromUri(Uri.fromFile(File(activePath))))
+                rebuilt.prepare()
+                if (savedPos > 0L) rebuilt.seekTo(savedPos)
+                boundPlayers[activePath] = rebuilt
+            }
+        }
 
+        val repeatMode = if (loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         val staleKeys = boundPlayers.keys.filterNot { it in windowPaths }
         for (key in staleKeys) boundPlayers.remove(key)?.let { recycle(it) }
 
@@ -59,22 +74,37 @@ class ReelPlayerPool(private val context: Context) {
                 player.setPlaybackSpeed(playbackSpeed)
                 if (shouldPlayActive && player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
                 player.playWhenReady = shouldPlayActive
-                processors[player]?.updateSettings(
-                    boost = if (isMuted) 0 else volumeBoostPercent,
-                    autoLevel = !isMuted && autoLevel,
-                    nightMode = !isMuted && nightMode
-                )
+                processors[player]?.updateSettings(if (isMuted) DspSettings() else dspSettings)
             } else {
                 player.volume = 0f
                 player.setPlaybackSpeed(1f)
                 player.playWhenReady = false
-                processors[player]?.updateSettings(0, autoLevel = false, nightMode = false)
+                processors[player]?.updateSettings(DspSettings())
                 if (player.currentPosition > 0L) player.seekTo(0L)
             }
         }
     }
 
     fun getBoundPlayer(path: String): ExoPlayer? = boundPlayers[path]
+
+    @OptIn(UnstableApi::class)
+    fun seekPrecision(path: String, targetMs: Long, exactFrame: Boolean) {
+        val player = boundPlayers[path] ?: return
+        player.setSeekParameters(if (exactFrame) SeekParameters.EXACT else SeekParameters.CLOSEST_SYNC)
+        player.seekTo(targetMs.coerceIn(0L, player.duration.coerceAtLeast(0L)))
+    }
+
+    @OptIn(UnstableApi::class)
+    fun stepFrames(path: String, frames: Int): Long {
+        val player = boundPlayers[path] ?: return 0L
+        val fps = player.videoFormat?.frameRate?.takeIf { it in 10f..240f } ?: 30f
+        val stepMs = (1000.0 / fps * frames).toLong()
+        val next = (player.currentPosition + stepMs).coerceIn(0L, player.duration.coerceAtLeast(0L))
+        player.playWhenReady = false
+        player.setSeekParameters(SeekParameters.EXACT)
+        player.seekTo(next)
+        return next
+    }
 
     fun pauseAll() { boundPlayers.values.forEach { it.playWhenReady = false } }
 
@@ -125,9 +155,8 @@ class ReelPlayerPool(private val context: Context) {
     fun selectTrack(player: ExoPlayer?, trackType: Int, choice: TrackChoice?) {
         player ?: return
         val builder = player.trackSelectionParameters.buildUpon().clearOverridesOfType(trackType)
-        if (choice == null) {
-            builder.setTrackTypeDisabled(trackType, true)
-        } else {
+        if (choice == null) builder.setTrackTypeDisabled(trackType, true)
+        else {
             val group = player.currentTracks.groups.getOrNull(choice.groupIndex) ?: return
             builder.setTrackTypeDisabled(trackType, false)
             builder.addOverride(TrackSelectionOverride(group.mediaTrackGroup, choice.trackIndex))
@@ -150,7 +179,8 @@ class ReelPlayerPool(private val context: Context) {
 
         return MediaTechInfo(
             res, fps, vCodec, Formatters.formatBitrate(v?.bitrate ?: -1),
-            aCodec, aSpec, Formatters.formatBitrate(a?.bitrate ?: -1)
+            aCodec, aSpec, Formatters.formatBitrate(a?.bitrate ?: -1),
+            if (preferSoftware) "SW (NextLib FFmpeg)" else "HW+ (MediaCodec + FFmpeg)"
         )
     }
 
@@ -168,20 +198,21 @@ class ReelPlayerPool(private val context: Context) {
         if (idlePlayers.isNotEmpty()) return idlePlayers.removeFirst()
 
         val dspProcessor = ReelAudioProcessor()
+        val extMode = if (preferSoftware) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+        else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+
         val renderersFactory = object : NextRenderersFactory(context.applicationContext) {
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioOutputPlaybackParams: Boolean
-            ): AudioSink {
-                return DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(enableFloatOutput)
-                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-                    .setAudioProcessors(arrayOf(dspProcessor))
-                    .build()
-            }
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                .setAudioProcessors(arrayOf(dspProcessor))
+                .build()
         }
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setExtensionRendererMode(extMode)
             .setEnableDecoderFallback(true)
             .setEnableAudioFloatOutput(true)
 

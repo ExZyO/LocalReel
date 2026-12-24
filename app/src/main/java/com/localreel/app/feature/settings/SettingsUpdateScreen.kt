@@ -1,0 +1,233 @@
+package com.localreel.app.feature.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Error
+import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.localreel.app.core.model.GitHubReleaseInfo
+import com.localreel.app.core.model.GitHubRunInfo
+import com.localreel.app.core.ui.ReelColors
+import com.localreel.app.core.util.Formatters
+import com.localreel.app.core.util.StorageAccess
+import com.localreel.app.core.util.UpdateManager
+import com.localreel.app.data.prefs.AppPrefs
+import kotlinx.coroutines.launch
+
+@Composable
+fun SettingsUpdateScreen(
+    prefs: AppPrefs,
+    onManageFolders: () -> Unit,
+    onRescan: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val installedVersion = remember { StorageAccess.getInstalledVersion(context) }
+
+    val repoSlug by prefs.githubRepo.collectAsStateWithLifecycle()
+    val backgroundPlay by prefs.backgroundPlay.collectAsStateWithLifecycle()
+    val edgeGestures by prefs.edgeGestures.collectAsStateWithLifecycle()
+    val preferSw by prefs.preferSoftwareDecoder.collectAsStateWithLifecycle()
+    val showHidden by prefs.showHiddenFiles.collectAsStateWithLifecycle()
+    val respectNomedia by prefs.respectNomedia.collectAsStateWithLifecycle()
+
+    var repoDraft by remember(repoSlug) { mutableStateOf(repoSlug) }
+    var checking by remember { mutableStateOf(false) }
+    var releaseInfo by remember { mutableStateOf<GitHubReleaseInfo?>(null) }
+    var builds by remember { mutableStateOf<List<GitHubRunInfo>>(emptyList()) }
+    var statusText by remember { mutableStateOf<String?>(null) }
+    var downloadProgress by remember { mutableFloatStateOf(-1f) }
+
+    fun refreshGitHub() {
+        scope.launch {
+            checking = true
+            statusText = null
+            prefs.setGithubRepo(repoDraft)
+            val targetRepo = repoDraft.trim().ifBlank { "ExZyO/LocalReel" }
+            val relRes = UpdateManager.fetchLatestRelease(targetRepo)
+            val runRes = UpdateManager.fetchRecentBuilds(targetRepo)
+            relRes.onSuccess { releaseInfo = it }
+                .onFailure { statusText = "Release check: ${it.message}" }
+            runRes.onSuccess { builds = it }
+                .onFailure { if (statusText == null) statusText = "Build check: ${it.message}" }
+            checking = false
+        }
+    }
+
+    LaunchedEffect(Unit) { refreshGitHub() }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(ReelColors.Background)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(bottom = 110.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("Settings & GitHub Updater", color = ReelColors.TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text("Installed version: v$installedVersion", color = ReelColors.TextSecondary, fontSize = 13.sp)
+
+        // GitHub Updater Card
+        Column(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ReelColors.Surface).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("In-App GitHub Updater", color = ReelColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(
+                value = repoDraft,
+                onValueChange = { repoDraft = it },
+                singleLine = true,
+                label = { Text("GitHub Repo (owner/repo)") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = { refreshGitHub() },
+                    enabled = !checking,
+                    colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)
+                ) {
+                    Icon(Icons.Rounded.Refresh, null, tint = ReelColors.TextPrimary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text(if (checking) "Checking…" else "Check Status & Updates", color = ReelColors.TextPrimary)
+                }
+            }
+
+            if (checking) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = ReelColors.Accent)
+            statusText?.let { Text(it, color = ReelColors.Danger, fontSize = 12.sp) }
+
+            releaseInfo?.let { rel ->
+                val hasUpdate = UpdateManager.isNewerTag(rel.tagName, installedVersion)
+                HorizontalDivider(color = ReelColors.PlaceholderWave)
+                Text(
+                    text = if (hasUpdate) "Update Available: ${rel.tagName}" else "Latest Release: ${rel.tagName} (Up to date)",
+                    color = if (hasUpdate) ReelColors.AccentGreen else ReelColors.TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                )
+                if (rel.body.isNotBlank()) {
+                    Text(rel.body.take(420), color = ReelColors.TextSecondary, fontSize = 12.sp)
+                }
+                if (downloadProgress >= 0f) {
+                    LinearProgressIndicator(progress = { downloadProgress }, modifier = Modifier.fillMaxWidth(), color = ReelColors.AccentGreen)
+                    Text("Downloading APK… ${(downloadProgress * 100).toInt()}%", color = ReelColors.TextSecondary, fontSize = 12.sp)
+                } else if (rel.apkUrl != null) {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                downloadProgress = 0f
+                                val res = UpdateManager.downloadAndInstallApk(
+                                    context, rel.apkUrl, rel.apkName ?: "LocalReel.apk"
+                                ) { p -> downloadProgress = p }
+                                downloadProgress = -1f
+                                res.onFailure { statusText = "Install error: ${it.message}" }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ReelColors.Accent)
+                    ) {
+                        Icon(Icons.Rounded.CloudDownload, null, tint = ReelColors.Background, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
+                        val sizeStr = if (rel.apkSizeBytes > 0L) " (${Formatters.formatSize(rel.apkSizeBytes)})" else ""
+                        Text(
+                            text = if (hasUpdate) "Download & Install ${rel.tagName}$sizeStr" else "Reinstall ${rel.tagName}$sizeStr",
+                            color = ReelColors.Background,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            if (builds.isNotEmpty()) {
+                HorizontalDivider(color = ReelColors.PlaceholderWave)
+                Text("Recent GitHub Actions Builds", color = ReelColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                builds.forEach { run ->
+                    val (icon, tint) = when {
+                        run.status != "completed" -> Icons.Rounded.HourglassTop to ReelColors.AccentAmber
+                        run.conclusion == "success" -> Icons.Rounded.CheckCircle to ReelColors.AccentGreen
+                        else -> Icons.Rounded.Error to ReelColors.Danger
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(run.title, color = ReelColors.TextPrimary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${run.conclusion ?: run.status} • ${run.updatedAt}", color = ReelColors.TextSecondary, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Player & Scanner Preferences Card
+        Column(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ReelColors.Surface).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Playback & Library Defaults", color = ReelColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            SettingSwitch("Background Play Default", "Keep audio playing when closing app or turning off screen.", backgroundPlay, prefs::setBackgroundPlay)
+            SettingSwitch("Edge Brightness & Volume Swipes", "Drag outer left edge for brightness, outer right edge for volume & boost.", edgeGestures, prefs::setEdgeGestures)
+            SettingSwitch("Prefer Software Decoder (SW)", "Use NextLib FFmpeg software decoder before hardware MediaCodec.", preferSw, prefs::setPreferSoftwareDecoder)
+            SettingSwitch("Show Hidden Files & Folders", "Include dot-prefixed folders when scanning.", showHidden) { prefs.setShowHiddenFiles(it); onRescan() }
+            SettingSwitch("Recognize .nomedia", "Skip folders containing a .nomedia marker file.", respectNomedia) { prefs.setRespectNomedia(it); onRescan() }
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = onManageFolders, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)) {
+                    Text("Manage Folders", color = ReelColors.TextPrimary)
+                }
+                Button(onClick = onRescan, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)) {
+                    Text("Rescan Now", color = ReelColors.Accent)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = ReelColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = ReelColors.TextSecondary, fontSize = 12.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}

@@ -14,7 +14,11 @@ class VideoScanner(private val dao: VideoDao) {
 
     private val scanMutex = Mutex()
 
-    suspend fun syncRoots(rootPaths: Set<String>): Int = scanMutex.withLock {
+    suspend fun syncRoots(
+        rootPaths: Set<String>,
+        showHidden: Boolean,
+        respectNomedia: Boolean
+    ): Int = scanMutex.withLock {
         withContext(Dispatchers.IO) {
             if (rootPaths.isEmpty()) {
                 dao.clearAll()
@@ -32,9 +36,18 @@ class VideoScanner(private val dao: VideoDao) {
                 if (!rootFile.exists() || !rootFile.isDirectory) continue
 
                 rootFile.walkTopDown()
-                    .onEnter { dir -> !dir.name.startsWith(".") }
+                    .onEnter { dir ->
+                        if (!showHidden && dir.name.startsWith(".") && dir.absolutePath != rootPath) {
+                            return@onEnter false
+                        }
+                        if (respectNomedia && dir.absolutePath != rootPath && File(dir, ".nomedia").exists()) {
+                            return@onEnter false
+                        }
+                        true
+                    }
                     .forEach { file ->
-                        if (!Formatters.isVideoFile(file)) return@forEach
+                        if (!showHidden && file.name.startsWith(".")) return@forEach
+                        if (!Formatters.isMediaFile(file)) return@forEach
                         val path = file.absolutePath
                         if (!discoveredPaths.add(path)) return@forEach
 
@@ -60,7 +73,10 @@ class VideoScanner(private val dao: VideoDao) {
                             lastModified = modified,
                             sizeBytes = size,
                             durationMs = durationMs,
-                            customOrder = prev?.customOrder ?: nextOrder++
+                            customOrder = prev?.customOrder ?: nextOrder++,
+                            lastPositionMs = prev?.lastPositionMs ?: 0L,
+                            playCount = prev?.playCount ?: 0,
+                            lastPlayedAt = prev?.lastPlayedAt ?: 0L
                         )
                     }
             }
@@ -68,7 +84,6 @@ class VideoScanner(private val dao: VideoDao) {
             val removedPaths = existing.keys.filterNot { it in discoveredPaths }
             removedPaths.chunked(BATCH_SIZE).forEach { dao.deleteByPaths(it) }
             toUpsert.chunked(BATCH_SIZE).forEach { dao.upsertAll(it) }
-
             discoveredPaths.size
         }
     }

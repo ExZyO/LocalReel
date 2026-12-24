@@ -68,9 +68,7 @@ fun ManageFoldersDialog(
                                     Text(File(path).name.ifEmpty { path }, color = ReelColors.TextPrimary, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(path, color = ReelColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                IconButton(onClick = { onRemoveRoot(path) }) {
-                                    Icon(Icons.Rounded.DeleteOutline, "Remove folder", tint = ReelColors.Danger)
-                                }
+                                IconButton(onClick = { onRemoveRoot(path) }) { Icon(Icons.Rounded.DeleteOutline, "Remove", tint = ReelColors.Danger) }
                             }
                         }
                     }
@@ -103,7 +101,7 @@ fun StorageFolderPickerDialog(repository: VideoRepository, onSelectFolder: (Stri
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (browsingDir != storageRoot) {
                     IconButton(onClick = { browsingDir = File(browsingDir).parent ?: storageRoot }, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Parent folder", tint = ReelColors.TextPrimary)
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Parent", tint = ReelColors.TextPrimary)
                     }
                     Spacer(Modifier.width(6.dp))
                 }
@@ -118,7 +116,7 @@ fun StorageFolderPickerDialog(repository: VideoRepository, onSelectFolder: (Stri
                 HorizontalDivider(color = ReelColors.PlaceholderWave)
                 Spacer(Modifier.height(6.dp))
                 if (subDirs.isEmpty()) {
-                    Text("No subfolders here. Tap \"Scan This Folder\" to include all videos inside.", color = ReelColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp))
+                    Text("No subfolders here. Tap \"Scan This Folder\" to include all media inside.", color = ReelColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp))
                 } else {
                     LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         items(subDirs, key = { it.path }) { item ->

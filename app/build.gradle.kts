@@ -4,6 +4,9 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val baseVersionName = "2.0.0"
+val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+
 android {
     namespace = "com.localreel.app"
     compileSdk {
@@ -16,8 +19,8 @@ android {
         applicationId = "com.localreel.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = ciRunNumber?.let { 200 + it } ?: 200
+        versionName = if (ciRunNumber != null) "$baseVersionName-b$ciRunNumber" else baseVersionName
 
         vectorDrawables.useSupportLibrary = true
     }

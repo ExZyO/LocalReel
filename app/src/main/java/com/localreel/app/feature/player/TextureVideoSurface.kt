@@ -23,41 +23,48 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.exoplayer.ExoPlayer
+import com.localreel.app.core.model.AspectMode
+import com.localreel.app.core.util.Formatters
 import com.localreel.app.feature.browser.VideoThumbImage
+import com.localreel.app.feature.browser.WaveformPlaceholder
 
 @Composable
 fun TextureVideoSurface(
     player: ExoPlayer?,
     posterPath: String,
     posterCacheKey: String,
-    fillScreen: Boolean,
+    aspectMode: AspectMode,
+    mirrored: Boolean,
     onSubtitleCue: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val latestFill by rememberUpdatedState(fillScreen)
+    val latestAspect by rememberUpdatedState(aspectMode)
+    val latestMirror by rememberUpdatedState(mirrored)
     val latestCueCallback by rememberUpdatedState(onSubtitleCue)
+    val isAudioOnly = remember(posterPath) { Formatters.isAudioOnly(posterPath) }
+
     var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
     var videoWidth by remember(player) { mutableIntStateOf(player?.videoSize?.width ?: 0) }
     var videoHeight by remember(player) { mutableIntStateOf(player?.videoSize?.height ?: 0) }
     var firstFrameRendered by remember(posterPath, player) {
-        mutableStateOf(player != null && player.isPlaying && player.currentPosition > 100L)
+        mutableStateOf(player != null && player.isPlaying && player.currentPosition > 100L && !isAudioOnly)
     }
 
     val posterAlpha by animateFloatAsState(
-        targetValue = if (firstFrameRendered) 0f else 1f,
+        targetValue = if (firstFrameRendered && !isAudioOnly) 0f else 1f,
         animationSpec = tween(durationMillis = 110),
         label = "posterFade"
     )
 
     DisposableEffect(player, textureViewRef) {
         val tv = textureViewRef
-        if (player == null || tv == null) return@DisposableEffect onDispose {}
+        if (player == null || tv == null || isAudioOnly) return@DisposableEffect onDispose {}
 
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 videoWidth = videoSize.width
                 videoHeight = videoSize.height
-                applyAspectMatrix(tv, videoSize.width, videoSize.height, latestFill)
+                applyVideoMatrix(tv, videoSize.width, videoSize.height, latestAspect, latestMirror)
             }
 
             override fun onRenderedFirstFrame() { firstFrameRendered = true }
@@ -72,7 +79,7 @@ fun TextureVideoSurface(
         }
         player.addListener(listener)
         player.setVideoTextureView(tv)
-        applyAspectMatrix(tv, player.videoSize.width, player.videoSize.height, latestFill)
+        applyVideoMatrix(tv, player.videoSize.width, player.videoSize.height, latestAspect, latestMirror)
 
         onDispose {
             player.removeListener(listener)
@@ -81,41 +88,56 @@ fun TextureVideoSurface(
     }
 
     Box(modifier = modifier) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                TextureView(ctx).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    isOpaque = false
-                    addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                        applyAspectMatrix(this, videoWidth, videoHeight, latestFill)
+        if (!isAudioOnly) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    TextureView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        isOpaque = false
+                        addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                            applyVideoMatrix(this, videoWidth, videoHeight, latestAspect, latestMirror)
+                        }
+                        textureViewRef = this
                     }
-                    textureViewRef = this
+                },
+                update = { tv ->
+                    textureViewRef = tv
+                    applyVideoMatrix(tv, videoWidth, videoHeight, latestAspect, latestMirror)
                 }
-            },
-            update = { tv ->
-                textureViewRef = tv
-                applyAspectMatrix(tv, videoWidth, videoHeight, latestFill)
-            }
-        )
+            )
+        }
 
         if (posterAlpha > 0.01f) {
-            VideoThumbImage(
-                path = posterPath,
-                cacheKey = posterCacheKey,
-                contentScale = if (fillScreen) ContentScale.Crop else ContentScale.Fit,
-                sizePx = 720,
-                enableCrossfade = false,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = posterAlpha }
-            )
+            if (isAudioOnly) {
+                WaveformPlaceholder(Modifier.fillMaxSize())
+            } else {
+                VideoThumbImage(
+                    path = posterPath,
+                    cacheKey = posterCacheKey,
+                    contentScale = if (aspectMode == AspectMode.FILL) ContentScale.Crop else ContentScale.Fit,
+                    sizePx = 720,
+                    enableCrossfade = false,
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        alpha = posterAlpha
+                        scaleX = if (mirrored) -1f else 1f
+                    }
+                )
+            }
         }
     }
 }
 
-private fun applyAspectMatrix(textureView: TextureView, videoWidth: Int, videoHeight: Int, fillScreen: Boolean) {
+private fun applyVideoMatrix(
+    textureView: TextureView,
+    videoWidth: Int,
+    videoHeight: Int,
+    aspectMode: AspectMode,
+    mirrored: Boolean
+) {
     val viewW = textureView.width.toFloat()
     val viewH = textureView.height.toFloat()
     if (viewW <= 0f || viewH <= 0f || videoWidth <= 0 || videoHeight <= 0) return
@@ -124,13 +146,17 @@ private fun applyAspectMatrix(textureView: TextureView, videoWidth: Int, videoHe
     val viewAspect = viewW / viewH
     val scaleX: Float
     val scaleY: Float
-    if (fillScreen) {
-        if (videoAspect > viewAspect) { scaleX = videoAspect / viewAspect; scaleY = 1f }
-        else { scaleX = 1f; scaleY = viewAspect / videoAspect }
-    } else {
-        if (videoAspect > viewAspect) { scaleX = 1f; scaleY = viewAspect / videoAspect }
-        else { scaleX = videoAspect / viewAspect; scaleY = 1f }
+    when (aspectMode) {
+        AspectMode.STRETCH -> { scaleX = 1f; scaleY = 1f }
+        AspectMode.FILL -> {
+            if (videoAspect > viewAspect) { scaleX = videoAspect / viewAspect; scaleY = 1f }
+            else { scaleX = 1f; scaleY = viewAspect / videoAspect }
+        }
+        AspectMode.FIT -> {
+            if (videoAspect > viewAspect) { scaleX = 1f; scaleY = viewAspect / videoAspect }
+            else { scaleX = videoAspect / viewAspect; scaleY = 1f }
+        }
     }
-
-    textureView.setTransform(Matrix().apply { setScale(scaleX, scaleY, viewW / 2f, viewH / 2f) })
+    val finalX = if (mirrored) -scaleX else scaleX
+    textureView.setTransform(Matrix().apply { setScale(finalX, scaleY, viewW / 2f, viewH / 2f) })
 }

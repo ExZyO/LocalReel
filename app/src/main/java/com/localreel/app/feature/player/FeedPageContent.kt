@@ -5,63 +5,55 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.media3.exoplayer.ExoPlayer
+import com.localreel.app.core.model.AspectMode
 import com.localreel.app.core.model.VideoItem
 
 @Composable
 fun FeedPageContent(
     item: VideoItem,
     player: ExoPlayer?,
-    fillScreen: Boolean,
+    aspectMode: AspectMode,
+    mirrored: Boolean,
     edgeGesturesEnabled: Boolean,
+    isTouchLocked: Boolean,
     onTapTogglePlay: () -> Unit,
     onDoubleTapSeek: (Int) -> Unit,
-    onSpeedBoostChange: (Boolean) -> Unit,
     onSetUiHidden: (Boolean) -> Unit,
-    onToggleUiHidden: () -> Unit,
+    onScrubStart: (Boolean) -> Unit,
+    onScrubDelta: (Long, Boolean) -> Unit,
+    onScrubEnd: () -> Unit,
     onEdgeStart: (EdgeAdjustKind) -> Unit,
     onEdgeDelta: (EdgeAdjustKind, Float) -> Unit,
     onEdgeEnd: () -> Unit,
     onSubtitleCue: (String) -> Unit
 ) {
-    var longPressHeld by remember { mutableStateOf(false) }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(edgeGesturesEnabled) {
+            .pointerInput(edgeGesturesEnabled, isTouchLocked) {
                 detectFeedGestures(
                     edgeGesturesEnabled = edgeGesturesEnabled,
+                    isTouchLocked = isTouchLocked,
                     onSetHidden = onSetUiHidden,
-                    onToggleHidden = onToggleUiHidden,
+                    onHorizontalScrubStart = onScrubStart,
+                    onHorizontalScrubDelta = onScrubDelta,
+                    onHorizontalScrubEnd = onScrubEnd,
                     onEdgeAdjustStart = onEdgeStart,
                     onEdgeAdjustDelta = onEdgeDelta,
                     onEdgeAdjustEnd = onEdgeEnd
                 )
             }
-            .pointerInput(item.path) {
+            .pointerInput(item.path, isTouchLocked) {
                 detectTapGestures(
                     onTap = { onTapTogglePlay() },
                     onDoubleTap = { offset ->
-                        onDoubleTapSeek(if (offset.x < size.width / 2f) -10 else 10)
-                    },
-                    onLongPress = {
-                        longPressHeld = true
-                        onSpeedBoostChange(true)
-                    },
-                    onPress = {
-                        tryAwaitRelease()
-                        if (longPressHeld) {
-                            longPressHeld = false
-                            onSpeedBoostChange(false)
+                        if (!isTouchLocked) {
+                            onDoubleTapSeek(if (offset.x < size.width / 2f) -10 else 10)
                         }
                     }
                 )
@@ -71,7 +63,8 @@ fun FeedPageContent(
             player = player,
             posterPath = item.path,
             posterCacheKey = item.thumbKey,
-            fillScreen = fillScreen,
+            aspectMode = aspectMode,
+            mirrored = mirrored,
             onSubtitleCue = onSubtitleCue,
             modifier = Modifier.fillMaxSize()
         )

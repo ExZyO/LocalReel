@@ -49,19 +49,25 @@ object StorageAccess {
         MediaScannerConnection.scanFile(context.applicationContext, paths.toTypedArray(), null, null)
     }
 
-    fun shareVideo(context: Context, path: String) {
+    fun shareMedia(context: Context, path: String) {
         val file = File(path)
         if (!file.exists()) return
         runCatching {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val mime = if (Formatters.isAudioOnly(path)) "audio/*" else "video/*"
             val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "video/*"
+                type = mime
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(Intent.createChooser(intent, "Share video").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(Intent.createChooser(intent, "Share media").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
+
+    fun getInstalledVersion(context: Context): String = runCatching {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        info.versionName ?: "2.0.0"
+    }.getOrDefault("2.0.0")
 
     fun findActivity(context: Context): Activity? {
         var ctx: Context? = context

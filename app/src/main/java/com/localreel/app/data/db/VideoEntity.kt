@@ -8,7 +8,8 @@ import androidx.room.PrimaryKey
     tableName = "videos",
     indices = [
         Index(value = ["parentPath", "lastModified"]),
-        Index(value = ["rootPath", "customOrder"])
+        Index(value = ["rootPath", "customOrder"]),
+        Index(value = ["lastPlayedAt"])
     ]
 )
 data class VideoEntity(
@@ -19,5 +20,8 @@ data class VideoEntity(
     val lastModified: Long,
     val sizeBytes: Long,
     val durationMs: Long,
-    val customOrder: Int
+    val customOrder: Int,
+    val lastPositionMs: Long = 0L,
+    val playCount: Int = 0,
+    val lastPlayedAt: Long = 0L
 )

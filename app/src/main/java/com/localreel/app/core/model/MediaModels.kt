@@ -15,10 +15,14 @@ data class VideoItem(
     val sizeBytes: Long,
     val durationMs: Long,
     val customOrder: Int,
+    val lastPositionMs: Long,
+    val playCount: Int,
+    val lastPlayedAt: Long,
     val sizeLabel: String,
     val durationLabel: String,
     val modifiedLabel: String,
-    val thumbKey: String
+    val thumbKey: String,
+    val isNew: Boolean
 )
 
 @Immutable
@@ -27,6 +31,7 @@ data class FolderItem(
     val name: String,
     val parentName: String,
     val videoCount: Int,
+    val newCount: Int,
     val latestModified: Long,
     val coverVideoPath: String?,
     val coverThumbKey: String?,
@@ -34,9 +39,22 @@ data class FolderItem(
 )
 
 @Immutable
+data class BookmarkItem(
+    val id: Long,
+    val videoPath: String,
+    val videoName: String,
+    val positionMs: Long,
+    val positionLabel: String,
+    val note: String,
+    val createdAt: Long
+)
+
+@Immutable
 data class BrowserSnapshot(
     val currentDir: String?,
+    val category: LibraryCategory,
     val title: String,
+    val breadcrumb: String,
     val folders: ImmutableList<FolderItem>,
     val videos: ImmutableList<VideoItem>,
     val totalVideoCount: Int
@@ -53,11 +71,10 @@ data class StorageDirItem(
 data class FeedLaunchRequest(
     val videos: ImmutableList<VideoItem>,
     val startIndex: Int,
+    val startPositionMs: Long? = null,
     val sortOption: SortOption,
-    val shuffleSeed: Long,
-    val scopeDir: String?,
-    val flatten: Boolean,
-    val searchQuery: String
+    val sortDescending: Boolean,
+    val shuffleSeed: Long
 )
 
 @Immutable
@@ -76,5 +93,40 @@ data class MediaTechInfo(
     val videoBitrate: String,
     val audioCodec: String,
     val audioSpec: String,
-    val audioBitrate: String
+    val audioBitrate: String,
+    val decoderMode: String
+)
+
+@Immutable
+data class DspSettings(
+    val eqEnabled: Boolean = false,
+    val presetName: String = "Flat",
+    val bandsDb: List<Float> = List(10) { 0f },
+    val bassBoost: Float = 0f,
+    val trebleBoost: Float = 0f,
+    val stereoExpand: Float = 0f,
+    val volumeBoost: Int = 0,
+    val autoLevel: Boolean = false,
+    val nightMode: Boolean = false
+)
+
+@Immutable
+data class GitHubReleaseInfo(
+    val tagName: String,
+    val title: String,
+    val body: String,
+    val publishedAt: String,
+    val apkUrl: String?,
+    val apkName: String?,
+    val apkSizeBytes: Long
+)
+
+@Immutable
+data class GitHubRunInfo(
+    val id: Long,
+    val title: String,
+    val status: String,
+    val conclusion: String?,
+    val updatedAt: String,
+    val htmlUrl: String
 )

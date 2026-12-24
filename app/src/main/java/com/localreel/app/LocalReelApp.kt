@@ -8,10 +8,17 @@ import coil3.disk.DiskCache
 import coil3.disk.directory
 import coil3.memory.MemoryCache
 import coil3.video.VideoFrameDecoder
+import com.localreel.app.core.model.FeedLaunchRequest
+import com.localreel.app.core.model.VideoItem
 import com.localreel.app.data.db.LocalReelDatabase
 import com.localreel.app.data.prefs.AppPrefs
 import com.localreel.app.data.scanner.VideoRepository
 import com.localreel.app.data.scanner.VideoScanner
+import com.localreel.app.feature.player.BackgroundPlaybackService
+import com.localreel.app.feature.player.ReelPlayerPool
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 
 class LocalReelApp : Application(), SingletonImageLoader.Factory {
@@ -22,8 +29,59 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
         VideoRepository(
             context = this,
             dao = database.videoDao(),
+            bookmarkDao = database.bookmarkDao(),
             scanner = VideoScanner(database.videoDao())
         )
+    }
+    val playerPool: ReelPlayerPool by lazy { ReelPlayerPool(this) }
+
+    private val _activeSession = MutableStateFlow<FeedLaunchRequest?>(null)
+    val activeSession: StateFlow<FeedLaunchRequest?> = _activeSession.asStateFlow()
+
+    private val _currentPlayingVideo = MutableStateFlow<VideoItem?>(null)
+    val currentPlayingVideo: StateFlow<VideoItem?> = _currentPlayingVideo.asStateFlow()
+
+    private val _isActivePlaying = MutableStateFlow(false)
+    val isActivePlaying: StateFlow<Boolean> = _isActivePlaying.asStateFlow()
+
+    fun updateActiveSession(request: FeedLaunchRequest, video: VideoItem?, playing: Boolean) {
+        _activeSession.value = request
+        _currentPlayingVideo.value = video
+        _isActivePlaying.value = playing
+    }
+
+    fun toggleActivePlayPause(forcePlay: Boolean? = null) {
+        val path = _currentPlayingVideo.value?.path ?: return
+        val player = playerPool.getBoundPlayer(path) ?: return
+        val next = forcePlay ?: !player.playWhenReady
+        player.playWhenReady = next
+        _isActivePlaying.value = next
+    }
+
+    fun skipActiveQueue(delta: Int) {
+        val req = _activeSession.value ?: return
+        if (req.videos.isEmpty()) return
+        val nextIdx = (req.startIndex + delta).coerceIn(0, req.videos.lastIndex)
+        val nextVideo = req.videos[nextIdx]
+        _activeSession.value = req.copy(startIndex = nextIdx)
+        _currentPlayingVideo.value = nextVideo
+        val window = buildSet {
+            if (nextIdx - 1 in req.videos.indices) add(req.videos[nextIdx - 1].path)
+            add(nextVideo.path)
+            if (nextIdx + 1 in req.videos.indices) add(req.videos[nextIdx + 1].path)
+        }
+        playerPool.syncWindow(
+            window, nextVideo.path, true, prefs.loopVideo.value, 1f, false,
+            prefs.dspSettings.value, prefs.preferSoftwareDecoder.value
+        )
+        _isActivePlaying.value = true
+    }
+
+    fun stopBackgroundPlayback() {
+        prefs.setBackgroundPlay(false)
+        playerPool.pauseAll()
+        _isActivePlaying.value = false
+        BackgroundPlaybackService.stop(this)
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {

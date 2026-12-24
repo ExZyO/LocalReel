@@ -1,0 +1,128 @@
+package com.localreel.app.feature.browser
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LibraryAdd
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.localreel.app.core.model.BookmarkItem
+import com.localreel.app.core.model.LibraryCategory
+import com.localreel.app.core.ui.ReelColors
+import kotlinx.collections.immutable.ImmutableList
+
+@Composable
+fun LibraryHomeView(
+    totalCount: Int,
+    folderCount: Int,
+    recentCount: Int,
+    longCount: Int,
+    bookmarks: ImmutableList<BookmarkItem>,
+    onSelectCategory: (LibraryCategory) -> Unit,
+    onOpenBookmark: (BookmarkItem) -> Unit,
+    onDeleteBookmark: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val entries = listOf(
+        Triple(LibraryCategory.FOLDERS, Icons.Rounded.Folder, Color(0xFF4F8CFF) to "$folderCount root(s)"),
+        Triple(LibraryCategory.ALL_VIDEOS, Icons.Rounded.Movie, Color(0xFF60A5FA) to "$totalCount files"),
+        Triple(LibraryCategory.RECENTLY_PLAYED, Icons.Rounded.History, Color(0xFF34D399) to "$recentCount played"),
+        Triple(LibraryCategory.RECENTLY_ADDED, Icons.Rounded.LibraryAdd, Color(0xFF818CF8) to "Newest"),
+        Triple(LibraryCategory.MOST_PLAYED, Icons.Rounded.LocalFireDepartment, Color(0xFFF472B6) to "Top watched"),
+        Triple(LibraryCategory.BOOKMARKS, Icons.Rounded.Bookmark, Color(0xFFFBBF24) to "${bookmarks.size} saved"),
+        Triple(LibraryCategory.LONG_VIDEOS, Icons.Rounded.Timer, Color(0xFFA78BFA) to "$longCount clips")
+    )
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 136.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(entries, key = { it.first.name }) { (cat, icon, style) ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(ReelColors.Surface)
+                    .clickable { onSelectCategory(cat) }
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier.size(38.dp).background(style.first.copy(alpha = 0.2f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, null, tint = style.first, modifier = Modifier.size(21.dp))
+                }
+                Spacer(Modifier.width(14.dp))
+                Text(cat.label, color = ReelColors.TextPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(style.second, color = ReelColors.TextSecondary, fontSize = 12.sp)
+            }
+        }
+
+        if (bookmarks.isNotEmpty()) {
+            item(key = "bm_header") {
+                Spacer(Modifier.height(8.dp))
+                Text("Saved Bookmarks", color = ReelColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+            items(bookmarks.take(8), key = { "bm_${it.id}" }) { bm ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(ReelColors.SurfaceElevated)
+                        .clickable { onOpenBookmark(bm) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Bookmark, null, tint = ReelColors.AccentAmber, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(bm.videoName, color = ReelColors.TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            text = if (bm.note.isNotBlank()) "${bm.positionLabel} • ${bm.note}" else "Jump to ${bm.positionLabel}",
+                            color = ReelColors.TextSecondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(onClick = { onDeleteBookmark(bm.id) }) {
+                        Icon(Icons.Rounded.DeleteOutline, "Remove bookmark", tint = ReelColors.TextSecondary, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}

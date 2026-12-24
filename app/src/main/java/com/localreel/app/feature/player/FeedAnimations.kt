@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -66,10 +65,13 @@ import com.localreel.app.core.util.Formatters
 fun GestureFeedbackLayer(
     isPaused: Boolean,
     pauseBurstVisible: Boolean,
-    isSpeedBoosted: Boolean,
     seekFeedbackDeltaSec: Int?,
+    gestureScrubPosMs: Long?,
+    gestureScrubDeltaMs: Long,
+    gestureFineFrameMode: Boolean,
     edgeHudKind: EdgeAdjustKind?,
     edgeHudValue: Float,
+    edgeBoostPercent: Int,
     scrubbingPositionMs: Long?,
     durationMs: Long,
     subtitleText: String,
@@ -77,17 +79,54 @@ fun GestureFeedbackLayer(
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier.fillMaxSize()) {
+        // Spring Play/Pause pop
         AnimatedVisibility(
-            visible = isPaused || pauseBurstVisible,
+            visible = (isPaused || pauseBurstVisible) && gestureScrubPosMs == null,
             enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)) + fadeIn(tween(110)),
             exit = scaleOut(tween(150), targetScale = 1.25f) + fadeOut(tween(150)),
             modifier = Modifier.align(Alignment.Center)
         ) {
-            Box(modifier = Modifier.size(74.dp).background(Color(0x99000000), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, null, tint = Color.White, modifier = Modifier.size(44.dp))
+            Box(modifier = Modifier.size(72.dp).background(Color(0x99000000), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, null, tint = Color.White, modifier = Modifier.size(42.dp))
             }
         }
 
+        // MX Player centered live Gesture Scrub overlay (supports macro & frame-by-frame)
+        AnimatedVisibility(
+            visible = gestureScrubPosMs != null,
+            enter = fadeIn(tween(80)) + scaleIn(initialScale = 0.94f),
+            exit = fadeOut(tween(120)),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            val pos = gestureScrubPosMs ?: 0L
+            Column(
+                modifier = Modifier
+                    .background(Color(0xC0000000), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 22.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = if (gestureFineFrameMode) Formatters.formatPreciseTime(pos) else Formatters.formatDuration(pos).ifEmpty { "0:00" },
+                    color = Color.White,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "[${Formatters.formatSignedDelta(gestureScrubDeltaMs)}]",
+                    color = ReelColors.Accent,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = if (gestureFineFrameMode) "FRAME-BY-FRAME PRECISION" else "Slide down for frame precision",
+                    color = if (gestureFineFrameMode) ReelColors.AccentGreen else Color(0xB3FFFFFF),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        // Double-tap ±10s badge
         AnimatedVisibility(
             visible = seekFeedbackDeltaSec != null,
             enter = scaleIn(spring(dampingRatio = Spring.DampingRatioLowBouncy)) + fadeIn(tween(90)),
@@ -107,22 +146,7 @@ fun GestureFeedbackLayer(
             }
         }
 
-        AnimatedVisibility(
-            visible = isSpeedBoosted,
-            enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(tween(100)),
-            exit = fadeOut(tween(120)),
-            modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars).padding(top = 54.dp)
-        ) {
-            Row(
-                modifier = Modifier.background(Color(0xBF000000), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(Icons.Rounded.FastForward, null, tint = ReelColors.Accent, modifier = Modifier.size(18.dp))
-                Text("2.0x speed", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-
+        // Edge brightness / volume (+ >100% boost) vertical HUD pill
         AnimatedVisibility(
             visible = edgeHudKind != null,
             enter = fadeIn(tween(100)) + scaleIn(initialScale = 0.92f),
@@ -132,23 +156,27 @@ fun GestureFeedbackLayer(
                 .padding(horizontal = 24.dp)
         ) {
             val isBright = edgeHudKind == EdgeAdjustKind.BRIGHTNESS
-            val pct = (edgeHudValue * 100f).toInt().coerceIn(0, 100)
+            val pct = if (isBright) (edgeHudValue * 100f).toInt().coerceIn(0, 100)
+            else ((edgeHudValue * 100f).toInt().coerceIn(0, 100) + edgeBoostPercent)
+            val fillFrac = (edgeHudValue.coerceIn(0f, 1f))
+            val barColor = if (!isBright && edgeBoostPercent > 0) ReelColors.AccentAmber else ReelColors.Accent
             Column(
-                modifier = Modifier.width(46.dp).background(Color(0xBF0A0C12), RoundedCornerShape(24.dp)).padding(vertical = 12.dp, horizontal = 10.dp),
+                modifier = Modifier.width(50.dp).background(Color(0xC00A0C12), RoundedCornerShape(24.dp)).padding(vertical = 12.dp, horizontal = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(if (isBright) Icons.Rounded.Brightness6 else Icons.AutoMirrored.Rounded.VolumeUp, null, tint = ReelColors.Accent, modifier = Modifier.size(20.dp))
+                Icon(if (isBright) Icons.Rounded.Brightness6 else Icons.AutoMirrored.Rounded.VolumeUp, null, tint = barColor, modifier = Modifier.size(20.dp))
                 Box(
                     modifier = Modifier.width(6.dp).height(110.dp).clip(RoundedCornerShape(4.dp)).background(Color(0x44FFFFFF)),
                     contentAlignment = Alignment.BottomCenter
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth().fillMaxHeight(edgeHudValue.coerceIn(0f, 1f)).background(ReelColors.Accent, RoundedCornerShape(4.dp)))
+                    Box(modifier = Modifier.fillMaxWidth().fillMaxHeight(fillFrac).background(barColor, RoundedCornerShape(4.dp)))
                 }
-                Text("$pct%", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                Text("$pct%", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
         }
 
+        // Bottom scrubber live timestamp
         AnimatedVisibility(
             visible = scrubbingPositionMs != null,
             enter = fadeIn(tween(90)) + scaleIn(initialScale = 0.94f),
@@ -175,7 +203,7 @@ fun GestureFeedbackLayer(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 24.dp, vertical = if (uiHidden) 28.dp else 112.dp)
+                    .padding(horizontal = 24.dp, vertical = if (uiHidden) 28.dp else 118.dp)
                     .background(Color(0xA6000000), RoundedCornerShape(8.dp))
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             )

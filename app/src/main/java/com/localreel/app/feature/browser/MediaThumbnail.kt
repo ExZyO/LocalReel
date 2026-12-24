@@ -16,6 +16,7 @@ import coil3.request.crossfade
 import coil3.size.Precision
 import coil3.video.videoFramePercent
 import com.localreel.app.core.ui.ReelColors
+import com.localreel.app.core.util.Formatters
 import java.io.File
 
 @Composable
@@ -27,6 +28,7 @@ fun VideoThumbImage(
     sizePx: Int = 360,
     enableCrossfade: Boolean = true
 ) {
+    if (Formatters.isAudioOnly(path)) return
     val context = LocalContext.current
     val request = remember(path, cacheKey, sizePx, enableCrossfade) {
         ImageRequest.Builder(context)

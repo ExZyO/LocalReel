@@ -37,6 +37,12 @@ interface VideoDao {
     @Query("UPDATE videos SET customOrder = :order WHERE path = :path")
     suspend fun updateCustomOrder(path: String, order: Int)
 
+    @Query("UPDATE videos SET lastPositionMs = :posMs, lastPlayedAt = :playedAt WHERE path = :path")
+    suspend fun updateProgress(path: String, posMs: Long, playedAt: Long)
+
+    @Query("UPDATE videos SET playCount = playCount + 1, lastPlayedAt = :playedAt WHERE path = :path")
+    suspend fun incrementPlayCount(path: String, playedAt: Long)
+
     @Transaction
     suspend fun replaceRenamed(oldPath: String, updated: VideoEntity) {
         deleteByPath(oldPath)
