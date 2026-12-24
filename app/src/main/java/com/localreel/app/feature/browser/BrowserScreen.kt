@@ -68,6 +68,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.TextRange
+import android.os.SystemClock
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -115,11 +118,10 @@ fun BrowserScreen(
     val snackbarHost = remember { SnackbarHostState() }; val scope = rememberCoroutineScope()
 
     var activeTab by remember { mutableStateOf(MainTab.LIBRARY) }; var vaultUnlocked by remember { mutableStateOf(false) }
-    var searchField by remember { mutableStateOf(TextFieldValue("")) }
+    var searchField by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(state.searchQuery)) }
     val searchFocus = remember { FocusRequester() }
     var lastLibraryTap by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(activeTab) { if (activeTab == MainTab.SEARCH) { runCatching { searchFocus.requestFocus() } } }
-    LaunchedEffect(state.searchQuery) { if (state.searchQuery.isEmpty() && searchField.text.isNotEmpty()) searchField = TextFieldValue("") }
+    LaunchedEffect(state.searchQuery) { if (searchField.text != state.searchQuery) searchField = TextFieldValue(state.searchQuery, TextRange(state.searchQuery.length)) }
     var showViewOptions by remember { mutableStateOf(false) }; var showManageFolders by remember { mutableStateOf(false) }
     var showFolderPicker by remember { mutableStateOf(false) }; var showCustomOrder by remember { mutableStateOf(false) }
     var renameVideoTarget by remember { mutableStateOf<VideoItem?>(null) }; var renameFolderTarget by remember { mutableStateOf<FolderItem?>(null) }
@@ -133,7 +135,7 @@ fun BrowserScreen(
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) scope.launch { PowerampImporter.importFromUri(context, uri, viewModel.prefs, app.database.videoDao(), app.database.bookmarkDao(), app.database.playbackRuleDao(), app.database.playlistDao()).onSuccess(viewModel::emitToast).onFailure { viewModel.emitToast("Import failed: ${it.message}") } } }
 
     DisposableEffect(lifecycleOwner) {
-        val obs = LifecycleEventObserver { _, ev -> if (ev == Lifecycle.Event.ON_STOP) { vaultUnlocked = false; VaultThumbCache.clear(); VaultCrypto.clearCachedKey() } }
+        val obs = LifecycleEventObserver { _, ev -> if (ev == Lifecycle.Event.ON_STOP) { if (!viewModel.prefs.backgroundPlay.value) app.playerPool.pauseAll(); vaultUnlocked = false; VaultThumbCache.clear(); VaultCrypto.clearCachedKey() } }
         lifecycleOwner.lifecycle.addObserver(obs); onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
     LaunchedEffect(Unit) { viewModel.toasts.collect { t -> val u = t.undoTrashPaths.isNotEmpty(); if (snackbarHost.showSnackbar(t.message, if (u) "UNDO" else null, duration = if (u) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed && u) viewModel.undoTrash(t.undoTrashPaths) } }
@@ -186,6 +188,7 @@ fun BrowserScreen(
                                     onOpenLibraryHome = viewModel::openLibraryHome, onOpenViewOptions = { showViewOptions = true }, onAddFolder = { showFolderPicker = true }
                                 )
                                 if (tab == MainTab.SEARCH) {
+                                    LaunchedEffect(Unit) { runCatching { searchFocus.requestFocus() } }
                                     OutlinedTextField(
                                         value = searchField, onValueChange = { searchField = it; viewModel.updateSearchQuery(it.text) }, singleLine = true,
                                         placeholder = { Text("Search all videos & audio…") },
@@ -282,7 +285,7 @@ fun BrowserScreen(
             }
             PowerampBottomDock(
                 activeTab, nowPlayingVideo, isPlayingNow, hasUpdateBadge, backdropLayer, backdropOrigin,
-                onSelectTab = { tab -> val now = System.currentTimeMillis(); if (tab == MainTab.LIBRARY && activeTab == MainTab.LIBRARY && now - lastLibraryTap < 380L) { activeTab = MainTab.SEARCH } else if (tab == MainTab.LIBRARY && activeTab == MainTab.LIBRARY) { if (state.showLibraryHome) viewModel.selectCategory(LibraryCategory.FOLDERS) else viewModel.openLibraryHome() } else activeTab = tab; if (tab == MainTab.LIBRARY) lastLibraryTap = now },
+                onSelectTab = { tab -> val now = SystemClock.uptimeMillis(); val wasLibrary = activeTab == MainTab.LIBRARY; if (activeTab == MainTab.SEARCH && tab != MainTab.SEARCH) viewModel.updateSearchQuery(""); if (tab == MainTab.LIBRARY && wasLibrary && now - lastLibraryTap < 380L) { lastLibraryTap = 0L; activeTab = MainTab.SEARCH } else if (tab == MainTab.LIBRARY && wasLibrary) { lastLibraryTap = now; if (state.showLibraryHome) viewModel.selectCategory(LibraryCategory.FOLDERS) else viewModel.openLibraryHome() } else activeTab = tab },
                 onMiniPlayerClick = onMiniPlayerClick, onMiniDragEnterProgress = onInteractiveEnterProgress, onMiniDragEnterEnd = onInteractiveEnterEnd,
                 onMiniPlayPause = onMiniPlayPause, onMiniSkip = onMiniSkip, onMiniDismiss = onMiniDismiss,
                 modifier = Modifier.align(Alignment.BottomCenter)

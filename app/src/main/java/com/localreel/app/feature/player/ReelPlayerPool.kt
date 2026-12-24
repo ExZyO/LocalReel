@@ -78,11 +78,10 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
             if (path != null && player != null && YouTubeStreamEngine.isYouTubePath(path) && retriedPaths.add(path)) {
                 YouTubeStreamEngine.invalidateCache(path)
                 preparePlayerForPath(player, path, player.currentPosition.coerceAtLeast(0L), forceRefresh = true)
-            } else if (path != null && player != null && audioOnlyPaths.add(path)) {
-                // e.g. MP4 video renamed .mp3 with unsupported/huge video track: retry audio-only like Poweramp
-                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+            } else if (path != null && player != null && !YouTubeStreamEngine.isYouTubePath(path) && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(path) && error.errorCode in intArrayOf(3000,3002,4000,4001,4002,4003,4004) && audioOnlyPaths.add(path)) {
+                val wasPlaying = player.playWhenReady
                 preparePlayerForPath(player, path, player.currentPosition.coerceAtLeast(0L))
-                player.playWhenReady = true
+                player.playWhenReady = wasPlaying
             } else {
                 onStreamError?.invoke(error.localizedMessage ?: "Playback failed")
             }
@@ -181,8 +180,9 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
     }
 
     fun pauseAll() { boundPlayers.values.forEach { it.playWhenReady = false } }
+    fun trimToActive() { val keep = activeBoundPath; boundPlayers.keys.filter { it != keep }.forEach { k -> resolveJobs.remove(k)?.cancel(); boundPlayers.remove(k)?.let { recycle(it) } } }
 
-    fun remapPath(oldPath: String, newPath: String): Boolean {
+    fun remapPath(oldPath: String, newPath: String): Boolean { if (audioOnlyPaths.remove(oldPath)) audioOnlyPaths.add(newPath)
         if (oldPath == newPath) return true
         val player = boundPlayers.remove(oldPath) ?: return false
         boundPlayers[newPath] = player
@@ -200,7 +200,7 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
 
     fun releaseAll() {
         released = true; activeBoundPath = null
-        resolveJobs.values.forEach { it.cancel() }; resolveJobs.clear(); retriedPaths.clear()
+        resolveJobs.values.forEach { it.cancel() }; resolveJobs.clear(); retriedPaths.clear(); audioOnlyPaths.clear()
         attachActiveListener(null)
         boundPlayers.values.forEach { runCatching { it.release() } }; boundPlayers.clear()
         while (idlePlayers.isNotEmpty()) runCatching { idlePlayers.removeFirst().release() }

@@ -72,7 +72,7 @@ fun FeedLifecycleSync(
                     app.syncBackgroundRuleMonitor()
                 }
                 Lifecycle.Event.ON_PAUSE -> {
-                    app.isFeedForeground = false
+                    app.isFeedForeground = false; app.syncBackgroundRuleMonitor()
                     app.syncBackgroundRuleMonitor()
                     latestVideo?.let { v ->
                         if (!v.path.startsWith("content://") && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(v.path)) {
@@ -84,7 +84,7 @@ fun FeedLifecycleSync(
                     else if (latestBg) BackgroundPlaybackService.startOrUpdate(context)
                 }
                 Lifecycle.Event.ON_STOP -> {
-                    app.isFeedForeground = false
+                    app.isFeedForeground = false; app.syncBackgroundRuleMonitor()
                     if (!latestBg) app.playerPool.releaseAll()
                 }
                 Lifecycle.Event.ON_START -> {
@@ -96,7 +96,7 @@ fun FeedLifecycleSync(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
-            app.isFeedForeground = false
+            app.isFeedForeground = false; app.syncBackgroundRuleMonitor()
             lifecycleOwner.lifecycle.removeObserver(observer)
             // Exiting player to browser (app still foreground): keep playing in mini-player.
             // Only ON_STOP/background rules pause or release.

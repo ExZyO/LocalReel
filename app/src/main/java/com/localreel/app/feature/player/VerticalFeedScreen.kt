@@ -142,10 +142,10 @@ fun VerticalFeedScreen(
             capturingShot = false
         }
     }
-    fun closeFeedCleanly() { if (!backgroundPlay) playerPool.pauseAll(); onClose() }
+    fun closeFeedCleanly() { playerPool.trimToActive(); onClose() }
 
     DisposableEffect(request.fromVault) {
-        onDispose { if (request.fromVault && !backgroundPlay) VaultCrypto.clearCachedKey() }
+        onDispose { if (request.fromVault && !backgroundPlay && !(activeVideo?.let { playerPool.getBoundPlayer(it.path)?.playWhenReady } == true)) VaultCrypto.clearCachedKey() }
     }
 
     BackHandler { if (ui.isTouchLocked) vm.update { it.copy(isTouchLocked = false) } else closeFeedCleanly() }
@@ -224,7 +224,7 @@ fun VerticalFeedScreen(
                     playerPool.seekPrecision(item.path, t, false); positionMs = t; vm.flashSeekDelta(sec); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 },
                 onExitDragProgress = onExitDragProgress,
-                onExitDragEnd = { commit -> if (commit && !backgroundPlay) playerPool.pauseAll(); onExitDragEnd(commit) },
+                onExitDragEnd = { commit -> if (commit) playerPool.trimToActive(); onExitDragEnd(commit) },
                 onHoldSpeedStart = { sp -> vm.update { it.copy(holdSpeed = sp) }; playerPool.setSpeedImmediate(item.path, sp); haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
                 onHoldSpeedChange = { sp -> vm.update { it.copy(holdSpeed = sp) }; playerPool.setSpeedImmediate(item.path, sp); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                 onHoldSpeedEnd = { vm.update { it.copy(holdSpeed = null) }; playerPool.setSpeedImmediate(item.path, ui.playbackSpeed) },
@@ -253,7 +253,7 @@ fun VerticalFeedScreen(
                         currentChapterTitle, ui.chapters.size, chapterFractions, ui.waveformBars,
                         ui.scrubbingPosMs ?: positionMs, durationMs, ui.scrubbingPosMs != null,
                         onBack = { closeFeedCleanly() }, onHeaderDragExitProgress = onExitDragProgress,
-                        onHeaderDragExitEnd = { commit -> if (commit && !backgroundPlay) playerPool.pauseAll(); onExitDragEnd(commit) },
+                        onHeaderDragExitEnd = { commit -> if (commit) playerPool.trimToActive(); onExitDragEnd(commit) },
                         onOpenSort = { vm.update { it.copy(activeModal = FeedModal.SORT) } }, onEnterPip = { onEnterPip(ui.videoWidth, ui.videoHeight) },
                         onToggleBackgroundPlay = { prefs.setBackgroundPlay(!backgroundPlay) },
                         onOpenSpeed = { vm.update { it.copy(activeModal = FeedModal.SPEED) } }, onOpenEq = { vm.update { it.copy(activeModal = FeedModal.EQ) } },
