@@ -107,7 +107,8 @@ class ReelAudioProcessor : BaseAudioProcessor() {
         val anyRg = abs(rgDb) > 0.05f
         val delayFrames = ((s.audioDelayMs.coerceIn(0, 500) * sampleRate) / 1000).coerceAtLeast(0)
 
-        val slowWet = (((0.9f - playbackSpeed) / 0.65f).coerceIn(0f, 1f)) * 0.4f * slowReverbAmount
+        val slowFactor = ((0.96f - playbackSpeed) / 0.36f).coerceIn(0f, 1f)
+        val slowWet = slowFactor * 0.45f * slowReverbAmount
         if (!anyFilter && !anyPreamp && !anySpatial && !anyDyn && !anyRg && !s.skipSilence && delayFrames == 0 && slowWet <= 0.01f) {
             isCurrentlySilent = false
             if (limiterActive) { limiter.reset(); limiterActive = false }
