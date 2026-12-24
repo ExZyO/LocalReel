@@ -113,8 +113,7 @@ fun FeedOverlayHud(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isLandscape = maxWidth > maxHeight
 
-        val latestDragProgress by rememberUpdatedState(onHeaderDragExitProgress)
-        val latestDragEnd by rememberUpdatedState(onHeaderDragExitEnd)
+        val latestDragProgress by rememberUpdatedState(onHeaderDragExitProgress); val latestDragEnd by rememberUpdatedState(onHeaderDragExitEnd)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -141,7 +140,7 @@ fun FeedOverlayHud(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White) }
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).clip(RoundedCornerShape(4.dp)).clickable(enabled = !fromVault, onClick = onRename).padding(horizontal = 4.dp, vertical = 2.dp)) {
                     Text(video.displayName, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val chPart = currentChapterTitle?.let { " • $it" }.orEmpty()
                     Text("${index + 1}/$totalCount • ${video.parentName}$chPart", color = Color(0xCCFFFFFF), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -229,17 +228,11 @@ fun FeedOverlayHud(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (isPaused) {
-                        Text("-1f", color = ReelColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { onStepFrame(-1) }.padding(horizontal = 8.dp, vertical = 6.dp))
-                    }
+                    if (isPaused) Text("-1f", color = ReelColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { onStepFrame(-1) }.padding(horizontal = 8.dp, vertical = 6.dp))
                     IconButton(onClick = { onPrevNext(-1) }) { Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(28.dp)) }
                     IconButton(onClick = onTogglePlayPause) { Icon(if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, "Play/Pause", tint = Color.White, modifier = Modifier.size(34.dp)) }
                     IconButton(onClick = { onPrevNext(1) }) { Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(28.dp)) }
-                    if (isPaused) {
-                        Text("+1f", color = ReelColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { onStepFrame(1) }.padding(horizontal = 8.dp, vertical = 6.dp))
-                    }
+                    if (isPaused) Text("+1f", color = ReelColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { onStepFrame(1) }.padding(horizontal = 8.dp, vertical = 6.dp))
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {

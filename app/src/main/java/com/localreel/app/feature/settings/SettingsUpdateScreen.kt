@@ -63,6 +63,7 @@ fun SettingsUpdateScreen(prefs: AppPrefs, onManageFolders: () -> Unit, onRescan:
     val repoSlug by prefs.githubRepo.collectAsStateWithLifecycle()
     val backgroundPlay by prefs.backgroundPlay.collectAsStateWithLifecycle()
     val edgeGestures by prefs.edgeGestures.collectAsStateWithLifecycle()
+    val edgeLandscapeOnly by prefs.edgeLandscapeOnly.collectAsStateWithLifecycle()
     val preferSw by prefs.preferSoftwareDecoder.collectAsStateWithLifecycle()
     val showHidden by prefs.showHiddenFiles.collectAsStateWithLifecycle()
     val respectNomedia by prefs.respectNomedia.collectAsStateWithLifecycle()
@@ -160,7 +161,10 @@ fun SettingsUpdateScreen(prefs: AppPrefs, onManageFolders: () -> Unit, onRescan:
         Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(ReelColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Playback & Library Defaults", color = ReelColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             SettingSwitch("Background Play Default", "Keep audio playing when closing app or turning off screen.", backgroundPlay, prefs::setBackgroundPlay)
-            SettingSwitch("Edge Brightness & Volume Swipes", "Drag outer left edge for brightness, outer right edge for volume & boost.", edgeGestures, prefs::setEdgeGestures)
+            SettingSwitch("Edge Brightness & Volume Swipes", "Drag outer bezel edges for brightness (left) and volume/boost (right).", edgeGestures, prefs::setEdgeGestures)
+            if (edgeGestures) {
+                SettingSwitch("Landscape-Only Edge Swipes", "Disable edge brightness/volume in portrait so vertical scrolling is completely uninterrupted.", edgeLandscapeOnly, prefs::setEdgeLandscapeOnly)
+            }
             SettingSwitch("Prefer Software Decoder (SW)", "Use NextLib FFmpeg software decoder before hardware MediaCodec.", preferSw, prefs::setPreferSoftwareDecoder)
             SettingSwitch("Show Hidden Files & Folders", "Include dot-prefixed folders when scanning.", showHidden) { prefs.setShowHiddenFiles(it); onRescan() }
             SettingSwitch("Recognize .nomedia", "Skip folders containing a .nomedia marker file.", respectNomedia) { prefs.setRespectNomedia(it); onRescan() }

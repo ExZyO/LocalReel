@@ -31,6 +31,22 @@ class ReelPlayerPool(private val context: Context) {
     private val processors = HashMap<ExoPlayer, ReelAudioProcessor>(MAX_PLAYERS)
     private var preferSoftware: Boolean = false
     private var released = false
+    private var activeListenerPlayer: ExoPlayer? = null
+
+    var onActivePlaybackEnded: (() -> Unit)? = null
+    var onActiveStateEvent: (() -> Unit)? = null
+
+    private val activePlayerListener = object : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            onActiveStateEvent?.invoke()
+            if (playbackState == Player.STATE_ENDED) onActivePlaybackEnded?.invoke()
+        }
+        override fun onIsPlayingChanged(isPlaying: Boolean) { onActiveStateEvent?.invoke() }
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { onActiveStateEvent?.invoke() }
+        override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) { onActiveStateEvent?.invoke() }
+        override fun onPositionDiscontinuity(oldPos: Player.PositionInfo, newPos: Player.PositionInfo, reason: Int) { onActiveStateEvent?.invoke() }
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) { onActiveStateEvent?.invoke() }
+    }
 
     fun syncWindow(
         windowPaths: Set<String>,
@@ -70,6 +86,7 @@ class ReelPlayerPool(private val context: Context) {
 
             player.repeatMode = repeatMode
             if (path == activePath) {
+                attachActiveListener(player)
                 player.volume = if (isMuted) 0f else 1f
                 if (kotlin.math.abs(player.playbackParameters.speed - playbackSpeed) > 0.01f) player.setPlaybackSpeed(playbackSpeed)
                 if (shouldPlayActive && player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
@@ -115,7 +132,26 @@ class ReelPlayerPool(private val context: Context) {
         return next
     }
 
+    fun setRepeatModeAll(loopEnabled: Boolean) {
+        val mode = if (loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        boundPlayers.values.forEach { it.repeatMode = mode }
+    }
+
     fun pauseAll() { boundPlayers.values.forEach { it.playWhenReady = false } }
+
+    private fun attachActiveListener(player: ExoPlayer?) {
+        if (activeListenerPlayer === player) return
+        activeListenerPlayer?.removeListener(activePlayerListener)
+        activeListenerPlayer = player
+        player?.addListener(activePlayerListener)
+    }
+
+    fun remapPath(oldPath: String, newPath: String): Boolean {
+        if (oldPath == newPath) return true
+        val player = boundPlayers.remove(oldPath) ?: return false
+        boundPlayers[newPath] = player
+        return true
+    }
 
     fun evict(path: String): Long {
         val player = boundPlayers.remove(path) ?: return 0L
@@ -126,6 +162,7 @@ class ReelPlayerPool(private val context: Context) {
 
     fun releaseAll() {
         released = true
+        attachActiveListener(null)
         boundPlayers.values.forEach { runCatching { it.release() } }
         boundPlayers.clear()
         while (idlePlayers.isNotEmpty()) runCatching { idlePlayers.removeFirst().release() }
@@ -193,6 +230,7 @@ class ReelPlayerPool(private val context: Context) {
     }
 
     private fun recycle(player: ExoPlayer) {
+        if (activeListenerPlayer === player) attachActiveListener(null)
         player.playWhenReady = false; player.clearVideoSurface(); player.stop(); player.clearMediaItems()
         processors[player]?.resetEnvelope()
         idlePlayers.addLast(player)

@@ -9,26 +9,28 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.hypot
 
 enum class EdgeAdjustKind { BRIGHTNESS, VOLUME }
 
 val HOLD_SPEED_STEPS = floatArrayOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f, 4.0f)
 private const val DEFAULT_HOLD_INDEX = 5 // 2.0x
+private const val HOLD_ACTIVATION_MS = 300L
+private const val PORTRAIT_FLICK_DP_PER_MS = 0.90f
 
 /**
  * Conflict-free gesture recognizer on PointerEventPass.Initial:
- * - Hold anywhere (>240ms) -> 2.0x speed immediately; slide ← → to step 0.5x..4.0x
- * - Outer Left 22% vertical drag -> Brightness
- * - Outer Right 22% vertical drag -> Volume (+ 100%..200% boost)
- * - Center 56% vertical drag -> VerticalPager video scroll
+ * - Hold still anywhere (>300ms, only when VerticalPager is NOT scrolling) -> 2.0x speed;
+ *   slide ← → while holding to step 0.5x..4.0x
+ * - Deliberate vertical drag along outer bezel strip (portrait: <=36dp / 9%, landscape: <=84dp / 16%) -> Brightness / Volume
+ *   Fast scroll flicks and curved thumb arcs yield directly to VerticalPager
  * - Two-finger pinch IN -> Poweramp interactive zoom-out exit back to Library
- * - Single tap -> toggle UI visibility (handled in FeedPageContent)
- * - Double tap Left / Center / Right -> -10s / Pause-Resume / +10s (handled in FeedPageContent)
  */
 suspend fun PointerInputScope.detectFeedGestures(
     edgeGesturesEnabled: Boolean,
     isTouchLocked: Boolean,
     uiHidden: Boolean,
+    isPagerScrolling: () -> Boolean,
     onPinchExitProgress: (Float) -> Unit,
     onPinchExitCommit: (Boolean) -> Unit,
     onHoldSpeedStart: (Float) -> Unit,
@@ -40,8 +42,9 @@ suspend fun PointerInputScope.detectFeedGestures(
     onGestureConsumedEnd: () -> Unit
 ) {
     val touchSlop = viewConfiguration.touchSlop
-    val edgeTriggerPx = minOf(8.dp.toPx(), touchSlop * 0.80f).coerceAtLeast(5f)
-    val holdMoveLimitPx = maxOf(14.dp.toPx(), touchSlop * 1.4f)
+    val edgeTriggerPx = minOf(7.dp.toPx(), touchSlop * 0.68f).coerceAtLeast(4f)
+    val holdMoveLimitPx = minOf(8.dp.toPx(), touchSlop * 0.72f).coerceAtLeast(5f)
+    val holdTravelLimitPx = holdMoveLimitPx * 1.4f
     val speedStepPx = 32.dp.toPx()
 
     awaitEachGesture {
@@ -54,8 +57,12 @@ suspend fun PointerInputScope.detectFeedGestures(
         val startX = down.position.x
         val startY = down.position.y
         val inSafeBand = startY > topExcludePx && startY < (size.height - bottomExcludePx)
-        val edgeFraction = if (isLandscape) 0.26f else 0.22f
-        val edgeWidthPx = (size.width * edgeFraction).coerceAtLeast(60.dp.toPx())
+        val edgeWidthPx = if (isLandscape) {
+            minOf(size.width * 0.16f, 84.dp.toPx()).coerceAtLeast(48.dp.toPx())
+        } else {
+            minOf(size.width * 0.09f, 36.dp.toPx()).coerceAtLeast(24.dp.toPx())
+        }
+        val minVerticalRatio = if (isLandscape) 1.5f else 2.0f
 
         val edgeCandidate: EdgeAdjustKind? = if (edgeGesturesEnabled && inSafeBand) {
             when {
@@ -71,19 +78,34 @@ suspend fun PointerInputScope.detectFeedGestures(
         var holdSpeedActive = false
         var holdSpeedIndex = DEFAULT_HOLD_INDEX
         var holdOriginX = startX
-        var yieldedToPager = false
-        val holdDeadlineMs = SystemClock.uptimeMillis() + 240L
+        var totalTravelPx = 0f
+        var yieldedToPager = isPagerScrolling()
+        val downRealtimeMs = SystemClock.uptimeMillis()
+        val holdDeadlineMs = downRealtimeMs + HOLD_ACTIVATION_MS
+
+        fun tryStartHold(originX: Float): Boolean {
+            if (isPagerScrolling()) {
+                yieldedToPager = true
+                return false
+            }
+            holdSpeedActive = true
+            holdSpeedIndex = DEFAULT_HOLD_INDEX
+            holdOriginX = originX
+            onHoldSpeedStart(HOLD_SPEED_STEPS[holdSpeedIndex])
+            return true
+        }
 
         while (true) {
+            if (!holdSpeedActive && !yieldedToPager && isPagerScrolling()) {
+                yieldedToPager = true
+            }
+
             val nowMs = SystemClock.uptimeMillis()
             val canStartHold = !holdSpeedActive && activeEdge == null && !pinchExiting && !yieldedToPager && inSafeBand
             val remaining = holdDeadlineMs - nowMs
 
             if (canStartHold && remaining <= 0L) {
-                holdSpeedActive = true
-                holdSpeedIndex = DEFAULT_HOLD_INDEX
-                holdOriginX = currentEvent.changes.firstOrNull()?.position?.x ?: startX
-                onHoldSpeedStart(HOLD_SPEED_STEPS[holdSpeedIndex])
+                tryStartHold(currentEvent.changes.firstOrNull()?.position?.x ?: startX)
             }
 
             val event = if (canStartHold && remaining > 0L) {
@@ -94,10 +116,9 @@ suspend fun PointerInputScope.detectFeedGestures(
 
             if (event == null) {
                 if (currentEvent.changes.count { it.pressed } == 1) {
-                    holdSpeedActive = true
-                    holdSpeedIndex = DEFAULT_HOLD_INDEX
-                    holdOriginX = currentEvent.changes.firstOrNull()?.position?.x ?: startX
-                    onHoldSpeedStart(HOLD_SPEED_STEPS[holdSpeedIndex])
+                    if (!yieldedToPager) {
+                        tryStartHold(currentEvent.changes.firstOrNull()?.position?.x ?: startX)
+                    }
                     continue
                 } else break
             }
@@ -114,8 +135,7 @@ suspend fun PointerInputScope.detectFeedGestures(
             if (pressedCount >= 2 && activeEdge == null && !holdSpeedActive) {
                 pinchExiting = true
                 zoom = (zoom * event.calculateZoom()).coerceIn(0.45f, 1.15f)
-                val exitProgress = ((1f - zoom) / 0.28f).coerceIn(0f, 1f)
-                onPinchExitProgress(exitProgress)
+                onPinchExitProgress(((1f - zoom) / 0.28f).coerceIn(0f, 1f))
                 event.changes.forEach { it.consume() }
                 continue
             }
@@ -129,6 +149,7 @@ suspend fun PointerInputScope.detectFeedGestures(
             val dispX = change.position.x - startX
             val dispY = change.position.y - startY
             val delta = change.positionChange()
+            totalTravelPx += hypot(delta.x, delta.y)
 
             if (holdSpeedActive) {
                 change.consume()
@@ -149,35 +170,32 @@ suspend fun PointerInputScope.detectFeedGestures(
             }
 
             if (!yieldedToPager) {
-                if (edgeCandidate != null && abs(dispY) >= edgeTriggerPx && abs(dispY) > abs(dispX) * 1.15f) {
-                    activeEdge = edgeCandidate
-                    onEdgeAdjustStart(edgeCandidate)
-                    val sensitivity = (size.height * 0.50f).coerceAtLeast(220f)
-                    onEdgeAdjustDelta(edgeCandidate, -dispY / sensitivity)
-                    change.consume()
-                } else if (abs(dispY) >= holdMoveLimitPx || abs(dispX) >= holdMoveLimitPx) {
+                if (isPagerScrolling()) {
+                    yieldedToPager = true
+                } else if (edgeCandidate != null && abs(dispY) >= edgeTriggerPx) {
+                    val elapsedMs = (change.uptimeMillis - down.uptimeMillis).coerceAtLeast(1L)
+                    val dpPerMs = (abs(dispY) / density) / elapsedMs
+                    val isStrictlyVertical = abs(dispY) > abs(dispX) * minVerticalRatio
+                    val isFastPortraitFlick = !isLandscape && dpPerMs > PORTRAIT_FLICK_DP_PER_MS
+                    if (isStrictlyVertical && !isFastPortraitFlick) {
+                        activeEdge = edgeCandidate
+                        onEdgeAdjustStart(edgeCandidate)
+                        val sensitivity = (size.height * 0.50f).coerceAtLeast(220f)
+                        onEdgeAdjustDelta(edgeCandidate, -dispY / sensitivity)
+                        change.consume()
+                    } else {
+                        yieldedToPager = true
+                    }
+                } else if (abs(dispY) >= holdMoveLimitPx || abs(dispX) >= holdMoveLimitPx || totalTravelPx >= holdTravelLimitPx) {
                     yieldedToPager = true
                 } else if (inSafeBand && SystemClock.uptimeMillis() >= holdDeadlineMs) {
-                    holdSpeedActive = true
-                    holdSpeedIndex = DEFAULT_HOLD_INDEX
-                    holdOriginX = change.position.x
-                    onHoldSpeedStart(HOLD_SPEED_STEPS[holdSpeedIndex])
-                    change.consume()
+                    if (tryStartHold(change.position.x)) change.consume()
                 }
             }
         }
 
-        if (pinchExiting) {
-            onPinchExitCommit(zoom < 0.80f)
-            onGestureConsumedEnd()
-        }
-        if (holdSpeedActive) {
-            onHoldSpeedEnd()
-            onGestureConsumedEnd()
-        }
-        if (activeEdge != null) {
-            onEdgeAdjustEnd()
-            onGestureConsumedEnd()
-        }
+        if (pinchExiting) { onPinchExitCommit(zoom < 0.80f); onGestureConsumedEnd() }
+        if (holdSpeedActive) { onHoldSpeedEnd(); onGestureConsumedEnd() }
+        if (activeEdge != null) { onEdgeAdjustEnd(); onGestureConsumedEnd() }
     }
 }

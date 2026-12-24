@@ -27,6 +27,7 @@ fun FeedPageContent(
     edgeGesturesEnabled: Boolean,
     isTouchLocked: Boolean,
     uiHidden: Boolean,
+    isPagerScrolling: () -> Boolean,
     onSingleTapToggleUi: () -> Unit,
     onDoubleTapCenterPlayPause: () -> Unit,
     onDoubleTapSeek: (Int) -> Unit,
@@ -42,9 +43,18 @@ fun FeedPageContent(
     onVideoDimensions: (Int, Int) -> Unit
 ) {
     var lastConsumedGestureMs by remember { mutableLongStateOf(0L) }
+    val latestPagerScrolling by rememberUpdatedState(isPagerScrolling)
     val latestSingleTap by rememberUpdatedState(onSingleTapToggleUi)
     val latestCenterDoubleTap by rememberUpdatedState(onDoubleTapCenterPlayPause)
     val latestSeekDoubleTap by rememberUpdatedState(onDoubleTapSeek)
+    val latestPinchProg by rememberUpdatedState(onPinchExitProgress)
+    val latestPinchCommit by rememberUpdatedState(onPinchExitCommit)
+    val latestHoldStart by rememberUpdatedState(onHoldSpeedStart)
+    val latestHoldChange by rememberUpdatedState(onHoldSpeedChange)
+    val latestHoldEnd by rememberUpdatedState(onHoldSpeedEnd)
+    val latestEdgeStart by rememberUpdatedState(onEdgeStart)
+    val latestEdgeDelta by rememberUpdatedState(onEdgeDelta)
+    val latestEdgeEnd by rememberUpdatedState(onEdgeEnd)
 
     Box(
         modifier = Modifier
@@ -55,14 +65,15 @@ fun FeedPageContent(
                     edgeGesturesEnabled = edgeGesturesEnabled,
                     isTouchLocked = isTouchLocked,
                     uiHidden = uiHidden,
-                    onPinchExitProgress = onPinchExitProgress,
-                    onPinchExitCommit = onPinchExitCommit,
-                    onHoldSpeedStart = onHoldSpeedStart,
-                    onHoldSpeedChange = onHoldSpeedChange,
-                    onHoldSpeedEnd = onHoldSpeedEnd,
-                    onEdgeAdjustStart = onEdgeStart,
-                    onEdgeAdjustDelta = onEdgeDelta,
-                    onEdgeAdjustEnd = onEdgeEnd,
+                    isPagerScrolling = { latestPagerScrolling() },
+                    onPinchExitProgress = { latestPinchProg(it) },
+                    onPinchExitCommit = { latestPinchCommit(it) },
+                    onHoldSpeedStart = { latestHoldStart(it) },
+                    onHoldSpeedChange = { latestHoldChange(it) },
+                    onHoldSpeedEnd = { latestHoldEnd() },
+                    onEdgeAdjustStart = { latestEdgeStart(it) },
+                    onEdgeAdjustDelta = { k, d -> latestEdgeDelta(k, d) },
+                    onEdgeAdjustEnd = { latestEdgeEnd() },
                     onGestureConsumedEnd = { lastConsumedGestureMs = SystemClock.uptimeMillis() }
                 )
             }

@@ -67,7 +67,11 @@ fun FeedLifecycleSync(
         val observer = LifecycleEventObserver { _, event ->
             val inPipNow = latestPip || (StorageAccess.findActivity(context)?.isInPictureInPictureMode == true)
             when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    app.isFeedForeground = !inPipNow
+                }
                 Lifecycle.Event.ON_PAUSE -> {
+                    app.isFeedForeground = false
                     latestVideo?.let { v ->
                         val pos = app.playerPool.getBoundPlayer(v.path)?.currentPosition ?: 0L
                         scope.launch { app.repository.saveProgress(v.path, pos) }
@@ -76,6 +80,7 @@ fun FeedLifecycleSync(
                     else if (latestBg) BackgroundPlaybackService.startOrUpdate(context)
                 }
                 Lifecycle.Event.ON_STOP -> {
+                    app.isFeedForeground = false
                     if (!latestBg) app.playerPool.releaseAll()
                 }
                 Lifecycle.Event.ON_START -> {
@@ -87,6 +92,7 @@ fun FeedLifecycleSync(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            app.isFeedForeground = false
             lifecycleOwner.lifecycle.removeObserver(observer)
             val inPipNow = latestPip || (StorageAccess.findActivity(context)?.isInPictureInPictureMode == true)
             if (!latestBg && !inPipNow) app.playerPool.releaseAll()

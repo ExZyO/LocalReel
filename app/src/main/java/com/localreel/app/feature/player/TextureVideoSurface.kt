@@ -56,18 +56,18 @@ fun TextureVideoSurface(
     var videoWidth by remember { mutableIntStateOf(0) }
     var videoHeight by remember { mutableIntStateOf(0) }
     var pixelRatio by remember { mutableFloatStateOf(1f) }
-    var firstFrameRendered by remember(posterPath, player) { mutableStateOf(false) }
+    var firstFrameRendered by remember(player) {
+        mutableStateOf(player != null && player.currentPosition > 80L && !isAudioOnly)
+    }
 
-    LaunchedEffect(player, posterPath) {
+    LaunchedEffect(player) {
         val vs = player?.videoSize
         if (vs != null && vs.width > 0 && vs.height > 0) {
             videoWidth = vs.width
             videoHeight = vs.height
             pixelRatio = vs.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
             latestDimCallback(vs.width, vs.height)
-            if (player.isPlaying && player.currentPosition > 80L && !isAudioOnly) {
-                firstFrameRendered = true
-            }
+            if (player.currentPosition > 80L && !isAudioOnly) firstFrameRendered = true
         } else {
             videoWidth = 0; videoHeight = 0; pixelRatio = 1f; firstFrameRendered = false
         }

@@ -28,6 +28,7 @@ fun FeedMediaMetadataEffects(
     currentIndex: Int,
     activeVideo: VideoItem?,
     scrubTargetMs: Long?,
+    consumeRenamedPath: (String) -> Boolean,
     onResetClipUi: () -> Unit,
     onChaptersLoaded: (List<ChapterItem>) -> Unit,
     onWaveformLoaded: (FloatArray?) -> Unit,
@@ -38,6 +39,8 @@ fun FeedMediaMetadataEffects(
     DisposableEffect(Unit) { onDispose { previewEngine.release() } }
 
     LaunchedEffect(currentIndex, activeVideo?.path) {
+        val currentPath = activeVideo?.path
+        if (currentPath != null && consumeRenamedPath(currentPath)) return@LaunchedEffect
         onResetClipUi()
         onPreviewBitmap(null)
         val v = activeVideo ?: return@LaunchedEffect
@@ -71,16 +74,39 @@ suspend fun renameClipInQueue(
     queue: SnapshotStateList<VideoItem>,
     target: VideoItem,
     newName: String,
+    snackbarHost: SnackbarHostState,
+    onRenamedInPlace: (oldPath: String, newPath: String) -> Unit,
     onBumpPool: () -> Unit
 ) {
-    val resumePos = app.playerPool.evict(target.path)
-    app.repository.renameVideo(target.path, newName).onSuccess { updated ->
+    // Rename directly on disk without stopping the live ExoPlayer (zero pause/glitch)
+    val direct = app.repository.renameVideo(target.path, newName)
+    if (direct.isSuccess) {
+        val updated = direct.getOrThrow()
+        onRenamedInPlace(target.path, updated.path)
+        app.playerPool.remapPath(target.path, updated.path)
         val idx = queue.indexOfFirst { it.path == target.path }
         if (idx >= 0) queue[idx] = updated
-        onBumpPool()
-        delay(80L)
-        app.playerPool.getBoundPlayer(updated.path)?.seekTo(resumePos)
+        return
     }
+    // Fallback if storage requires closing file handle before rename
+    val wasPlaying = app.playerPool.getBoundPlayer(target.path)?.playWhenReady == true
+    val resumePos = app.playerPool.evict(target.path)
+    app.repository.renameVideo(target.path, newName)
+        .onSuccess { updated ->
+            onRenamedInPlace(target.path, updated.path)
+            val idx = queue.indexOfFirst { it.path == target.path }
+            if (idx >= 0) queue[idx] = updated
+            onBumpPool()
+            delay(80L)
+            app.playerPool.getBoundPlayer(updated.path)?.let { p ->
+                p.seekTo(resumePos)
+                p.playWhenReady = wasPlaying
+            }
+        }
+        .onFailure { err ->
+            onBumpPool()
+            snackbarHost.showSnackbar(err.message ?: "Rename failed")
+        }
 }
 
 suspend fun trashClipInQueue(

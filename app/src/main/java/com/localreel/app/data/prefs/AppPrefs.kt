@@ -61,6 +61,9 @@ class AppPrefs(context: Context) {
     private val _edgeGestures = MutableStateFlow(prefs.getBoolean(KEY_EDGE_GESTURES, true))
     val edgeGestures: StateFlow<Boolean> = _edgeGestures.asStateFlow()
 
+    private val _edgeLandscapeOnly = MutableStateFlow(prefs.getBoolean(KEY_EDGE_LANDSCAPE_ONLY, false))
+    val edgeLandscapeOnly: StateFlow<Boolean> = _edgeLandscapeOnly.asStateFlow()
+
     private val _backgroundPlay = MutableStateFlow(prefs.getBoolean(KEY_BG_PLAY, false))
     val backgroundPlay: StateFlow<Boolean> = _backgroundPlay.asStateFlow()
 
@@ -162,6 +165,7 @@ class AppPrefs(context: Context) {
     fun setLoopVideo(e: Boolean) { prefs.edit().putBoolean(KEY_LOOP, e).apply(); _loopVideo.value = e }
     fun setAspectMode(m: AspectMode) { prefs.edit().putString(KEY_ASPECT, m.name).apply(); _aspectMode.value = m }
     fun setEdgeGestures(e: Boolean) { prefs.edit().putBoolean(KEY_EDGE_GESTURES, e).apply(); _edgeGestures.value = e }
+    fun setEdgeLandscapeOnly(e: Boolean) { prefs.edit().putBoolean(KEY_EDGE_LANDSCAPE_ONLY, e).apply(); _edgeLandscapeOnly.value = e }
     fun setBackgroundPlay(e: Boolean) { prefs.edit().putBoolean(KEY_BG_PLAY, e).apply(); _backgroundPlay.value = e }
     fun setPreferSoftwareDecoder(e: Boolean) { prefs.edit().putBoolean(KEY_SW_DECODER, e).apply(); _preferSoftwareDecoder.value = e }
     fun setGithubRepo(r: String) { val c = r.trim().ifBlank { "ExZyO/LocalReel" }; prefs.edit().putString(KEY_REPO, c).apply(); _githubRepo.value = c }
@@ -254,7 +258,7 @@ class AppPrefs(context: Context) {
         const val KEY_VIEW_MODE = "view_mode"; const val KEY_LAYOUT_MODE = "layout_mode"; const val KEY_GRID_COLS = "grid_cols"
         const val KEY_SHOW_EXT = "show_ext"; const val KEY_SHOW_DUR = "show_dur"; const val KEY_SHOW_HIDDEN = "show_hidden"
         const val KEY_RESPECT_NOMEDIA = "respect_nomedia"; const val KEY_LOOP = "loop_video"; const val KEY_ASPECT = "aspect_mode"
-        const val KEY_EDGE_GESTURES = "edge_gestures"; const val KEY_BG_PLAY = "bg_play"; const val KEY_SW_DECODER = "sw_decoder"
+        const val KEY_EDGE_GESTURES = "edge_gestures"; const val KEY_EDGE_LANDSCAPE_ONLY = "edge_landscape_only"; const val KEY_BG_PLAY = "bg_play"; const val KEY_SW_DECODER = "sw_decoder"
         const val KEY_PER_DEVICE_DSP = "per_device_dsp"; const val KEY_USER_PRESETS = "user_eq_presets_v1"
         const val KEY_REPO = "github_repo"; const val KEY_LAST_DIR = "last_opened_dir"
     }
