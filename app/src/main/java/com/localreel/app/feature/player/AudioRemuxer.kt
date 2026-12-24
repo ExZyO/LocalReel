@@ -4,12 +4,15 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.security.MessageDigest
+import kotlin.coroutines.coroutineContext
 
 /**
  * Extracts just the audio track of a misnamed video container (e.g. an MP4
@@ -20,32 +23,59 @@ import java.security.MessageDigest
  * track cannot help: a corrupted/huge edit list OOMs in parseEdts before
  * playback starts. Android's MediaExtractor (stagefright) skips edts, so
  * copying the audio samples out with MediaMuxer sidesteps it entirely.
- * No re-encode: samples are copied as-is (AAC/AMR in an MP4 container).
+ * No re-encode: samples are copied as-is into an MP4 container.
  */
 object AudioRemuxer {
 
+    private const val SAMPLE_BUF_BYTES = 256 * 1024
+    private const val MAX_CACHE_BYTES = 150L * 1024L * 1024L
+
     private val AUDIO_EXTS = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav")
+    // Real .m4a files are legitimately MP4 containers (ftyp) and may hold ALAC/FLAC/Opus
+    // or iTunes ReplayGain/lyrics tags; exclude .m4a from proactive remuxing.
+    private val MISNAMED_PROACTIVE_EXTS = setOf("mp3", "aac", "flac", "ogg", "opus", "wav")
+
+    fun isLocalPath(path: String): Boolean =
+        !path.startsWith("content://") &&
+            !path.startsWith("http://") &&
+            !path.startsWith("https://") &&
+            !path.startsWith("yt://") &&
+            !path.startsWith("yta://") &&
+            !path.startsWith("net://")
 
     fun isAudioExtension(path: String): Boolean =
         path.substringAfterLast('.', "").lowercase() in AUDIO_EXTS
 
-    /** True if the file starts with an MP4-family ftyp/styp box. */
+    /** Fast, pure-string check for main-thread pre-filtering (zero disk I/O). */
+    fun isMisnamedAudioCandidate(path: String): Boolean =
+        isLocalPath(path) && path.substringAfterLast('.', "").lowercase() in MISNAMED_PROACTIVE_EXTS
+
+    /** True if the file starts with a valid MP4-family ftyp/styp box header. */
     fun isMp4Container(file: File): Boolean = runCatching {
-        if (!file.isFile || file.length() < 12L) return false
+        if (!file.isFile || file.length() < 16L) return false
         RandomAccessFile(file, "r").use { raf ->
             val header = ByteArray(12)
             raf.readFully(header)
+            val boxSize = ((header[0].toInt() and 0xFF) shl 24) or
+                ((header[1].toInt() and 0xFF) shl 16) or
+                ((header[2].toInt() and 0xFF) shl 8) or
+                (header[3].toInt() and 0xFF)
             val boxType = String(header, 4, 4, Charsets.US_ASCII)
-            boxType == "ftyp" || boxType == "styp"
+            (boxType == "ftyp" || boxType == "styp") && boxSize in 16..512
         }
     }.getOrDefault(false)
 
     /**
-     * Audio-extension file that is really an MP4 container: remux before
-     * handing it to ExoPlayer, so the original never reaches Mp4Extractor.
+     * Audio-extension file (excluding genuine .m4a) whose header is an MP4 container.
+     * Prefer calling [shouldRemuxProactivelyAsync] from main-thread callers.
      */
     fun shouldRemuxProactively(path: String): Boolean =
-        isAudioExtension(path) && isMp4Container(File(path))
+        isMisnamedAudioCandidate(path) && isMp4Container(File(path))
+
+    suspend fun shouldRemuxProactivelyAsync(path: String): Boolean {
+        if (!isMisnamedAudioCandidate(path)) return false
+        return withContext(Dispatchers.IO) { isMp4Container(File(path)) }
+    }
 
     fun cacheFileName(path: String, sizeBytes: Long, lastModified: Long): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -54,19 +84,48 @@ object AudioRemuxer {
     }
 
     /**
+     * Preserves true extractor timestamps (including short frames like 20ms Opus
+     * or 512-sample AAC-LD) while only synthesizing a monotonic step when raw PTS
+     * stalls or goes backward.
+     */
+    internal fun nextMonotonicPtsUs(
+        rawPtsUs: Long,
+        lastPtsUs: Long,
+        frameDurUs: Long,
+        hasPrevious: Boolean
+    ): Long = when {
+        !hasPrevious -> rawPtsUs.coerceAtLeast(0L)
+        rawPtsUs > lastPtsUs -> rawPtsUs
+        else -> lastPtsUs + frameDurUs
+    }
+
+    internal fun pruneCacheIfNeeded(dir: File, maxBytes: Long = MAX_CACHE_BYTES, keep: File? = null) {
+        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".m4a") } ?: return
+        var total = files.sumOf { it.length() }
+        if (total <= maxBytes) return
+        val keepPath = keep?.absolutePath
+        for (f in files.sortedBy { it.lastModified() }) {
+            if (total <= maxBytes) break
+            if (f.absolutePath == keepPath) continue
+            val len = f.length()
+            if (f.delete()) total -= len
+        }
+    }
+
+    /**
      * Returns the cached remuxed .m4a for [path], creating it if needed,
      * or null if there is no muxable audio track. Result is cached by
      * path+size+mtime, so repeat plays are instant.
      */
     suspend fun remuxAudioTrack(cacheDir: File, path: String): File? = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val source = File(path)
-            if (!source.isFile) return@runCatching null
+            if (!source.isFile) return@withContext null
             val dir = File(cacheDir, "remux").apply { mkdirs() }
             val out = File(dir, cacheFileName(path, source.length(), source.lastModified()))
-            if (out.isFile && out.length() > 0L) return@runCatching out
+            if (out.isFile && out.length() > 0L) return@withContext out
 
-            val tmp = File(dir, out.name + ".tmp").apply { delete() }
+            val tmp = File(dir, "${out.name}.${System.nanoTime()}.tmp")
             val extractor = MediaExtractor()
             var muxer: MediaMuxer? = null
             try {
@@ -79,42 +138,55 @@ object AudioRemuxer {
                         audioTrack = i; audioFormat = format; break
                     }
                 }
-                if (audioTrack < 0 || audioFormat == null) return@runCatching null
+                if (audioTrack < 0 || audioFormat == null) return@withContext null
 
                 extractor.selectTrack(audioTrack)
                 muxer = MediaMuxer(tmp.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
                 val muxTrack = muxer.addTrack(audioFormat)
                 muxer.start()
 
-                // AAC frame = 1024 samples; used to keep timestamps monotonic
-                // even if the source edit list made sample times jump around.
                 val sampleRate = runCatching { audioFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE) }.getOrDefault(0)
                 val frameDurUs = if (sampleRate > 0) 1024L * 1_000_000L / sampleRate else 21_333L
-                val buffer = ByteBuffer.allocate(2 * 1024 * 1024)
+                val buffer = ByteBuffer.allocate(SAMPLE_BUF_BYTES)
                 val info = MediaCodec.BufferInfo()
-                var lastPtsUs = -frameDurUs
+                var lastPtsUs = 0L
                 var wroteAny = false
+
                 while (true) {
+                    coroutineContext.ensureActive()
+                    buffer.clear()
                     val size = extractor.readSampleData(buffer, 0)
                     if (size < 0) break
-                    val ptsUs = maxOf(extractor.sampleTime, lastPtsUs + frameDurUs).coerceAtLeast(0L)
-                    info.set(0, size, ptsUs, extractor.sampleFlags and MediaCodec.BUFFER_FLAG_KEY_FRAME)
-                    muxer.writeSampleData(muxTrack, buffer, info)
-                    lastPtsUs = ptsUs
-                    wroteAny = true
+                    if (size > 0) {
+                        val ptsUs = nextMonotonicPtsUs(extractor.sampleTime, lastPtsUs, frameDurUs, wroteAny)
+                        val flags = if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                            MediaCodec.BUFFER_FLAG_KEY_FRAME
+                        } else 0
+                        info.set(0, size, ptsUs, flags)
+                        muxer.writeSampleData(muxTrack, buffer, info)
+                        lastPtsUs = ptsUs
+                        wroteAny = true
+                    }
                     if (!extractor.advance()) break
                 }
+
+                if (!wroteAny) return@withContext null
                 muxer.stop()
-                if (!wroteAny || !tmp.renameTo(out)) {
-                    tmp.delete()
-                    return@runCatching null
+                if (!tmp.renameTo(out)) {
+                    if (out.isFile && out.length() > 0L) return@withContext out
+                    return@withContext null
                 }
+                pruneCacheIfNeeded(dir, MAX_CACHE_BYTES, keep = out)
                 out
             } finally {
                 runCatching { muxer?.release() }
                 extractor.release()
-                if (tmp.exists() && !out.exists()) tmp.delete()
+                if (tmp.exists()) tmp.delete()
             }
-        }.getOrNull()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        }
     }
 }
