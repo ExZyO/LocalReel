@@ -33,6 +33,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.File
 
+@OptIn(UnstableApi::class)
 class ReelPlayerPool(private val context: Context) {
 
     private val boundPlayers = mutableStateMapOf<String, ExoPlayer>()

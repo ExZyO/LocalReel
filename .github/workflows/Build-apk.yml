@@ -49,7 +49,7 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: gradle testReleaseUnitTest assembleRelease --stacktrace --no-daemon
+        run: gradle testDebugUnitTest assembleRelease --stacktrace --no-daemon
 
       - name: Prepare Release Notes & APKs
         id: meta
@@ -57,7 +57,7 @@ jobs:
         env:
           CUSTOM_NOTE: ${{ inputs.whats_new }}
         run: |
-          BASE_VER=$(grep -oP 'val baseVersionName\s*=\s*"\K[^"]+' app/build.gradle.kts || echo "4.3.0")
+          BASE_VER=$(grep -oP 'val baseVersionName\s*=\s*"\K[^"]+' app/build.gradle.kts || echo "4.3.1")
           if [ "${{ github.ref_type }}" = "tag" ]; then
             TAG="${{ github.ref_name }}"
           else

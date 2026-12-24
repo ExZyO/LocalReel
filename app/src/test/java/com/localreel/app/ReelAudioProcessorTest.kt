@@ -1,6 +1,8 @@
 package com.localreel.app
 
+import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.audio.AudioProcessor
 import com.localreel.app.core.model.DspSettings
 import com.localreel.app.feature.player.ReelAudioProcessor
@@ -12,6 +14,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
 
+@OptIn(UnstableApi::class)
 class ReelAudioProcessorTest {
 
     private fun makeFloatBuffer(samples: FloatArray): ByteBuffer =

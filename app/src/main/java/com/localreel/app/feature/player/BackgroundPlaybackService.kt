@@ -98,7 +98,7 @@ class BackgroundPlaybackService : MediaSessionService() {
             .setId("LocalReelMedia3Session")
             .setSessionActivity(openIntent)
             .setCallback(callback)
-            .setCustomLayout(buildCustomButtons(app.prefs.loopVideo.value))
+            .setMediaButtonPreferences(buildCustomButtons(app.prefs.loopVideo.value))
             .build()
 
         syncSession()
@@ -148,7 +148,7 @@ class BackgroundPlaybackService : MediaSessionService() {
         } else {
             activeForwarder?.notifySessionChanged()
         }
-        session.setCustomLayout(buildCustomButtons(app.prefs.loopVideo.value))
+        session.setMediaButtonPreferences(buildCustomButtons(app.prefs.loopVideo.value))
     }
 
     private fun resolveActiveExo(app: LocalReelApp): ExoPlayer? =

@@ -10,6 +10,7 @@ import com.localreel.app.core.model.TrackChoice
 import com.localreel.app.core.util.Formatters
 import java.util.Locale
 
+@OptIn(UnstableApi::class)
 object PlayerTracksHelper {
 
     fun getTracks(player: ExoPlayer?, trackType: Int): List<TrackChoice> {

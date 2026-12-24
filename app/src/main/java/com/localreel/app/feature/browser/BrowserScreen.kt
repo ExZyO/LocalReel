@@ -60,6 +60,7 @@ import androidx.compose.ui.layout.positionInRoot
 import com.localreel.app.core.model.SortOption
 import kotlinx.collections.immutable.toImmutableList
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -146,13 +147,18 @@ fun BrowserScreen(
         snackbarHost = { SnackbarHost(snackbarHost, modifier = Modifier.padding(bottom = bottomDockHeight + 52.dp)) }
     ) { _ ->
         Box(modifier = Modifier.fillMaxSize().background(ReelColors.Background).windowInsetsPadding(WindowInsets.statusBars)) {
-            val blurEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S; var containerRootPos by remember { mutableStateOf(Offset.Zero) }
-            Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { if (blurEnabled) containerRootPos = it.positionInRoot() }.drawWithContent {
+            val blurEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val maxStripPx = with(LocalDensity.current) { 180.dp.toPx() }
+            Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { coords ->
+                if (blurEnabled && coords.size.height > 0) {
+                    val sh = minOf(coords.size.height.toFloat(), maxStripPx).toInt().coerceAtLeast(1)
+                    backdropOrigin = Offset(coords.positionInRoot().x, coords.positionInRoot().y + (coords.size.height - sh).coerceAtLeast(0))
+                }
+            }.drawWithContent {
                 drawContent()
                 if (blurEnabled && size.width > 0f && size.height > 0f) {
-                    val stripH = minOf(size.height, 180.dp.toPx()).toInt().coerceAtLeast(1); val topOff = (size.height - stripH).coerceAtLeast(0f)
-                    backdropOrigin = Offset(containerRootPos.x, containerRootPos.y + topOff)
-                    backdropLayer.record(size = IntSize(size.width.toInt().coerceAtLeast(1), stripH)) { translate(top = -topOff) { this@drawWithContent.drawContent() } }
+                    val sh = minOf(size.height, maxStripPx).toInt().coerceAtLeast(1); val topOff = (size.height - sh).coerceAtLeast(0f)
+                    backdropLayer.record(size = IntSize(size.width.toInt().coerceAtLeast(1), sh)) { translate(top = -topOff) { this@drawWithContent.drawContent() } }
                 }
             }) {
             AnimatedContent(
