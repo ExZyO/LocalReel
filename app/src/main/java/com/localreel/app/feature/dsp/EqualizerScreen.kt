@@ -1,5 +1,6 @@
 package com.localreel.app.feature.dsp
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,16 +12,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Equalizer
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -33,7 +37,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,21 +81,21 @@ fun EqualizerScreen(
 
     Column(modifier = modifier.fillMaxSize().background(ReelColors.Background).padding(bottom = 136.dp)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 24.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            listOf(Icons.Rounded.Equalizer to "EQ", Icons.Rounded.Tune to "Volume", Icons.Rounded.AutoAwesome to "DSP").forEachIndexed { i, (ic, desc) ->
+            repeat(3) { i ->
                 val sel = pagerState.currentPage == i
                 IconButton(onClick = { scope.launch { pagerState.animateScrollToPage(i) } }) {
-                    Icon(ic, desc, tint = if (sel) ReelColors.Accent else ReelColors.TextSecondary, modifier = Modifier.size(if (sel) 26.dp else 22.dp))
+                    PowerampTabIcon(index = i, selected = sel)
                 }
             }
         }
 
         if (activeTrackPath != null && trackEqStore != null) {
             val assigned = trackAssignments[activeTrackPath]
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
                 com.localreel.app.core.ui.FlatToggleChip(if (assigned == null) "Pin to Track" else "Track: $assigned ✕", assigned != null) {
                     if (assigned == null) trackEqStore.assignPreset(activeTrackPath, dsp.presetName) else trackEqStore.clearTrack(activeTrackPath)
                 }
@@ -151,26 +160,12 @@ private fun EqMainPage(
     onOpenPresets: () -> Unit,
     onSaveAsUserPreset: () -> Unit
 ) {
+    var showMenu by remember { mutableStateOf(false) }
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DspModePill("Parametric", dsp.parametricMode) {
-                    prefs.updateDsp { cur ->
-                        cur.copy(eqEnabled = true, parametricMode = true, parametricBands = cur.parametricBands.ifEmpty { EqPresets.DEFAULT_PARAMETRIC_BANDS })
-                    }
-                }
-                DspModePill("Graphic 10B", !dsp.parametricMode) { prefs.updateDsp { it.copy(parametricMode = false) } }
-            }
-            Text(
-                text = "Save Preset", color = ReelColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onSaveAsUserPreset).padding(horizontal = 8.dp, vertical = 4.dp)
-            )
-        }
-
-        Row(modifier = Modifier.fillMaxWidth().height(440.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().height(436.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PreampVerticalFader(dsp.preampDb, dsp.eqEnabled, { p -> prefs.updateDsp { it.copy(preampDb = p) } })
             if (dsp.parametricMode) {
                 ParametricBandStrip(
@@ -214,7 +209,7 @@ private fun EqMainPage(
 
         EqFrequencyCurveGraph(
             curveDb = curveDb, enabled = dsp.eqEnabled || dsp.toneEnabled,
-            modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp, vertical = 4.dp)
+            modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp)
         )
 
         Text(
@@ -224,26 +219,55 @@ private fun EqMainPage(
                 if (dsp.limiterEnabled) append("  LMT")
                 if (!dsp.eqEnabled) append("  OFF")
             },
-            color = ReelColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            color = Color(0xFFD5DDF0), fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable {
+                    prefs.updateDsp { cur ->
+                        if (cur.parametricMode) cur.copy(parametricMode = false)
+                        else cur.copy(eqEnabled = true, parametricMode = true, parametricBands = cur.parametricBands.ifEmpty { EqPresets.DEFAULT_PARAMETRIC_BANDS })
+                    }
+                }.padding(vertical = 2.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
 
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 EqTogglePill("Equ", dsp.eqEnabled) { prefs.updateDsp { it.copy(eqEnabled = !it.eqEnabled) } }
                 EqTogglePill("Tone", dsp.toneEnabled) { prefs.updateDsp { it.copy(toneEnabled = !it.toneEnabled) } }
                 EqTogglePill("Limit", dsp.limiterEnabled) { prefs.updateDsp { it.copy(limiterEnabled = !it.limiterEnabled) } }
             }
-            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(29.dp))
-                        .border(1.5.dp, Color(0xFF8FA3C8), RoundedCornerShape(29.dp))
-                        .clickable(onClick = onOpenPresets).padding(horizontal = 18.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(dsp.presetName, color = ReelColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp))
+                            .border(1.25.dp, Color(0xFF7B8DB0), RoundedCornerShape(20.dp))
+                            .clickable(onClick = onOpenPresets).padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(dsp.presetName, color = ReelColors.TextPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Box {
+                        Box(
+                            modifier = Modifier.size(40.dp).clip(CircleShape)
+                                .border(1.25.dp, Color(0xFF7B8DB0), CircleShape)
+                                .clickable { showMenu = true },
+                            contentAlignment = Alignment.Center
+                        ) { Icon(Icons.Rounded.MoreVert, "EQ options", tint = ReelColors.TextPrimary, modifier = Modifier.size(20.dp)) }
+                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            DropdownMenuItem(text = { Text(if (dsp.parametricMode) "Switch to Graphic 10B" else "Switch to Parametric") }, onClick = {
+                                showMenu = false
+                                prefs.updateDsp { cur ->
+                                    if (cur.parametricMode) cur.copy(parametricMode = false)
+                                    else cur.copy(eqEnabled = true, parametricMode = true, parametricBands = cur.parametricBands.ifEmpty { EqPresets.DEFAULT_PARAMETRIC_BANDS })
+                                }
+                            })
+                            DropdownMenuItem(text = { Text("Save Preset") }, onClick = { showMenu = false; onSaveAsUserPreset() })
+                            DropdownMenuItem(text = { Text("Reset Flat") }, onClick = {
+                                showMenu = false
+                                prefs.updateDsp { cur -> cur.copy(presetName = "Flat", preampDb = 0f, bandsDb = List(cur.bandsDb.size) { 0f }, parametricBands = cur.parametricBands.map { it.copy(gain = 0f) }, bassBoost = 0f, trebleBoost = 0f) }
+                            })
+                        }
+                    }
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
                     ToneKnob("Bass", dsp.bassBoost, dsp.toneEnabled) { v -> prefs.updateDsp { it.copy(toneEnabled = true, bassBoost = v) } }
                     ToneKnob("Treble", dsp.trebleBoost, dsp.toneEnabled) { v -> prefs.updateDsp { it.copy(toneEnabled = true, trebleBoost = v) } }
                 }
@@ -255,25 +279,52 @@ private fun EqMainPage(
 @Composable
 private fun EqTogglePill(label: String, active: Boolean, onClick: () -> Unit) {
     Box(
-        modifier = Modifier.size(width = 104.dp, height = 54.dp).clip(RoundedCornerShape(27.dp))
-            .background(if (active) Color(0xFF44557A) else ReelColors.SurfaceElevated)
+        modifier = Modifier.size(width = 76.dp, height = 40.dp).clip(RoundedCornerShape(20.dp))
+            .background(if (active) Color(0xFF435375) else Color(0xFF1A2030))
+            .border(width = if (active) 0.dp else 1.dp, color = if (active) Color.Transparent else Color(0xFF475569), shape = RoundedCornerShape(20.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = if (active) Color.White else Color(0xFFCBD5E1), fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
 private fun ToneKnob(label: String, value: Float, enabled: Boolean, onChange: (Float) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column {
-            Text(label, color = ReelColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            Text("${(value * 100).toInt()}%", color = ReelColors.TextSecondary, fontSize = 16.sp)
+    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(modifier = Modifier.width(46.dp).padding(top = 6.dp)) {
+            Text(label, color = ReelColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium, lineHeight = 16.sp)
+            Text("${(value * 100).toInt()}%", color = ReelColors.TextSecondary, fontSize = 12.5.sp, lineHeight = 16.sp)
         }
         PowerampRotaryKnob(
-            value, onChange, "", "", size = 104.dp,
+            value, onChange, "", "", size = 78.dp,
             accentColor = ReelColors.Accent, enabled = enabled
         )
+    }
+}
+
+@Composable
+private fun PowerampTabIcon(index: Int, selected: Boolean) {
+    val tint = if (selected) Color.White else Color(0xFF6B7894)
+    Canvas(modifier = Modifier.size(26.dp)) {
+        val w = size.width; val h = size.height; val sw = 2.dp.toPx()
+        when (index) {
+            0 -> {
+                val xs = listOf(w * 0.22f, w * 0.50f, w * 0.78f)
+                val ys = listOf(h * 0.34f, h * 0.68f, h * 0.42f)
+                xs.forEachIndexed { idx, x ->
+                    drawLine(tint, Offset(x, h * 0.14f), Offset(x, h * 0.86f), strokeWidth = sw, cap = StrokeCap.Round)
+                    drawCircle(tint, radius = 3.dp.toPx(), center = Offset(x, ys[idx]))
+                }
+            }
+            1 -> {
+                drawCircle(color = tint, radius = w * 0.38f, style = if (selected) androidx.compose.ui.graphics.drawscope.Fill else Stroke(width = sw))
+                drawCircle(color = if (selected) ReelColors.Background else tint, radius = 2.4.dp.toPx(), center = Offset(w * 0.50f, h * 0.30f))
+            }
+            else -> {
+                drawRoundRect(color = tint, topLeft = Offset(w * 0.10f, h * 0.20f), size = Size(w * 0.80f, h * 0.60f), cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()), style = Stroke(width = sw))
+                drawCircle(color = tint, radius = h * 0.19f, style = Stroke(width = sw))
+            }
+        }
     }
 }

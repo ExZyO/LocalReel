@@ -40,6 +40,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -54,19 +57,19 @@ import java.util.Locale
 import kotlin.math.log10
 import kotlin.math.pow
 
-private val NeonGreen = Color(0xFF7CFC00)
-private val ChipBlack = Color(0xFF0B0E16)
-private val PreampCard = Color(0xFF0A1428)
+private val NeonGreen = Color(0xFF52FF00)
+private val ChipBlack = Color(0xFF0E121E)
+private val PreampCard = Color(0xFF131928)
 
 /** Black rounded value chip under a control, e.g. "Gain / 4.0", "Freq / 80". */
 @Composable
 fun EqValueChip(label: String, value: String, modifier: Modifier = Modifier) {
     Column(
-        modifier = modifier.clip(RoundedCornerShape(14.dp)).background(ChipBlack)
-            .padding(horizontal = 14.dp, vertical = 5.dp),
+        modifier = modifier.clip(RoundedCornerShape(10.dp)).background(ChipBlack)
+            .padding(horizontal = 12.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 17.sp)
+        Text(label, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, lineHeight = 14.sp)
         Text(value, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 17.sp)
     }
 }
@@ -79,11 +82,11 @@ fun PreampVerticalFader(
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier.width(68.dp).fillMaxHeight().clip(RoundedCornerShape(26.dp))
+        modifier = modifier.width(64.dp).fillMaxHeight().clip(RoundedCornerShape(26.dp))
             .background(PreampCard).padding(top = 18.dp, bottom = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        VerticalGainTrack(preampDb, enabled, NeonGreen, onChange, Modifier.weight(1f))
+        VerticalGainTrack(preampDb, enabled, NeonGreen, onChange, Modifier.weight(1f), thumbWidth = 34.dp, thumbHeight = 60.dp)
         Spacer(Modifier.height(12.dp))
         Text("Preamp", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         Text(
@@ -104,7 +107,7 @@ fun ParametricBandStrip(
 ) {
     Row(
         modifier = modifier.fillMaxHeight().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         bands.forEachIndexed { idx, band ->
             val cardColor = remember(band.color, idx) {
@@ -116,29 +119,30 @@ fun ParametricBandStrip(
             }
             val chLabel = when (band.channels) { 1 -> "L"; 2 -> "R"; else -> "L+R" }
             val freqNorm = ((log10(band.frequency.coerceIn(20f, 20_000f) / 20f)) / 3f).coerceIn(0f, 1f)
-            val freqText = if (band.frequency >= 1000f) String.format(Locale.US, "%.1fK", band.frequency / 1000f) else "${band.frequency.toInt()}"
+            val freqText = if (band.frequency >= 1000f) String.format(Locale.US, "%.2fK", band.frequency / 1000f) else "${band.frequency.toInt()}"
             val qNorm = ((band.q.coerceIn(0.1f, 10f) - 0.1f) / 9.9f).coerceIn(0f, 1f)
 
             Box(
-                modifier = Modifier.width(248.dp).fillMaxHeight()
-                    .clip(RoundedCornerShape(28.dp)).background(cardColor)
-                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                modifier = Modifier.width(232.dp).fillMaxHeight()
+                    .clip(RoundedCornerShape(26.dp)).background(cardColor)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
             ) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     // Gain fader column
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.width(76.dp).fillMaxHeight()
+                        modifier = Modifier.width(66.dp).fillMaxHeight()
                     ) {
                         VerticalGainTrack(
                             band.gain, enabled, NeonGreen,
                             { g -> onUpdateBand(idx, band.copy(gain = g)) },
-                            Modifier.weight(1f)
+                            Modifier.weight(1f), thumbWidth = 36.dp, thumbHeight = 64.dp
                         )
                         Spacer(Modifier.height(12.dp))
-                        EqValueChip("Gain", String.format(Locale.US, "%.1f", band.gain))
+                        Text("Gain", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp)
+                        Text(String.format(Locale.US, "%.1f", band.gain), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 15.sp)
                     }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(8.dp))
                     // Channel/type pills + Q/Freq knobs
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -146,7 +150,7 @@ fun ParametricBandStrip(
                         modifier = Modifier.weight(1f).fillMaxHeight()
                     ) {
                         BandPill(chLabel) { onUpdateBand(idx, band.copy(channels = (band.channels + 1) % 3)) }
-                        BandPill(typeLabel) {
+                        FilterTypePill(band.type) {
                             val nextType = when (band.type) { 0 -> 1; 1 -> 3; 3 -> 2; 2 -> 4; else -> 0 }
                             onUpdateBand(idx, band.copy(type = nextType))
                         }
@@ -154,16 +158,18 @@ fun ParametricBandStrip(
                             value = qNorm,
                             onValueChange = { norm -> onUpdateBand(idx, band.copy(q = (0.1f + norm * 9.9f).coerceIn(0.1f, 10f))) },
                             label = "Q", valueText = String.format(Locale.US, "%.2f", band.q),
-                            size = 92.dp, accentColor = Color(0xFF22D3EE),
-                            defaultValue = 0.06f, enabled = enabled, valueChip = true
+                            size = 84.dp, accentColor = Color(0xFF29B6F6),
+                            defaultValue = 0.06f, enabled = enabled, valueChip = true, faceColor = Color(0xFF141C2E)
                         )
                         PowerampRotaryKnob(
                             value = freqNorm,
                             onValueChange = { norm -> onUpdateBand(idx, band.copy(frequency = (20f * 10f.pow(norm * 3f)).coerceIn(20f, 20_000f))) },
-                            label = "Freq", valueText = freqText,
-                            size = 92.dp, accentColor = Color(0xFF3B82F6),
-                            defaultValue = 0.56f, enabled = enabled, valueChip = true
+                            label = "", valueText = "",
+                            size = 84.dp, accentColor = if (band.frequency >= 1000f) NeonGreen else Color(0xFF3B82F6),
+                            defaultValue = 0.56f, enabled = enabled, valueChip = false, faceColor = Color(0xFF141C2E)
                         )
+                        Text("Freq", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp)
+                        Text(freqText, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 15.sp)
                     }
                 }
                 if (bands.size > 2) {
@@ -178,7 +184,7 @@ fun ParametricBandStrip(
 
         // Add Parametric Band card
         Box(
-            modifier = Modifier.width(72.dp).fillMaxHeight().clip(RoundedCornerShape(28.dp))
+            modifier = Modifier.width(64.dp).fillMaxHeight().clip(RoundedCornerShape(28.dp))
                 .background(ReelColors.Surface).clickable(onClick = onAddBand),
             contentAlignment = Alignment.Center
         ) {
@@ -193,12 +199,37 @@ fun ParametricBandStrip(
 @Composable
 private fun BandPill(label: String, onClick: () -> Unit) {
     Box(
-        modifier = Modifier.width(104.dp).height(44.dp).clip(RoundedCornerShape(22.dp))
-            .background(ChipBlack).border(1.5.dp, Color(0xFF8FA3C8), RoundedCornerShape(22.dp))
+        modifier = Modifier.width(88.dp).height(34.dp).clip(RoundedCornerShape(17.dp))
+            .background(ChipBlack).border(1.25.dp, Color(0xFF889BC0), RoundedCornerShape(17.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Text(label, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+    }
+}
+
+
+@Composable
+private fun FilterTypePill(type: Int, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier.width(88.dp).height(34.dp).clip(RoundedCornerShape(17.dp)).background(ChipBlack)
+            .border(1.25.dp, Color(0xFF889BC0), RoundedCornerShape(17.dp)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(width = 48.dp, height = 18.dp)) {
+            val w = size.width; val h = size.height; val baseY = h * 0.82f; val topY = h * 0.16f
+            val path = Path().apply {
+                when (type) {
+                    0 -> { moveTo(0f, topY); lineTo(w*0.34f, topY); cubicTo(w*0.50f, topY, w*0.50f, baseY, w*0.68f, baseY); lineTo(w, baseY) }
+                    1 -> { moveTo(0f, baseY); lineTo(w*0.32f, baseY); cubicTo(w*0.50f, baseY, w*0.50f, topY, w*0.66f, topY); lineTo(w, topY) }
+                    2 -> { moveTo(0f, topY); lineTo(w*0.52f, topY); cubicTo(w*0.74f, topY, w*0.82f, h*0.45f, w, baseY) }
+                    4 -> { moveTo(0f, baseY); cubicTo(w*0.18f, h*0.45f, w*0.26f, topY, w*0.48f, topY); lineTo(w, topY) }
+                    5 -> { moveTo(0f, baseY); cubicTo(w*0.22f, baseY, w*0.28f, topY, w*0.50f, topY); cubicTo(w*0.72f, topY, w*0.78f, baseY, w, baseY) }
+                    else -> { moveTo(0f, baseY); lineTo(w*0.18f, baseY); cubicTo(w*0.34f, baseY, w*0.38f, topY, w*0.50f, topY); cubicTo(w*0.62f, topY, w*0.66f, baseY, w*0.82f, baseY); lineTo(w, baseY) }
+                }
+            }
+            drawPath(path, Color.White, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
     }
 }
 
@@ -216,18 +247,17 @@ fun GraphicBandsStrip(
         bandsDb.forEachIndexed { idx, db ->
             val cardColor = Color(EqPresets.BAND_PALETTE[idx % EqPresets.BAND_PALETTE.size])
             Column(
-                modifier = Modifier.width(88.dp).fillMaxHeight()
+                modifier = Modifier.width(76.dp).fillMaxHeight()
                     .clip(RoundedCornerShape(28.dp)).background(cardColor)
                     .padding(vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 VerticalGainTrack(
                     db, enabled, NeonGreen, { onBandChange(idx, it) },
-                    Modifier.weight(1f), thumbWidth = 36.dp, thumbHeight = 60.dp
+                    Modifier.weight(1f), thumbWidth = 32.dp, thumbHeight = 58.dp
                 )
-                Spacer(Modifier.height(12.dp))
-                EqValueChip("Gain", String.format(Locale.US, "%.1f", db))
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
+                Text(String.format(Locale.US, "%.1f", db), color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, lineHeight = 14.sp)
                 Text(
                     EqPresets.FREQ_LABELS[idx], color = Color.White,
                     fontSize = 14.sp, fontWeight = FontWeight.Bold
@@ -249,8 +279,8 @@ fun VerticalGainTrack(
     accent: Color,
     onChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
-    thumbWidth: Dp = 42.dp,
-    thumbHeight: Dp = 70.dp
+    thumbWidth: Dp = 36.dp,
+    thumbHeight: Dp = 64.dp
 ) {
     var heightPx by remember { mutableIntStateOf(1) }
     val latestChange by rememberUpdatedState(onChange)
@@ -263,7 +293,7 @@ fun VerticalGainTrack(
 
     BoxWithConstraints(
         modifier = modifier
-            .width(60.dp)
+            .width(56.dp)
             .onSizeChanged { heightPx = it.height.coerceAtLeast(1) }
             .pointerInput(Unit) { detectTapGestures(onDoubleTap = { latestChange(0f) }) }
             .pointerInput(Unit) {
@@ -296,7 +326,7 @@ fun VerticalGainTrack(
                 )
             }
             // End ticks
-            listOf(top, bottom).forEach { y ->
+            listOf(top, (top+bottom)/2f, bottom).forEach { y ->
                 drawLine(Color(0xFF9CA3AF), Offset(cx - 26f, y), Offset(cx - 14f, y), strokeWidth = 3f)
                 drawLine(Color(0xFF9CA3AF), Offset(cx + 14f, y), Offset(cx + 26f, y), strokeWidth = 3f)
             }
