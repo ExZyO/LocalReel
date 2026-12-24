@@ -119,7 +119,7 @@ fun FeedOverlayHud(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .background(Brush.verticalGradient(listOf(Color(0xC8000000), Color.Transparent)))
+                .background(Brush.verticalGradient(listOf(Color(0x66000000), Color.Transparent)))
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .pointerInput(Unit) {

@@ -281,7 +281,7 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
     @OptIn(UnstableApi::class)
     private fun preparePlayerForPath(player: ExoPlayer, path: String, seekMs: Long, forceRefresh: Boolean = false) {
         rgTracker.reset(player); processors[player]?.setReplayGainDb(0f)
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, path in audioOnlyPaths).build()
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, path in audioOnlyPaths || path.substringAfterLast('.', "").lowercase() in setOf("mp3","m4a","aac","flac","ogg","opus","wav")).build()
         if (!YouTubeStreamEngine.isYouTubePath(path)) {
             player.setMediaItem(toMediaItem(path)); player.prepare()
             if (seekMs > 0L) player.seekTo(seekMs)
