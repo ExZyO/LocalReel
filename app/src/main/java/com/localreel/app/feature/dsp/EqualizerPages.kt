@@ -139,6 +139,18 @@ fun DynamicsImportPage(
             HorizontalDivider(color = ReelColors.PlaceholderWave)
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(modifier = Modifier.weight(1f)) {
+                    Text("ReplayGain", color = ReelColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("Normalize loudness from FLAC/MP3/Opus tags", color = ReelColors.TextSecondary, fontSize = 12.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DspModePill("Off", dsp.replayGainMode == 0) { prefs.updateDsp { it.copy(replayGainMode = 0) } }
+                    DspModePill("Track", dsp.replayGainMode == 1) { prefs.updateDsp { it.copy(replayGainMode = 1) } }
+                    DspModePill("Album", dsp.replayGainMode == 2) { prefs.updateDsp { it.copy(replayGainMode = 2) } }
+                }
+            }
+            HorizontalDivider(color = ReelColors.PlaceholderWave)
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text("Audio Sync Delay", color = ReelColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     Text("${dsp.audioDelayMs} ms (for Bluetooth / LDAC sync)", color = ReelColors.TextSecondary, fontSize = 12.sp)
                 }
