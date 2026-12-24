@@ -1,5 +1,7 @@
 package com.localreel.app.feature.browser
 
+import com.localreel.app.core.ui.ReelTransitions
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -172,7 +174,7 @@ fun BrowserMediaContent(
         val bottomPad = bottomDockHeight + 82.dp
         AnimatedContent(
             targetState = state.layoutMode to state.gridColumns,
-            transitionSpec = { (fadeIn(tween(180)) + scaleIn(tween(200), initialScale = 0.94f)) togetherWith (fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 1.04f)) },
+            transitionSpec = { (fadeIn(ReelTransitions.springSpec) + scaleIn(ReelTransitions.springSpec, initialScale = 0.86f)) togetherWith (fadeOut(ReelTransitions.settleSpec) + scaleOut(ReelTransitions.settleSpec, targetScale = 1.10f)) },
             label = "layoutMorph",
             modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = animatedScale; scaleY = animatedScale }
         ) { (mode, cols) ->
