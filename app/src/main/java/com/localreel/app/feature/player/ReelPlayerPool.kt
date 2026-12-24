@@ -180,6 +180,7 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
     }
 
     fun pauseAll() { boundPlayers.values.forEach { it.playWhenReady = false } }
+    fun setVideoTrackEnabled(enabled: Boolean) { boundPlayers.forEach { (path, p) -> p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, !enabled || path in audioOnlyPaths).build() } }
     fun trimToActive() { val keep = activeBoundPath; boundPlayers.keys.filter { it != keep }.forEach { k -> resolveJobs.remove(k)?.cancel(); boundPlayers.remove(k)?.let { recycle(it) } } }
 
     fun remapPath(oldPath: String, newPath: String): Boolean { if (audioOnlyPaths.remove(oldPath)) audioOnlyPaths.add(newPath)

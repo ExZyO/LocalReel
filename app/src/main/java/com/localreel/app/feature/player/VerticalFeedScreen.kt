@@ -100,10 +100,10 @@ fun VerticalFeedScreen(
     val activeRule = remember(activeVideo?.path, request.sourceCategory, request.sourcePlaylistId, globalStartBegin, rulesMap) {
         activeVideo?.let { app.playbackRules.resolveEffective(it.path, request.sourceCategory, globalStartBegin, request.sourcePlaylistId) }
     }
-    var positionMs by remember(activeStableKey) { mutableLongStateOf(0L) }; var durationMs by remember(activeStableKey) { mutableLongStateOf(activeVideo?.durationMs ?: 0L) }
-    DisposableEffect(app.castController, activeVideo?.path, positionMs) {
+    val positionState = remember(activeStableKey) { mutableLongStateOf(0L) }; var positionMs by positionState; var durationMs by remember(activeStableKey) { mutableLongStateOf(activeVideo?.durationMs ?: 0L) }
+    DisposableEffect(app.castController, activeVideo?.path) {
         app.castController.ensureInitialized()
-        app.castController.onCastConnected = { playerPool.pauseAll(); activeVideo?.let { v -> app.castController.castVideo(v, positionMs) } }
+        app.castController.onCastConnected = { playerPool.pauseAll(); activeVideo?.let { v -> app.castController.castVideo(v, positionState.longValue) } }
         app.castController.onCastStopped = { lastPos -> activeVideo?.let { v -> playerPool.seekPrecision(v.path, lastPos, exactFrame = false); positionMs = lastPos }; vm.update { it.copy(isPaused = false) } }
         app.castController.onCastTrackEnded = { if (currentIndex + 1 in queue.indices) scope.launch { pagerState.animateScrollToPage(currentIndex + 1) } }
         onDispose { }
