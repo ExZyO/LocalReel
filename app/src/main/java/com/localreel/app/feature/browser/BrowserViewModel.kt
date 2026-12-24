@@ -113,7 +113,7 @@ class BrowserViewModel(
             val snapKey = listOf<Any?>(data.entities, data.roots, data.category, data.dir, vp.viewMode, vp.sort, vp.desc, query, seed, data.bookmarks, activePl)
             val cachedSnap = lastSnapshot
             val snapshot = if (cachedSnap != null && lastSnapKey?.let { k -> k.indices.all { i -> if (i == 0 || i == 9) k[i] === snapKey[i] else k[i] == snapKey[i] } } == true) cachedSnap
-            else if (data.category == LibraryCategory.PLAYLISTS && activePl != null) {
+            else if (query.isBlank() && data.category == LibraryCategory.PLAYLISTS && activePl != null) {
                 val byPath = data.entities.associateBy { it.path }
                 val localItems = activePl.videoPaths.mapNotNull { byPath[it] }
                 val base = repository.buildSnapshot(localItems, data.roots, LibraryCategory.ALL_VIDEOS, null, BrowserViewMode.ALL_FILES, vp.sort, vp.desc, query, seed, latestBookmarkPaths)
