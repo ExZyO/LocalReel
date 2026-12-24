@@ -24,7 +24,7 @@ import com.localreel.app.core.ui.FlatToggleChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
+import com.localreel.app.core.ui.ReelSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,7 +52,7 @@ fun TracksPickerSheet(
     onPickExternalSubtitle: () -> Unit,
     onSelectAudio: (TrackChoice) -> Unit, onSelectSubtitle: (TrackChoice?) -> Unit, onDismiss: () -> Unit
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
+    ReelSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Text("Audio & Subtitles", color = ReelColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(12.dp))
@@ -83,7 +83,7 @@ fun ChaptersSheet(
     onJumpTo: (Long) -> Unit, onDismiss: () -> Unit
 ) {
     val activeIdx = chapters.indexOfLast { it.startMs <= currentPosMs + 500L }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
+    ReelSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Text("Chapters (${chapters.size})", color = ReelColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(10.dp))
@@ -109,7 +109,7 @@ fun ChaptersSheet(
 @Composable
 fun SpeedSelectorSheet(currentSpeed: Float, onSelectSpeed: (Float) -> Unit, onDismiss: () -> Unit) {
     val presets = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f, 4.0f)
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
+    ReelSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Playback Speed", color = ReelColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -127,7 +127,7 @@ fun SpeedSelectorSheet(currentSpeed: Float, onSelectSpeed: (Float) -> Unit, onDi
 @Composable
 fun SleepTimerSheet(remainingMinutes: Int?, onSelectMinutes: (Int?) -> Unit, onDismiss: () -> Unit) {
     val options = listOf(5, 10, 15, 30, 45, 60, 90)
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
+    ReelSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Sleep Timer", color = ReelColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             if (remainingMinutes != null) Text("Playback pauses in ~$remainingMinutes min", color = ReelColors.AccentGreen, fontSize = 13.sp)
@@ -142,7 +142,7 @@ fun SleepTimerSheet(remainingMinutes: Int?, onSelectMinutes: (Int?) -> Unit, onD
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BookmarksSheet(currentPosMs: Long, bookmarks: List<BookmarkItem>, onAddCurrent: () -> Unit, onJumpTo: (Long) -> Unit, onDelete: (Long) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
+    ReelSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Video Bookmarks", color = ReelColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Button(onClick = onAddCurrent, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.Accent)) {
@@ -163,7 +163,7 @@ fun BookmarksSheet(currentPosMs: Long, bookmarks: List<BookmarkItem>, onAddCurre
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaInfoSheet(video: VideoItem, tech: MediaTechInfo, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
+    ReelSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Media Info", color = ReelColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             HorizontalDivider(color = ReelColors.PlaceholderWave)
