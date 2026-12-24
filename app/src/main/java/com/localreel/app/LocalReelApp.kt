@@ -104,7 +104,13 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         appScope.launch {
-            audioOutputMonitor.routeState.collect { state -> prefs.onAudioRouteChanged(state.route) }
+            audioOutputMonitor.routeState.collect { state ->
+                prefs.onAudioRouteChanged(state)
+                playerPool.applyActiveDsp(prefs.dspSettings.value)
+            }
+        }
+        appScope.launch {
+            prefs.dspSettings.collect { dsp -> playerPool.applyActiveDsp(dsp) }
         }
     }
 
