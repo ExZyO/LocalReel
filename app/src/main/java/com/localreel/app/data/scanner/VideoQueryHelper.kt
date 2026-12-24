@@ -154,8 +154,10 @@ object VideoQueryHelper {
 
     private fun buildFlatFolders(all: List<VideoEntity>, prefix: String?, sortOption: SortOption, descending: Boolean): List<FolderItem> {
         val grouped = LinkedHashMap<String, MutableList<VideoEntity>>()
+        val current = prefix?.trimEnd(File.separatorChar)
         for (v in all) {
             if (prefix != null && !v.path.startsWith(prefix)) continue
+            if (current != null && v.parentPath == current) continue
             grouped.getOrPut(v.parentPath) { ArrayList() }.add(v)
         }
         return sortFolders(grouped.map { (dir, vids) -> toFolderItem(dir, vids) }, sortOption, descending)
