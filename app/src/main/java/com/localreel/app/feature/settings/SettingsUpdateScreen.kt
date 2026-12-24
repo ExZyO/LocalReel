@@ -64,7 +64,7 @@ import kotlinx.coroutines.launch
 private val GitHubIcon: ImageVector by lazy {
     ImageVector.Builder(name = "GitHub", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
         path(fill = SolidColor(Color.Black)) {
-            addPathNodes(PathParser().parsePathString("M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 1.27.41.36.78 1.06 v3.17c0 .31.21.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z").toNodes())
+            pathNodes.addAll(PathParser().parsePathString("M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 1.27.41.36.78 1.06 v3.17c0 .31.21.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z").toNodes())
         }
     }.build()
 }
@@ -124,7 +124,7 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
             Text("Open GitHub Repository", color = ReelColors.TextPrimary, fontWeight = FontWeight.SemiBold)
         }
 
-        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("In-App GitHub Updater", color = ReelColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             OutlinedTextField(value = repoDraft, onValueChange = { repoDraft = it }, singleLine = true, label = { Text("GitHub Repo (owner/repo)") }, modifier = Modifier.fillMaxWidth())
             Button(onClick = { refreshGitHub() }, enabled = !checking, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)) {
@@ -196,7 +196,7 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
             }
         }
 
-        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Playback & Library Defaults", color = ReelColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             SettingSwitch("Always Start Videos from Beginning", "Start videos at 0:00 instead of resuming. Override per video, folder, playlist, or selected items.", startFromBeginning, prefs::setStartFromBeginning)
             if (customRuleCount > 0) {
@@ -226,7 +226,7 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
             Button(onClick = { showStorageInsights = true }, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated), modifier = Modifier.fillMaxWidth()) { Text("Storage Stats & Duplicate Finder", color = ReelColors.Accent, fontWeight = FontWeight.SemiBold) }
         }
 
-        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Poweramp & LocalReel Backup / EQ Import", color = ReelColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text("Import Poweramp Parametric/Graphic EQ (.json), Poweramp Backups (.poweramp-backup for ratings, bookmarks & play history), or LocalReel backups.", color = ReelColors.TextSecondary, fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
