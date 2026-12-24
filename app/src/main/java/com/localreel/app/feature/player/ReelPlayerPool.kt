@@ -45,6 +45,7 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
     private val poolScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val resolveJobs = HashMap<String, Job>(MAX_PLAYERS)
     private val retriedPaths = HashSet<String>(4)
+    private val audioOnlyPaths = HashSet<String>(4)
     private val vaultDataSourceFactory by lazy { val v = VaultAwareDataSourceFactory(context.applicationContext); networkServers?.let { com.localreel.app.feature.network.NetworkAwareDataSourceFactory(it, v) } ?: v }
     private val assHandlers = HashMap<ExoPlayer, AssHandler>(MAX_PLAYERS); private var libassEnabled: Boolean = true
     private var preferSoftware: Boolean = false
@@ -77,6 +78,11 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
             if (path != null && player != null && YouTubeStreamEngine.isYouTubePath(path) && retriedPaths.add(path)) {
                 YouTubeStreamEngine.invalidateCache(path)
                 preparePlayerForPath(player, path, player.currentPosition.coerceAtLeast(0L), forceRefresh = true)
+            } else if (path != null && player != null && audioOnlyPaths.add(path)) {
+                // e.g. MP4 video renamed .mp3 with unsupported/huge video track: retry audio-only like Poweramp
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+                preparePlayerForPath(player, path, player.currentPosition.coerceAtLeast(0L))
+                player.playWhenReady = true
             } else {
                 onStreamError?.invoke(error.localizedMessage ?: "Playback failed")
             }
@@ -274,6 +280,7 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
     @OptIn(UnstableApi::class)
     private fun preparePlayerForPath(player: ExoPlayer, path: String, seekMs: Long, forceRefresh: Boolean = false) {
         rgTracker.reset(player); processors[player]?.setReplayGainDb(0f)
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, path in audioOnlyPaths).build()
         if (!YouTubeStreamEngine.isYouTubePath(path)) {
             player.setMediaItem(toMediaItem(path)); player.prepare()
             if (seekMs > 0L) player.seekTo(seekMs)
