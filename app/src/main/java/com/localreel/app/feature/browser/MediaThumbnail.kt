@@ -48,7 +48,7 @@ fun VideoThumbImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     sizePx: Int = 360,
-    enableCrossfade: Boolean = true
+    enableCrossfade: Boolean = false
 ) {
     val context = LocalContext.current
 
@@ -88,7 +88,7 @@ fun VideoThumbImage(
     val request = remember(path, cacheKey, sizePx, enableCrossfade) {
         ImageRequest.Builder(context)
             .data(File(path))
-            .memoryCacheKey(cacheKey)
+            .memoryCacheKey("${cacheKey}_$sizePx")
             .diskCacheKey(cacheKey)
             .size(sizePx, sizePx)
             .precision(Precision.INEXACT)
