@@ -57,7 +57,7 @@ import com.localreel.app.data.scanner.PlaybackRuleStore
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onManageFolders: () -> Unit, onRescan: () -> Unit, onImportPoweramp: () -> Unit = {}, onNotify: (String) -> Unit = {}, modifier: Modifier = Modifier) {
+fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onManageFolders: () -> Unit, onRescan: () -> Unit, onImportPoweramp: () -> Unit = {}, onNotify: (String) -> Unit = {}, modifier: Modifier = Modifier, onTrashFiles: suspend (List<String>) -> Int = { 0 }) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val installedVersion = remember { StorageAccess.getInstalledVersion(context) }
@@ -66,11 +66,15 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
     val startFromBeginning by prefs.startFromBeginning.collectAsStateWithLifecycle()
     val customRuleCount = playbackRules.rules.collectAsStateWithLifecycle().value.size
     val backgroundPlay by prefs.backgroundPlay.collectAsStateWithLifecycle()
+    val sponsorBlock by prefs.sponsorBlockEnabled.collectAsStateWithLifecycle()
+    val libassSubtitles by prefs.libassSubtitles.collectAsStateWithLifecycle()
     val edgeGestures by prefs.edgeGestures.collectAsStateWithLifecycle()
     val edgeLandscapeOnly by prefs.edgeLandscapeOnly.collectAsStateWithLifecycle()
     val preferSw by prefs.preferSoftwareDecoder.collectAsStateWithLifecycle()
     val showHidden by prefs.showHiddenFiles.collectAsStateWithLifecycle()
     val respectNomedia by prefs.respectNomedia.collectAsStateWithLifecycle()
+    val rootFolders by prefs.rootFolders.collectAsStateWithLifecycle()
+    var showStorageInsights by remember { mutableStateOf(false) }
 
     var repoDraft by remember(repoSlug) { mutableStateOf(repoSlug) }
     var checking by remember { mutableStateOf(false) }
@@ -99,7 +103,7 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
         Text("Settings & GitHub Updater", color = ReelColors.TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text("Installed version: v$installedVersion", color = ReelColors.TextSecondary, fontSize = 13.sp)
 
-        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface).border(1.dp, ReelColors.Border, RoundedCornerShape(8.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("In-App GitHub Updater", color = ReelColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             OutlinedTextField(value = repoDraft, onValueChange = { repoDraft = it }, singleLine = true, label = { Text("GitHub Repo (owner/repo)") }, modifier = Modifier.fillMaxWidth())
             Button(onClick = { refreshGitHub() }, enabled = !checking, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)) {
@@ -171,7 +175,7 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
             }
         }
 
-        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface).border(1.dp, ReelColors.Border, RoundedCornerShape(8.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Playback & Library Defaults", color = ReelColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             SettingSwitch("Always Start Videos from Beginning", "Start videos at 0:00 instead of resuming. Override per video, folder, playlist, or selected items.", startFromBeginning, prefs::setStartFromBeginning)
             if (customRuleCount > 0) {
@@ -184,6 +188,8 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
                 }
             }
             SettingSwitch("Background Play Default", "Keep audio playing when closing app or turning off screen.", backgroundPlay, prefs::setBackgroundPlay)
+            SettingSwitch("SponsorBlock Auto-Skip", "Skip sponsors, intros & self-promo on YouTube streams.", sponsorBlock, prefs::setSponsorBlockEnabled)
+            SettingSwitch("Styled ASS/SSA Subtitles (libass)", "Render anime fonts, positioning & karaoke effects natively.", libassSubtitles, prefs::setLibassSubtitles)
             SettingSwitch("Edge Brightness & Volume Swipes", "Drag outer bezel edges for brightness (left) and volume/boost (right).", edgeGestures, prefs::setEdgeGestures)
             if (edgeGestures) {
                 SettingSwitch("Landscape-Only Edge Swipes", "Disable edge brightness/volume in portrait so vertical scrolling is completely uninterrupted.", edgeLandscapeOnly, prefs::setEdgeLandscapeOnly)
@@ -196,9 +202,10 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
                 Button(onClick = onManageFolders, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)) { Text("Manage Folders", color = ReelColors.TextPrimary) }
                 Button(onClick = onRescan, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)) { Text("Rescan Now", color = ReelColors.Accent) }
             }
+            Button(onClick = { showStorageInsights = true }, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated), modifier = Modifier.fillMaxWidth()) { Text("Storage Stats & Duplicate Finder", color = ReelColors.Accent, fontWeight = FontWeight.SemiBold) }
         }
 
-        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface).border(1.dp, ReelColors.Border, RoundedCornerShape(8.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Poweramp & LocalReel Backup / EQ Import", color = ReelColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text("Import Poweramp Parametric/Graphic EQ (.json), Poweramp Backups (.poweramp-backup for ratings, bookmarks & play history), or LocalReel backups.", color = ReelColors.TextSecondary, fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -220,6 +227,10 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
             }
         }
     }
+    if (showStorageInsights) {
+        com.localreel.app.feature.browser.StorageInsightsSheet(rootFolders = rootFolders, showHidden = showHidden, respectNomedia = respectNomedia, onTrashPaths = onTrashFiles, onDismiss = { showStorageInsights = false })
+    }
+
 }
 
 @Composable
