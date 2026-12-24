@@ -91,8 +91,7 @@ fun EqualizerScreen(
             }
         }
         HorizontalPager(state = pagerState, modifier = Modifier.weight(1f).fillMaxWidth()) { page ->
-            val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-            Box(modifier = Modifier.fillMaxSize().reelPagerTransform(pageOffset)) {
+            Box(modifier = Modifier.fillMaxSize().reelPagerTransform { (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction }) {
             when (page) {
                 0 -> EqMainPage(
                     dsp = dsp, curveDb = curveDb, prefs = prefs,
