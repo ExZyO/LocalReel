@@ -30,9 +30,9 @@ android {
         create("release") {
             val envPath = System.getenv("SIGNING_STORE_FILE")?.takeIf { it.isNotBlank() }
             storeFile = if (envPath != null) file(envPath) else file("localreel-release.jks")
-            storePassword = System.getenv("SIGNING_STORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "***REMOVED***"
+            storePassword = System.getenv("SIGNING_STORE_PASSWORD")?.takeIf { it.isNotBlank() }
             keyAlias = System.getenv("SIGNING_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "localreel"
-            keyPassword = System.getenv("SIGNING_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "***REMOVED***"
+            keyPassword = System.getenv("SIGNING_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
         }
     }
 
