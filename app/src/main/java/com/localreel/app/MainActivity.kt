@@ -248,11 +248,12 @@ private fun LocalReelRoot(
             Box(
                 modifier = Modifier.fillMaxSize().graphicsLayer {
                     val r = if (isInPipMode) 1f else reveal
-                    val s = 0.78f + r * 0.22f
+                    val s = 0.72f + r * 0.28f
                     scaleX = s; scaleY = s
-                    translationY = (1f - r) * 140f
-                    alpha = (r * 1.5f).coerceIn(0f, 1f)
-                }.clip(RoundedCornerShape(if (isInPipMode) 0.dp else ((1f - reveal) * 28f).dp))
+                    translationX = (1f - r) * 180f
+                    translationY = (1f - r) * 90f
+                    alpha = (0.15f + r * 0.85f).coerceIn(0f, 1f)
+                }.clip(RoundedCornerShape(if (isInPipMode) 0.dp else ((1f - reveal) * 32f).dp))
             ) {
                 VerticalFeedScreen(
                     app = app, request = feedRequest, isInPipMode = isInPipMode,

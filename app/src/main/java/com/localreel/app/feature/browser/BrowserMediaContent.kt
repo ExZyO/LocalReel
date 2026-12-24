@@ -154,7 +154,7 @@ fun BrowserMediaContent(
                             } else if (abs(dy) > slop && abs(dy) >= abs(dx) * 0.9f) {
                                 mode = 1
                             } else if (abs(dx) > slop * 1.05f && abs(dx) > abs(dy) * 1.45f) {
-                                mode = if (dx > 0f && latestCanBack) 2 else if (dx < 0f && latestCanEnter) 3 else 1
+                                mode = if (dx > 0f && latestCanBack) 2 else if (dx < 0f && latestCanEnter) 3 else if (dx > 0f && latestCanEnter) 3 else 1
                             }
                         }
                         when (mode) {

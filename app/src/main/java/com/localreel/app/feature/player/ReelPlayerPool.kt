@@ -223,11 +223,22 @@ class ReelPlayerPool(private val context: Context) {
         val loadControl = DefaultLoadControl.Builder().setBufferDurationsMs(1_500, 8_000, 250, 500).setPrioritizeTimeOverSizeThresholds(true).build()
         val audioAttrs = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
 
-        return ExoPlayer.Builder(context.applicationContext, renderersFactory)
-            .setMediaSourceFactory(mediaSourceFactory).setLoadControl(loadControl)
-            .setAudioAttributes(audioAttrs, true).setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL)
-            .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
-            .experimentalSetDynamicSchedulingEnabled(true).build().also { processors[it] = dspProcessor }
+        return runCatching {
+            ExoPlayer.Builder(context.applicationContext, renderersFactory)
+                .setMediaSourceFactory(mediaSourceFactory).setLoadControl(loadControl)
+                .setAudioAttributes(audioAttrs, true).setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL)
+                .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
+                .experimentalSetDynamicSchedulingEnabled(true).build()
+        }.getOrElse {
+            val fallbackFactory = object : DefaultRenderersFactory(context.applicationContext) {
+                override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
+                    DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams).setAudioProcessors(arrayOf(dspProcessor)).build()
+            }.setEnableDecoderFallback(true)
+            ExoPlayer.Builder(context.applicationContext, fallbackFactory)
+                .setMediaSourceFactory(mediaSourceFactory).setLoadControl(loadControl)
+                .setAudioAttributes(audioAttrs, true).setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL)
+                .build()
+        }.also { processors[it] = dspProcessor }
     }
 
     @OptIn(UnstableApi::class)
