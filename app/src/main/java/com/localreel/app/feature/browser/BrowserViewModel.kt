@@ -30,13 +30,7 @@ import java.io.File
 
 @Immutable
 data class BrowserUiState(
-    val snapshot: BrowserSnapshot = BrowserSnapshot(
-        currentDir = null,
-        title = "Folders",
-        folders = persistentListOf(),
-        videos = persistentListOf(),
-        totalVideoCount = 0
-    ),
+    val snapshot: BrowserSnapshot = BrowserSnapshot(null, "Folders", persistentListOf(), persistentListOf(), 0),
     val rootFolders: ImmutableSet<String> = persistentSetOf(),
     val sortOption: SortOption = SortOption.MODIFIED_DESC,
     val flattenFolders: Boolean = false,
@@ -53,7 +47,7 @@ class BrowserViewModel(
     val prefs: AppPrefs
 ) : ViewModel() {
 
-    private val currentDirFlow = MutableStateFlow<String?>(null)
+    private val currentDirFlow = MutableStateFlow(resolveInitialDir(prefs))
     private val searchQueryFlow = MutableStateFlow("")
     private val shuffleSeedFlow = MutableStateFlow(System.currentTimeMillis())
     private var latestEntities: List<VideoEntity> = emptyList()
@@ -104,12 +98,16 @@ class BrowserViewModel(
         }.launchIn(viewModelScope)
     }
 
+    private fun setCurrentDir(path: String?) {
+        currentDirFlow.value = path
+        prefs.setLastOpenedDir(path)
+    }
+
     fun triggerRescan() {
         viewModelScope.launch {
             _uiState.update { it.copy(isScanning = true) }
             try {
-                val count = repository.syncRoots(prefs.rootFolders.value)
-                _messages.tryEmit("Synced $count videos")
+                _messages.tryEmit("Synced ${repository.syncRoots(prefs.rootFolders.value)} videos")
             } finally {
                 _uiState.update { it.copy(isScanning = false) }
             }
@@ -117,21 +115,22 @@ class BrowserViewModel(
     }
 
     fun addRootFolder(path: String) {
+        val wasEmpty = prefs.rootFolders.value.isEmpty()
         prefs.addRootFolder(path)
+        if (wasEmpty) setCurrentDir(path)
         triggerRescan()
     }
 
     fun removeRootFolder(path: String) {
         prefs.removeRootFolder(path)
-        if (currentDirFlow.value?.startsWith(path) == true) {
-            currentDirFlow.value = null
-        }
+        val cur = currentDirFlow.value
+        if (cur == path || cur?.startsWith("$path${File.separator}") == true) setCurrentDir(null)
         triggerRescan()
     }
 
     fun openFolder(path: String) {
         clearSelection()
-        currentDirFlow.value = path
+        setCurrentDir(path)
     }
 
     fun navigateUp(): Boolean {
@@ -146,22 +145,19 @@ class BrowserViewModel(
         val current = currentDirFlow.value ?: return false
         val roots = prefs.rootFolders.value
         if (current in roots) {
-            currentDirFlow.value = null
+            setCurrentDir(null)
             return true
         }
         val parent = File(current).parent
-        currentDirFlow.value = if (parent != null && roots.any { parent == it || parent.startsWith("$it${File.separator}") }) {
-            parent
-        } else {
-            null
+        val nextDir = parent?.takeIf { p ->
+            roots.any { p == it || p.startsWith("$it${File.separator}") }
         }
+        setCurrentDir(nextDir)
         return true
     }
 
     fun setSortOption(option: SortOption) {
-        if (option == SortOption.SHUFFLE) {
-            shuffleSeedFlow.value = System.currentTimeMillis()
-        }
+        if (option == SortOption.SHUFFLE) shuffleSeedFlow.value = System.currentTimeMillis()
         prefs.setSortOption(option)
     }
 
@@ -181,29 +177,21 @@ class BrowserViewModel(
 
     fun toggleSelectionMode() {
         _uiState.update { state ->
-            if (state.selectionMode) {
-                state.copy(selectionMode = false, selectedPaths = persistentSetOf())
-            } else {
-                state.copy(selectionMode = true)
-            }
+            if (state.selectionMode) state.copy(selectionMode = false, selectedPaths = persistentSetOf())
+            else state.copy(selectionMode = true)
         }
     }
 
     fun toggleSelectPath(path: String) {
         _uiState.update { state ->
-            val next = if (path in state.selectedPaths) {
-                state.selectedPaths - path
-            } else {
-                state.selectedPaths + path
-            }.toImmutableSet()
-            state.copy(selectionMode = true, selectedPaths = next)
+            val next = if (path in state.selectedPaths) state.selectedPaths - path else state.selectedPaths + path
+            state.copy(selectionMode = true, selectedPaths = next.toImmutableSet())
         }
     }
 
     fun selectAllVisible() {
         _uiState.update { state ->
-            val all = state.snapshot.videos.map { it.path }.toImmutableSet()
-            state.copy(selectionMode = true, selectedPaths = all)
+            state.copy(selectionMode = true, selectedPaths = state.snapshot.videos.map { it.path }.toImmutableSet())
         }
     }
 
@@ -213,8 +201,8 @@ class BrowserViewModel(
 
     fun renameVideo(oldPath: String, newName: String) {
         viewModelScope.launch {
-            val result = repository.renameVideo(oldPath, newName)
-            result.onSuccess { _messages.tryEmit("Renamed to ${it.name}") }
+            repository.renameVideo(oldPath, newName)
+                .onSuccess { _messages.tryEmit("Renamed to ${it.name}") }
                 .onFailure { _messages.tryEmit(it.message ?: "Rename failed") }
         }
     }
@@ -294,5 +282,16 @@ class BrowserViewModel(
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
             BrowserViewModel(repository, prefs) as T
+    }
+
+    private companion object {
+        fun resolveInitialDir(prefs: AppPrefs): String? {
+            val saved = prefs.getLastOpenedDir() ?: return null
+            val roots = prefs.rootFolders.value
+            val insideRoot = roots.any { saved == it || saved.startsWith("$it${File.separator}") }
+            if (insideRoot && File(saved).isDirectory) return saved
+            prefs.setLastOpenedDir(null)
+            return null
+        }
     }
 }
