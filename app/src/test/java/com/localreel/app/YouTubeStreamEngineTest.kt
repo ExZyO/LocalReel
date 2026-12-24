@@ -84,4 +84,32 @@ class YouTubeStreamEngineTest {
         assertEquals(212_000L, out[0].durationMs)
         assertEquals("NEXT_PAGE_TOKEN_42", token)
     }
+    @Test
+    fun extractsLockupViewModelPlaylistItems() {
+        val browseJson = JSONObject(
+            """
+            {"contents": [{"lockupViewModel": {
+              "contentId": "4spsEDVUzdk", "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+              "contentImage": {"thumbnailViewModel": {"overlays": [
+                {"thumbnailBottomOverlayViewModel": {"badges": [
+                  {"thumbnailBadgeViewModel": {"text": "1:05"}}
+                ]}}
+              ]}},
+              "metadata": {"lockupMetadataViewModel": {
+                "title": {"content": "Episode One"},
+                "metadata": {"contentMetadataViewModel": {"metadataRows": [
+                  {"metadataParts": [{"text": {"content": "Teppei"}}]}
+                ]}}
+              }}
+            }}]}
+            """.trimIndent()
+        )
+        val out = mutableListOf<com.localreel.app.core.model.VideoItem>()
+        YouTubeStreamEngine.extractPlaylistRenderers(browseJson, out, mutableSetOf(), audioOnly = true)
+        assertEquals(1, out.size)
+        assertEquals("Episode One", out[0].displayName)
+        assertEquals("Teppei", out[0].parentName)
+        assertEquals(65_000L, out[0].durationMs)
+        assertTrue(out[0].path.startsWith("yta://"))
+    }
 }
