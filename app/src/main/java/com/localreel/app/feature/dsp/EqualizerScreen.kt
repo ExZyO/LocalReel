@@ -207,7 +207,7 @@ private fun EqMainPage(
             }
             Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ReelColors.SurfaceElevated)
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(ReelColors.SurfaceElevated)
                         .clickable(onClick = onOpenPresets).padding(horizontal = 14.dp, vertical = 9.dp),
                     contentAlignment = Alignment.Center
                 ) {

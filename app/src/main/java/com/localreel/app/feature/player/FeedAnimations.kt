@@ -152,19 +152,22 @@ fun GestureFeedbackLayer(
             val pos = scrubbingPositionMs ?: 0L
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (scrubPreviewBitmap != null) {
+                    val bmpAspect = (scrubPreviewBitmap.width.toFloat() / scrubPreviewBitmap.height.coerceAtLeast(1).toFloat()).coerceIn(0.45f, 2.2f)
+                    val prevW = if (bmpAspect >= 1f) 180.dp else (132.dp * bmpAspect)
+                    val prevH = if (bmpAspect >= 1f) (180.dp / bmpAspect) else 132.dp
                     Image(
                         bitmap = scrubPreviewBitmap,
                         contentDescription = null,
-                        contentScale = ContentScale.Crop,
+                        contentScale = ContentScale.Fit,
                         modifier = Modifier
-                            .width(184.dp)
-                            .height(104.dp)
-                            .shadow(12.dp, RoundedCornerShape(6.dp))
-                            .clip(RoundedCornerShape(6.dp))
+                            .width(prevW)
+                            .height(prevH)
+                            .shadow(10.dp, RoundedCornerShape(4.dp))
+                            .clip(RoundedCornerShape(4.dp))
                             .border(
                                 width = 1.dp,
                                 color = if (scrubFineFrameMode) ReelColors.AccentGreen else Color(0x55FFFFFF),
-                                shape = RoundedCornerShape(6.dp)
+                                shape = RoundedCornerShape(4.dp)
                             )
                     )
                 }

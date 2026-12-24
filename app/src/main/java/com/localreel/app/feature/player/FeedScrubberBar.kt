@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,11 @@ fun ReelScrubberBar(
     onFineModeChanged: (Boolean) -> Unit = {}
 ) {
     var widthPx by remember { mutableIntStateOf(1) }
+    val latestStart by rememberUpdatedState(onScrubStart)
+    val latestMove by rememberUpdatedState(onScrubMove)
+    val latestEnd by rememberUpdatedState(onScrubEnd)
+    val latestFine by rememberUpdatedState(onFineModeChanged)
+    val latestDur by rememberUpdatedState(fineScrubDurationMs)
     val trackHeight by animateDpAsState(if (isDragging) 7.5.dp else 3.5.dp, spring(), label = "trackH")
     val thumbScale by animateFloatAsState(if (isDragging) 1.35f else 0.9f, spring(), label = "thumbS")
     val barHeight = if (waveformBars != null) 38.dp else 34.dp
@@ -57,11 +63,12 @@ fun ReelScrubberBar(
             .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
-                    onScrubStart((offset.x / widthPx.toFloat()).coerceIn(0f, 1f))
-                    onScrubEnd()
+                    val f = (offset.x / widthPx.toFloat()).coerceIn(0f, 1f)
+                    latestStart(f)
+                    latestEnd()
                 }
             }
-            .pointerInput(fineScrubDurationMs) {
+            .pointerInput(Unit) {
                 val fineLiftPx = 42.dp.toPx()
                 var currentFrac = fraction
                 var startY = 0f
@@ -71,34 +78,33 @@ fun ReelScrubberBar(
                         startY = offset.y
                         inFine = false
                         currentFrac = (offset.x / widthPx.toFloat()).coerceIn(0f, 1f)
-                        onFineModeChanged(false)
-                        onScrubStart(currentFrac)
+                        latestFine(false)
+                        latestStart(currentFrac)
                     },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
+                        val dur = latestDur
                         val liftUp = startY - change.position.y
-                        val nextFine = fineScrubDurationMs > 0L && liftUp > fineLiftPx
+                        val nextFine = dur > 0L && liftUp > fineLiftPx
                         if (nextFine != inFine) {
                             inFine = nextFine
-                            onFineModeChanged(nextFine)
+                            latestFine(nextFine)
                         }
                         val normDx = dragAmount / widthPx.toFloat()
                         val fracDelta = if (inFine) {
-                            val fineSpan = minOf(fineScrubDurationMs.toFloat(), 6_000f)
-                            normDx * (fineSpan / fineScrubDurationMs.toFloat())
-                        } else {
-                            normDx
-                        }
+                            val fineSpan = minOf(dur.toFloat(), 6_000f)
+                            normDx * (fineSpan / dur.toFloat())
+                        } else normDx
                         currentFrac = (currentFrac + fracDelta).coerceIn(0f, 1f)
-                        onScrubMove(currentFrac)
+                        latestMove(currentFrac)
                     },
                     onDragEnd = {
-                        if (inFine) { inFine = false; onFineModeChanged(false) }
-                        onScrubEnd()
+                        if (inFine) { inFine = false; latestFine(false) }
+                        latestEnd()
                     },
                     onDragCancel = {
-                        if (inFine) { inFine = false; onFineModeChanged(false) }
-                        onScrubEnd()
+                        if (inFine) { inFine = false; latestFine(false) }
+                        latestEnd()
                     }
                 )
             },

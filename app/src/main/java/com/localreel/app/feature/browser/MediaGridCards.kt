@@ -43,7 +43,7 @@ import com.localreel.app.core.model.FolderItem
 import com.localreel.app.core.model.VideoItem
 import com.localreel.app.core.ui.ReelColors
 
-private val CardShape = RoundedCornerShape(18.dp)
+private val CardShape = RoundedCornerShape(8.dp)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -80,7 +80,7 @@ fun FolderGridCard(item: FolderItem, onClick: () -> Unit, onRename: () -> Unit, 
 fun FolderListRow(item: FolderItem, onClick: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
     var menuExpanded by remember { mutableStateOf(false) }
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ReelColors.Surface)
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(ReelColors.Surface)
             .combinedClickable(onClick = onClick, onLongClick = { menuExpanded = true }).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -154,7 +154,7 @@ fun VideoListRow(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
             .background(if (selected) ReelColors.Accent.copy(alpha = 0.16f) else ReelColors.Surface)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically

@@ -1,21 +1,25 @@
 package com.localreel.app.feature.player
 
-import android.graphics.Matrix
 import android.view.TextureView
 import android.view.ViewGroup
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.viewinterop.AndroidView
@@ -28,6 +32,11 @@ import com.localreel.app.core.util.Formatters
 import com.localreel.app.feature.browser.VideoThumbImage
 import com.localreel.app.feature.browser.WaveformPlaceholder
 
+/**
+ * Rock-solid video surface using Compose BoxWithConstraints layout sizing instead of
+ * fragile TextureView.setTransform matrices. Automatically adapts on the very first frame
+ * of Portrait <-> Landscape rotation and Picture-in-Picture resizing with zero stretching.
+ */
 @Composable
 fun TextureVideoSurface(
     player: ExoPlayer?,
@@ -39,22 +48,34 @@ fun TextureVideoSurface(
     onVideoDimensions: (Int, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val latestAspect by rememberUpdatedState(aspectMode)
-    val latestMirror by rememberUpdatedState(mirrored)
     val latestCueCallback by rememberUpdatedState(onSubtitleCue)
     val latestDimCallback by rememberUpdatedState(onVideoDimensions)
     val isAudioOnly = remember(posterPath) { Formatters.isAudioOnly(posterPath) }
 
     var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
-    var videoWidth by remember(player) { mutableIntStateOf(player?.videoSize?.width ?: 0) }
-    var videoHeight by remember(player) { mutableIntStateOf(player?.videoSize?.height ?: 0) }
-    var firstFrameRendered by remember(posterPath, player) {
-        mutableStateOf(player != null && player.isPlaying && player.currentPosition > 100L && !isAudioOnly)
+    var videoWidth by remember { mutableIntStateOf(0) }
+    var videoHeight by remember { mutableIntStateOf(0) }
+    var pixelRatio by remember { mutableFloatStateOf(1f) }
+    var firstFrameRendered by remember(posterPath) { mutableStateOf(false) }
+
+    LaunchedEffect(player, posterPath) {
+        val vs = player?.videoSize
+        if (vs != null && vs.width > 0 && vs.height > 0) {
+            videoWidth = vs.width
+            videoHeight = vs.height
+            pixelRatio = vs.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
+            latestDimCallback(vs.width, vs.height)
+            if (player.isPlaying && player.currentPosition > 80L && !isAudioOnly) {
+                firstFrameRendered = true
+            }
+        } else {
+            videoWidth = 0; videoHeight = 0; pixelRatio = 1f; firstFrameRendered = false
+        }
     }
 
     val posterAlpha by animateFloatAsState(
         targetValue = if (firstFrameRendered && !isAudioOnly) 0f else 1f,
-        animationSpec = tween(durationMillis = 110),
+        animationSpec = tween(durationMillis = 100),
         label = "posterFade"
     )
 
@@ -64,9 +85,12 @@ fun TextureVideoSurface(
 
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
-                videoWidth = videoSize.width; videoHeight = videoSize.height
-                if (videoSize.width > 0 && videoSize.height > 0) latestDimCallback(videoSize.width, videoSize.height)
-                applyVideoMatrix(tv, videoSize.width, videoSize.height, latestAspect, latestMirror)
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    videoWidth = videoSize.width
+                    videoHeight = videoSize.height
+                    pixelRatio = videoSize.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
+                    latestDimCallback(videoSize.width, videoSize.height)
+                }
             }
             override fun onRenderedFirstFrame() { firstFrameRendered = true }
             override fun onCues(cueGroup: CueGroup) {
@@ -75,30 +99,59 @@ fun TextureVideoSurface(
             }
         }
         player.addListener(listener)
+        tv.setTransform(null)
         player.setVideoTextureView(tv)
-        if (player.videoSize.width > 0 && player.videoSize.height > 0) latestDimCallback(player.videoSize.width, player.videoSize.height)
-        applyVideoMatrix(tv, player.videoSize.width, player.videoSize.height, latestAspect, latestMirror)
+        val curSize = player.videoSize
+        if (curSize.width > 0 && curSize.height > 0) {
+            videoWidth = curSize.width
+            videoHeight = curSize.height
+            pixelRatio = curSize.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
+            latestDimCallback(curSize.width, curSize.height)
+        }
 
-        onDispose { player.removeListener(listener); player.clearVideoTextureView(tv) }
+        onDispose {
+            player.removeListener(listener)
+            player.clearVideoTextureView(tv)
+        }
     }
 
-    Box(modifier = modifier) {
+    BoxWithConstraints(
+        modifier = modifier.clipToBounds(),
+        contentAlignment = Alignment.Center
+    ) {
+        val boxW = maxWidth
+        val boxH = maxHeight
+        val hasSize = videoWidth > 0 && videoHeight > 0 && boxW.value > 0f && boxH.value > 0f
+        val videoAspect = if (hasSize) (videoWidth.toFloat() * pixelRatio) / videoHeight.toFloat() else 16f / 9f
+        val viewAspect = if (boxH.value > 0f) boxW.value / boxH.value else 1f
+
+        val surfaceModifier = when {
+            !hasSize || aspectMode == AspectMode.STRETCH -> Modifier.fillMaxSize()
+            aspectMode == AspectMode.FILL -> {
+                if (videoAspect > viewAspect) Modifier.size(width = boxH * videoAspect, height = boxH)
+                else Modifier.size(width = boxW, height = boxW / videoAspect)
+            }
+            else -> { // AspectMode.FIT
+                if (videoAspect > viewAspect) Modifier.size(width = boxW, height = boxW / videoAspect)
+                else Modifier.size(width = boxH * videoAspect, height = boxH)
+            }
+        }
+
         if (!isAudioOnly) {
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                modifier = surfaceModifier.graphicsLayer { scaleX = if (mirrored) -1f else 1f },
                 factory = { ctx ->
                     TextureView(ctx).apply {
-                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
                         isOpaque = false
-                        addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                            applyVideoMatrix(this, videoWidth, videoHeight, latestAspect, latestMirror)
-                        }
                         textureViewRef = this
                     }
                 },
                 update = { tv ->
                     textureViewRef = tv
-                    applyVideoMatrix(tv, videoWidth, videoHeight, latestAspect, latestMirror)
                 }
             )
         }
@@ -109,21 +162,11 @@ fun TextureVideoSurface(
                 posterPath, posterCacheKey,
                 contentScale = if (aspectMode == AspectMode.FILL) ContentScale.Crop else ContentScale.Fit,
                 sizePx = 720, enableCrossfade = false,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = posterAlpha; scaleX = if (mirrored) -1f else 1f }
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    alpha = posterAlpha
+                    scaleX = if (mirrored) -1f else 1f
+                }
             )
         }
     }
-}
-
-private fun applyVideoMatrix(textureView: TextureView, videoWidth: Int, videoHeight: Int, aspectMode: AspectMode, mirrored: Boolean) {
-    val viewW = textureView.width.toFloat(); val viewH = textureView.height.toFloat()
-    if (viewW <= 0f || viewH <= 0f || videoWidth <= 0 || videoHeight <= 0) return
-    val videoAspect = videoWidth.toFloat() / videoHeight.toFloat(); val viewAspect = viewW / viewH
-    val scaleX: Float; val scaleY: Float
-    when (aspectMode) {
-        AspectMode.STRETCH -> { scaleX = 1f; scaleY = 1f }
-        AspectMode.FILL -> if (videoAspect > viewAspect) { scaleX = videoAspect / viewAspect; scaleY = 1f } else { scaleX = 1f; scaleY = viewAspect / videoAspect }
-        AspectMode.FIT -> if (videoAspect > viewAspect) { scaleX = 1f; scaleY = viewAspect / videoAspect } else { scaleX = videoAspect / viewAspect; scaleY = 1f }
-    }
-    textureView.setTransform(Matrix().apply { setScale(if (mirrored) -scaleX else scaleX, scaleY, viewW / 2f, viewH / 2f) })
 }

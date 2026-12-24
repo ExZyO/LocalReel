@@ -47,7 +47,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,23 +99,24 @@ fun PowerampBottomDock(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val latestClick by rememberUpdatedState(onMiniPlayerClick)
+    val latestSkip by rememberUpdatedState(onMiniSkip)
+    val latestDismiss by rememberUpdatedState(onMiniDismiss)
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
     val animX by animateFloatAsState(dragX, spring(stiffness = Spring.StiffnessMediumLow), label = "miniX")
     val animY by animateFloatAsState(dragY, spring(stiffness = Spring.StiffnessMediumLow), label = "miniY")
 
-    Column(modifier = modifier.fillMaxWidth().background(ReelColors.Surface.copy(alpha = 0.96f)).windowInsetsPadding(WindowInsets.navigationBars)) {
+    Column(modifier = modifier.fillMaxWidth().background(ReelColors.Surface.copy(alpha = 0.97f)).windowInsetsPadding(WindowInsets.navigationBars)) {
+        HorizontalDivider(color = ReelColors.Border)
         if (nowPlayingVideo != null) {
             Surface(
-                color = ReelColors.SurfaceElevated, shape = RoundedCornerShape(16.dp),
+                color = ReelColors.SurfaceElevated, shape = RoundedCornerShape(0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
                     .graphicsLayer {
                         translationX = animX.coerceIn(-90f, 90f)
                         translationY = animY.coerceIn(-48f, 32f)
-                        val liftScale = (1f + (-animY / 420f).coerceIn(0f, 0.06f))
-                        scaleX = liftScale; scaleY = liftScale
                     }
                     .pointerInput(nowPlayingVideo.path) {
                         var totalX = 0f; var totalY = 0f
@@ -126,22 +129,10 @@ fun PowerampBottomDock(
                             },
                             onDragEnd = {
                                 when {
-                                    totalY < -64f && abs(totalY) > abs(totalX) -> {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onMiniPlayerClick()
-                                    }
-                                    totalY > 72f && abs(totalY) > abs(totalX) -> {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onMiniDismiss()
-                                    }
-                                    totalX < -72f -> {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onMiniSkip(1)
-                                    }
-                                    totalX > 72f -> {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onMiniSkip(-1)
-                                    }
+                                    totalY < -64f && abs(totalY) > abs(totalX) -> { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); latestClick() }
+                                    totalY > 72f && abs(totalY) > abs(totalX) -> { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); latestDismiss() }
+                                    totalX < -72f -> { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); latestSkip(1) }
+                                    totalX > 72f -> { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); latestSkip(-1) }
                                 }
                                 dragX = 0f; dragY = 0f
                             },
@@ -150,7 +141,7 @@ fun PowerampBottomDock(
                     }
                     .clickable(onClick = onMiniPlayerClick)
             ) {
-                Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)).background(ReelColors.PlaceholderBg)) {
                         WaveformPlaceholder(Modifier.fillMaxSize())
                         VideoThumbImage(nowPlayingVideo.path, nowPlayingVideo.thumbKey, Modifier.fillMaxSize(), sizePx = 120)

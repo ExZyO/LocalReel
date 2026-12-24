@@ -84,7 +84,7 @@ fun LibraryHomeView(
     ) {
         items(entries, key = { it.first.name }) { (cat, icon, style) ->
             Row(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ReelColors.Surface)
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(ReelColors.Surface)
                     .clickable { onSelectCategory(cat) }.padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

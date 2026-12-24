@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import com.localreel.app.core.ui.FlatToggleChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
@@ -56,29 +56,23 @@ fun ViewOptionsSheet(
             Text("View & Sort Options", color = ReelColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
 
             Text("View Mode", color = ReelColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BrowserViewMode.entries.forEach { mode ->
-                    FilterChip(selected = viewMode == mode, onClick = { prefs.setViewMode(mode) }, label = { Text(mode.label, fontSize = 12.sp) })
-                }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BrowserViewMode.entries.forEach { mode -> FlatToggleChip(mode.label, viewMode == mode) { prefs.setViewMode(mode) } }
             }
 
             Text("Layout", color = ReelColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LayoutMode.entries.forEach { lm ->
-                    FilterChip(selected = layoutMode == lm, onClick = { prefs.setLayoutMode(lm) }, label = { Text(lm.label, fontSize = 12.sp) })
-                }
+                LayoutMode.entries.forEach { lm -> FlatToggleChip(lm.label, layoutMode == lm) { prefs.setLayoutMode(lm) } }
             }
 
             HorizontalDivider(color = ReelColors.PlaceholderWave)
             Text("Sort By", color = ReelColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SortOption.entries.forEach { opt ->
-                    FilterChip(selected = sortOption == opt, onClick = { onSelectSort(opt, descending) }, label = { Text(opt.label, fontSize = 12.sp) })
-                }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SortOption.entries.forEach { opt -> FlatToggleChip(opt.label, sortOption == opt) { onSelectSort(opt, descending) } }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = descending, onClick = { onSelectSort(sortOption, true) }, label = { Text("Newest / Z–A") })
-                FilterChip(selected = !descending, onClick = { onSelectSort(sortOption, false) }, label = { Text("Oldest / A–Z") })
+                FlatToggleChip("Newest / Z–A", descending) { onSelectSort(sortOption, true) }
+                FlatToggleChip("Oldest / A–Z", !descending) { onSelectSort(sortOption, false) }
             }
 
             HorizontalDivider(color = ReelColors.PlaceholderWave)

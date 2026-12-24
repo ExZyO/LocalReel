@@ -53,7 +53,7 @@ fun PreampVerticalFader(
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier.width(48.dp).fillMaxHeight().clip(RoundedCornerShape(16.dp))
+        modifier = modifier.width(48.dp).fillMaxHeight().clip(RoundedCornerShape(6.dp))
             .background(ReelColors.Surface).padding(vertical = 10.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -96,7 +96,7 @@ fun ParametricBandStrip(
                 modifier = Modifier
                     .width(126.dp)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(6.dp))
                     .background(cardColor)
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -154,7 +154,7 @@ fun ParametricBandStrip(
 
         // Add Parametric Band card
         Box(
-            modifier = Modifier.width(56.dp).fillMaxHeight().clip(RoundedCornerShape(18.dp))
+            modifier = Modifier.width(56.dp).fillMaxHeight().clip(RoundedCornerShape(6.dp))
                 .background(ReelColors.Surface).clickable(onClick = onAddBand),
             contentAlignment = Alignment.Center
         ) {
@@ -174,7 +174,7 @@ fun GraphicBandsStrip(
     modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = modifier.fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(ReelColors.Surface).padding(horizontal = 6.dp, vertical = 10.dp),
+        modifier = modifier.fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(ReelColors.Surface).padding(horizontal = 6.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         bandsDb.forEachIndexed { idx, db ->

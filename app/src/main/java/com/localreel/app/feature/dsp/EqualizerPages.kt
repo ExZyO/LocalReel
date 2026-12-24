@@ -116,7 +116,7 @@ fun DynamicsImportPage(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ReelColors.Surface).padding(12.dp),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(ReelColors.Surface).padding(12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             val icon = when (routeState.route) { AudioRouteType.SPEAKER -> Icons.Rounded.Speaker; AudioRouteType.USB_DAC -> Icons.Rounded.Usb; else -> Icons.Rounded.Headphones }
@@ -127,7 +127,7 @@ fun DynamicsImportPage(
             }
         }
 
-        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ReelColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(ReelColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             DspSwitchRow("Per-Device Auto Profiles", "Save separate EQ & DSP per Speaker / Bluetooth / Wired / USB DAC.", perDevice, prefs::setPerDeviceProfiles)
             HorizontalDivider(color = ReelColors.PlaceholderWave)
             DspSwitchRow("Smart Auto-Skip Silence", "Speeds dead silence to 2.5x and snaps back on speech.", dsp.skipSilence) { on -> prefs.updateDsp { it.copy(skipSilence = on) } }
@@ -137,7 +137,7 @@ fun DynamicsImportPage(
             DspSwitchRow("Night Mode (4:1 Compressor)", "Lifts quiet voices and tames sudden loud peaks.", dsp.nightMode) { on -> prefs.updateDsp { it.copy(nightMode = on) } }
         }
 
-        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ReelColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(ReelColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Poweramp & LocalReel Import / Export", color = ReelColors.Accent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
             Text("Import Poweramp Parametric/Graphic EQ (.json), Poweramp Backups (.poweramp-backup for ratings, history & bookmarks), or LocalReel backups.", color = ReelColors.TextSecondary, fontSize = 12.sp)
             Button(onClick = onImportClick, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.Accent), modifier = Modifier.fillMaxWidth()) {
@@ -161,12 +161,7 @@ fun DynamicsImportPage(
 
 @Composable
 fun DspModePill(label: String, active: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier.clip(RoundedCornerShape(18.dp))
-            .background(if (active) ReelColors.Accent.copy(alpha = 0.25f) else ReelColors.SurfaceElevated)
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center
-    ) { Text(label, color = if (active) ReelColors.Accent else ReelColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+    com.localreel.app.core.ui.FlatToggleChip(label = label, selected = active, onClick = onClick)
 }
 
 @Composable

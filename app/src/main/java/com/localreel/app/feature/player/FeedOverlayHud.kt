@@ -131,7 +131,7 @@ fun FeedOverlayHud(
                     text = if (preferSw) "SW" else "HW+",
                     color = if (preferSw) ReelColors.AccentAmber else Color.White,
                     fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0x70000000)).clickable(onClick = onToggleDecoder).padding(horizontal = 8.dp, vertical = 4.dp)
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onToggleDecoder).padding(horizontal = 8.dp, vertical = 6.dp)
                 )
                 IconButton(onClick = onEnterPip) { Icon(Icons.Rounded.PictureInPictureAlt, "PiP", tint = Color.White, modifier = Modifier.size(20.dp)) }
                 IconButton(onClick = onOpenSort) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort", tint = Color.White) }
@@ -212,14 +212,14 @@ fun FeedOverlayHud(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (isPaused) {
                         Text("-1f", color = ReelColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0x80000000)).clickable { onStepFrame(-1) }.padding(horizontal = 8.dp, vertical = 5.dp))
+                            modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { onStepFrame(-1) }.padding(horizontal = 8.dp, vertical = 6.dp))
                     }
                     IconButton(onClick = { onPrevNext(-1) }) { Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(28.dp)) }
                     IconButton(onClick = onTogglePlayPause) { Icon(if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, "Play/Pause", tint = Color.White, modifier = Modifier.size(34.dp)) }
                     IconButton(onClick = { onPrevNext(1) }) { Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(28.dp)) }
                     if (isPaused) {
                         Text("+1f", color = ReelColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0x80000000)).clickable { onStepFrame(1) }.padding(horizontal = 8.dp, vertical = 5.dp))
+                            modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { onStepFrame(1) }.padding(horizontal = 8.dp, vertical = 6.dp))
                     }
                 }
 

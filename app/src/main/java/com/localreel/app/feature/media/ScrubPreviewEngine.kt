@@ -50,10 +50,12 @@ class ScrubPreviewEngine {
                 val timeUs = bucket * 500_000L
                 val bmp = runCatching {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                        r.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 240, 136)
+                        r.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 320)
                     } else {
                         r.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { raw ->
-                            Bitmap.createScaledBitmap(raw, 240, 136, true).also { if (it !== raw) raw.recycle() }
+                            val scale = 320f / maxOf(raw.width, raw.height).coerceAtLeast(1)
+                            if (scale >= 1f) raw
+                            else Bitmap.createScaledBitmap(raw, (raw.width * scale).toInt().coerceAtLeast(16), (raw.height * scale).toInt().coerceAtLeast(16), true).also { raw.recycle() }
                         }
                     }
                 }.getOrNull() ?: return@withLock null

@@ -20,7 +20,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import com.localreel.app.core.ui.FlatToggleChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -103,8 +103,8 @@ fun SpeedSelectorSheet(currentSpeed: Float, onSelectSpeed: (Float) -> Unit, onDi
                 Text(String.format(Locale.US, "%.2fx", currentSpeed), color = ReelColors.Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
             ReelScrubberBar(((currentSpeed - 0.25f) / 3.75f).coerceIn(0f, 1f), true, { f -> onSelectSpeed((0.25f + f * 3.75f).coerceIn(0.25f, 4f)) }, { f -> onSelectSpeed((0.25f + f * 3.75f).coerceIn(0.25f, 4f)) }, {})
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                presets.forEach { sp -> FilterChip(selected = kotlin.math.abs(currentSpeed - sp) < 0.04f, onClick = { onSelectSpeed(sp) }, label = { Text("${sp}x") }) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                presets.forEach { sp -> FlatToggleChip("${sp}x", kotlin.math.abs(currentSpeed - sp) < 0.04f) { onSelectSpeed(sp) } }
             }
         }
     }
@@ -118,9 +118,9 @@ fun SleepTimerSheet(remainingMinutes: Int?, onSelectMinutes: (Int?) -> Unit, onD
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Sleep Timer", color = ReelColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             if (remainingMinutes != null) Text("Playback pauses in ~$remainingMinutes min", color = ReelColors.AccentGreen, fontSize = 13.sp)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = remainingMinutes == null, onClick = { onSelectMinutes(null); onDismiss() }, label = { Text("Off") })
-                options.forEach { m -> FilterChip(selected = remainingMinutes == m, onClick = { onSelectMinutes(m); onDismiss() }, label = { Text("${m}m") }) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlatToggleChip("Off", remainingMinutes == null) { onSelectMinutes(null); onDismiss() }
+                options.forEach { m -> FlatToggleChip("${m}m", remainingMinutes == m) { onSelectMinutes(m); onDismiss() } }
             }
         }
     }

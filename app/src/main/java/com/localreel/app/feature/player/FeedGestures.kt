@@ -28,6 +28,7 @@ private const val DEFAULT_HOLD_INDEX = 5 // 2.0x
 suspend fun PointerInputScope.detectFeedGestures(
     edgeGesturesEnabled: Boolean,
     isTouchLocked: Boolean,
+    uiHidden: Boolean,
     onSetHidden: (Boolean) -> Unit,
     onHoldSpeedStart: (Float) -> Unit,
     onHoldSpeedChange: (Float) -> Unit,
@@ -37,7 +38,7 @@ suspend fun PointerInputScope.detectFeedGestures(
     onEdgeAdjustEnd: () -> Unit
 ) {
     val touchSlop = viewConfiguration.touchSlop
-    val edgeTriggerPx = minOf(6.dp.toPx(), touchSlop * 0.65f).coerceAtLeast(4f)
+    val edgeTriggerPx = minOf(8.dp.toPx(), touchSlop * 0.80f).coerceAtLeast(5f)
     val holdMoveLimitPx = maxOf(14.dp.toPx(), touchSlop * 1.4f)
     val speedStepPx = 32.dp.toPx()
 
@@ -46,8 +47,8 @@ suspend fun PointerInputScope.detectFeedGestures(
         if (isTouchLocked) return@awaitEachGesture
 
         val isLandscape = size.width > size.height
-        val topExcludePx = if (isLandscape) 48.dp.toPx() else 78.dp.toPx()
-        val bottomExcludePx = if (isLandscape) 64.dp.toPx() else 104.dp.toPx()
+        val topExcludePx = if (uiHidden) 20.dp.toPx() else if (isLandscape) 48.dp.toPx() else 78.dp.toPx()
+        val bottomExcludePx = if (uiHidden) 20.dp.toPx() else if (isLandscape) 64.dp.toPx() else 104.dp.toPx()
         val startX = down.position.x
         val startY = down.position.y
         val inSafeBand = startY > topExcludePx && startY < (size.height - bottomExcludePx)

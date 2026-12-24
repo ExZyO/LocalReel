@@ -71,7 +71,7 @@ class ReelPlayerPool(private val context: Context) {
             player.repeatMode = repeatMode
             if (path == activePath) {
                 player.volume = if (isMuted) 0f else 1f
-                player.setPlaybackSpeed(playbackSpeed)
+                if (kotlin.math.abs(player.playbackParameters.speed - playbackSpeed) > 0.01f) player.setPlaybackSpeed(playbackSpeed)
                 if (shouldPlayActive && player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
                 player.playWhenReady = shouldPlayActive
                 processors[player]?.updateSettings(if (isMuted) DspSettings() else dspSettings)

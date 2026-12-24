@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LockOpen
@@ -40,6 +40,7 @@ import com.localreel.app.LocalReelApp
 import com.localreel.app.core.model.VideoItem
 import com.localreel.app.core.ui.ReelColors
 import com.localreel.app.core.util.Formatters
+import com.localreel.app.core.util.StorageAccess
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -58,16 +59,20 @@ fun FeedLifecycleSync(
 
     DisposableEffect(lifecycleOwner, backgroundPlay, isInPipMode) {
         val observer = LifecycleEventObserver { _, event ->
+            val inPipNow = isInPipMode || (StorageAccess.findActivity(context)?.isInPictureInPictureMode == true)
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
                     activeVideo?.let { v ->
                         val pos = app.playerPool.getBoundPlayer(v.path)?.currentPosition ?: 0L
                         scope.launch { app.repository.saveProgress(v.path, pos) }
                     }
-                    if (!backgroundPlay && !isInPipMode) app.playerPool.pauseAll()
+                    if (!backgroundPlay && !inPipNow) app.playerPool.pauseAll()
                     else if (backgroundPlay) BackgroundPlaybackService.startOrUpdate(context)
                 }
-                Lifecycle.Event.ON_STOP -> if (!backgroundPlay && !isInPipMode) app.playerPool.releaseAll()
+                Lifecycle.Event.ON_STOP -> {
+                    // On Android, ON_STOP while inPipNow means user dismissed the PiP window (X)
+                    if (!backgroundPlay) app.playerPool.releaseAll()
+                }
                 Lifecycle.Event.ON_START -> {
                     app.playerPool.reopenIfNeeded()
                     onResumePool()
@@ -78,7 +83,8 @@ fun FeedLifecycleSync(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            if (!backgroundPlay && !isInPipMode) app.playerPool.releaseAll()
+            val inPipNow = isInPipMode || (StorageAccess.findActivity(context)?.isInPictureInPictureMode == true)
+            if (!backgroundPlay && !inPipNow) app.playerPool.releaseAll()
         }
     }
 }
@@ -99,6 +105,7 @@ fun FeedProgressLoop(
     onPosition: (Long) -> Unit,
     onDuration: (Long) -> Unit,
     onSkippingSilence: (Boolean) -> Unit,
+    onExternalPlayStateChange: (Boolean) -> Unit,
     onSleepTriggered: () -> Unit,
     onAutoNext: () -> Unit
 ) {
@@ -106,28 +113,46 @@ fun FeedProgressLoop(
         val path = activePath ?: return@LaunchedEffect
         var tick = 0
         var lastSkipState = false
-        while (isActive) {
-            val player = app.playerPool.getBoundPlayer(path)
-            if (player != null) {
-                val pos = player.currentPosition.coerceAtLeast(0L)
-                if (!isScrubbing) onPosition(pos)
-                val dur = player.duration
-                if (dur > 0L) onDuration(dur)
 
-                // Smart Auto-Skip Silence speed boost
-                val shouldSkip = !holdSpeedActive && skipSilenceEnabled && player.playWhenReady && app.playerPool.isActiveSilent(path)
-                if (shouldSkip != lastSkipState) {
-                    lastSkipState = shouldSkip
-                    onSkippingSilence(shouldSkip)
-                    app.playerPool.setSpeedImmediate(path, if (shouldSkip) maxOf(2.5f, baseSpeed) else baseSpeed)
+        // Always clear any stale skip-silence badge/speed immediately when inputs change
+        if (!skipSilenceEnabled || holdSpeedActive) {
+            onSkippingSilence(false)
+            if (!holdSpeedActive) app.playerPool.setSpeedImmediate(path, baseSpeed)
+        }
+
+        try {
+            while (isActive) {
+                val player = app.playerPool.getBoundPlayer(path)
+                if (player != null) {
+                    val pos = player.currentPosition.coerceAtLeast(0L)
+                    if (!isScrubbing) onPosition(pos)
+                    val dur = player.duration
+                    if (dur > 0L) onDuration(dur)
+
+                    // Keep UI play/pause synced if headphones unplug, audio focus drops, or PiP toggles playback
+                    onExternalPlayStateChange(player.playWhenReady)
+
+                    val shouldSkip = !holdSpeedActive && skipSilenceEnabled && player.playWhenReady && app.playerPool.isActiveSilent(path)
+                    if (shouldSkip != lastSkipState) {
+                        lastSkipState = shouldSkip
+                        onSkippingSilence(shouldSkip)
+                        if (!holdSpeedActive) {
+                            app.playerPool.setSpeedImmediate(path, if (shouldSkip) maxOf(2.5f, baseSpeed) else baseSpeed)
+                        }
+                    }
+
+                    if (abPointA != null && abPointB != null && abPointB > abPointA + 300L && pos >= abPointB) player.seekTo(abPointA)
+                    if (sleepEndAtMs != null && System.currentTimeMillis() >= sleepEndAtMs) onSleepTriggered()
+                    if (!loopEnabled && player.playbackState == Player.STATE_ENDED) onAutoNext()
+                    if (++tick % 20 == 0 && pos > 1000L) app.repository.saveProgress(path, pos)
                 }
-
-                if (abPointA != null && abPointB != null && abPointB > abPointA + 300L && pos >= abPointB) player.seekTo(abPointA)
-                if (sleepEndAtMs != null && System.currentTimeMillis() >= sleepEndAtMs) onSleepTriggered()
-                if (!loopEnabled && player.playbackState == Player.STATE_ENDED) onAutoNext()
-                if (++tick % 20 == 0 && pos > 1000L) app.repository.saveProgress(path, pos)
+                delay(120L)
             }
-            delay(120L)
+        } finally {
+            if (lastSkipState) {
+                onSkippingSilence(false)
+                if (!holdSpeedActive) app.playerPool.setSpeedImmediate(path, baseSpeed)
+            }
         }
     }
 }
@@ -135,10 +160,16 @@ fun FeedProgressLoop(
 @Composable
 fun TouchUnlockBadge(onUnlock: () -> Unit, modifier: Modifier = Modifier) {
     Box(
-        modifier = modifier.windowInsetsPadding(WindowInsets.statusBars).padding(16.dp)
-            .size(44.dp).clip(CircleShape).background(Color(0x99000000)).clickable(onClick = onUnlock),
+        modifier = modifier
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(14.dp)
+            .size(40.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(Color(0x990A0C12))
+            .border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(4.dp))
+            .clickable(onClick = onUnlock),
         contentAlignment = Alignment.Center
-    ) { Icon(Icons.Rounded.LockOpen, "Unlock screen", tint = ReelColors.Accent) }
+    ) { Icon(Icons.Rounded.LockOpen, "Unlock screen", tint = ReelColors.Accent, modifier = Modifier.size(20.dp)) }
 }
 
 @Composable
@@ -148,7 +179,10 @@ fun ResumePlaybackBanner(resumeMs: Long?, visible: Boolean, onStartOver: () -> U
         modifier = modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 112.dp)
     ) {
         Row(
-            modifier = Modifier.background(Color(0xCC0A0C12), RoundedCornerShape(6.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
+            modifier = Modifier
+                .background(Color(0xD80A0C12), RoundedCornerShape(4.dp))
+                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(4.dp))
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text("Resumed from ${Formatters.formatDuration(resumeMs ?: 0L)}", color = Color.White, fontSize = 12.5.sp)

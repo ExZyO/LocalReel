@@ -20,6 +20,7 @@ fun FeedPageContent(
     mirrored: Boolean,
     edgeGesturesEnabled: Boolean,
     isTouchLocked: Boolean,
+    uiHidden: Boolean,
     onTapTogglePlay: () -> Unit,
     onDoubleTapSeek: (Int) -> Unit,
     onSetUiHidden: (Boolean) -> Unit,
@@ -36,10 +37,11 @@ fun FeedPageContent(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(edgeGesturesEnabled, isTouchLocked) {
+            .pointerInput(edgeGesturesEnabled, isTouchLocked, uiHidden) {
                 detectFeedGestures(
                     edgeGesturesEnabled = edgeGesturesEnabled,
                     isTouchLocked = isTouchLocked,
+                    uiHidden = uiHidden,
                     onSetHidden = onSetUiHidden,
                     onHoldSpeedStart = onHoldSpeedStart,
                     onHoldSpeedChange = onHoldSpeedChange,

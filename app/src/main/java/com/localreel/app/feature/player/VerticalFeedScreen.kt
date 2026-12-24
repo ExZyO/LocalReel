@@ -73,6 +73,7 @@ fun VerticalFeedScreen(
     val preferSw by prefs.preferSoftwareDecoder.collectAsStateWithLifecycle()
     val dspSettings by prefs.dspSettings.collectAsStateWithLifecycle()
     val routeState by app.audioOutputMonitor.routeState.collectAsStateWithLifecycle()
+    val appSession by app.activeSession.collectAsStateWithLifecycle()
 
     val queue = remember(request) { request.videos.toMutableStateList() }
     var activeSort by remember(request) { mutableStateOf(request.sortOption) }
@@ -114,7 +115,7 @@ fun VerticalFeedScreen(
     val effectiveSpeed = holdSpeed ?: playbackSpeed
 
     BackHandler { if (isTouchLocked) isTouchLocked = false else { if (!backgroundPlay) playerPool.pauseAll(); onClose() } }
-    FeedSystemEffects(uiHidden || isInPipMode, isPaused, orientationMode)
+    FeedSystemEffects(uiHidden || isInPipMode, isPaused, if (isInPipMode) OrientationMode.AUTO else orientationMode)
     FeedLifecycleSync(app, activeVideo, backgroundPlay, isInPipMode) { poolEpoch++ }
     FeedMediaMetadataEffects(
         app, request, currentIndex, activeVideo, scrubbingPosMs,
@@ -126,9 +127,15 @@ fun VerticalFeedScreen(
         app, activeVideo?.path, playbackSpeed, holdSpeed != null, dspSettings.skipSilence, scrubbingPosMs != null,
         loopEnabled, abPointA, abPointB, sleepEndAtMs, poolEpoch,
         onPosition = { positionMs = it }, onDuration = { durationMs = it }, onSkippingSilence = { isSkippingSilence = it },
+        onExternalPlayStateChange = { playing -> if (isInPipMode && playing == isPaused) isPaused = !playing },
         onSleepTriggered = { isPaused = true; sleepEndAtMs = null },
         onAutoNext = { if (currentIndex + 1 < queue.size) scope.launch { pagerState.animateScrollToPage(currentIndex + 1) } }
     )
+
+    LaunchedEffect(appSession?.startIndex) {
+        val idx = appSession?.startIndex ?: return@LaunchedEffect
+        if (idx in queue.indices && idx != pagerState.currentPage) pagerState.scrollToPage(idx)
+    }
 
     LaunchedEffect(activeVideo, currentIndex, isPaused, backgroundPlay, videoW, videoH) {
         app.updateActiveSession(request.copy(videos = queue.toList().toImmutableList(), startIndex = currentIndex), activeVideo, !isPaused)
@@ -160,7 +167,7 @@ fun VerticalFeedScreen(
         ) { page ->
             val item = queue.getOrNull(page) ?: return@VerticalPager
             FeedPageContent(
-                item, playerPool.getBoundPlayer(item.path), aspectMode, mirrored, edgeGestures, isTouchLocked || isInPipMode,
+                item, playerPool.getBoundPlayer(item.path), if (isInPipMode) AspectMode.FIT else aspectMode, mirrored, edgeGestures, isTouchLocked || isInPipMode, uiHidden,
                 onTapTogglePlay = {
                     if (isTouchLocked || isInPipMode) return@FeedPageContent
                     isPaused = !isPaused
@@ -173,20 +180,9 @@ fun VerticalFeedScreen(
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 },
                 onSetUiHidden = { h -> if (uiHidden != h) { uiHidden = h; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } },
-                onHoldSpeedStart = { sp ->
-                    holdSpeed = sp
-                    playerPool.setSpeedImmediate(item.path, sp)
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                },
-                onHoldSpeedChange = { sp ->
-                    holdSpeed = sp
-                    playerPool.setSpeedImmediate(item.path, sp)
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                },
-                onHoldSpeedEnd = {
-                    holdSpeed = null
-                    playerPool.setSpeedImmediate(item.path, playbackSpeed)
-                },
+                onHoldSpeedStart = { sp -> holdSpeed = sp; playerPool.setSpeedImmediate(item.path, sp); haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                onHoldSpeedChange = { sp -> holdSpeed = sp; playerPool.setSpeedImmediate(item.path, sp); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+                onHoldSpeedEnd = { holdSpeed = null; playerPool.setSpeedImmediate(item.path, playbackSpeed) },
                 onEdgeStart = { k -> edgeHudKind = k; edgeHudValue = readEdgeInitialLevel(context, audioManager, k) },
                 onEdgeDelta = { k, d ->
                     val (nb, nBoost) = applyEdgeLevelWithBoost(context, audioManager, k, edgeHudValue, dspSettings.volumeBoost, d)
@@ -215,7 +211,10 @@ fun VerticalFeedScreen(
                         onOpenSpeed = { activeModal = FeedModal.SPEED }, onOpenEq = { activeModal = FeedModal.EQ },
                         onToggleLoop = { prefs.setLoopVideo(!loopEnabled) }, onToggleMute = { isMuted = !isMuted },
                         onToggleNightMode = { prefs.updateDsp { it.copy(nightMode = !it.nightMode) } },
-                        onToggleSkipSilence = { prefs.updateDsp { it.copy(skipSilence = !it.skipSilence) } },
+                        onToggleSkipSilence = {
+                            val nextSkip = !dspSettings.skipSilence; prefs.updateDsp { it.copy(skipSilence = nextSkip) }
+                            if (!nextSkip) { isSkippingSilence = false; playerPool.setSpeedImmediate(current.path, effectiveSpeed) }
+                        },
                         onToggleMirror = { mirrored = !mirrored },
                         onCycleAbRepeat = {
                             if (abPointA == null) abPointA = positionMs
@@ -251,10 +250,8 @@ fun VerticalFeedScreen(
                         onRename = { renameTarget = current }, onDelete = { deleteTarget = current },
                         onOpenTracks = { activeModal = FeedModal.TRACKS },
                         onRateVideo = { stars ->
-                            val idx = queue.indexOfFirst { it.path == current.path }
-                            if (idx >= 0) queue[idx] = current.copy(rating = stars)
-                            scope.launch { repository.setRating(current.path, stars) }
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            queue.indexOfFirst { it.path == current.path }.takeIf { it >= 0 }?.let { queue[it] = current.copy(rating = stars) }
+                            scope.launch { repository.setRating(current.path, stars) }; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         },
                         onOpenInfo = { activeModal = FeedModal.INFO },
                         onShare = { StorageAccess.shareFile(context, current.path) },

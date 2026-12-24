@@ -31,6 +31,7 @@ class ReelAudioProcessor : BaseAudioProcessor() {
 
     @Volatile private var settings: DspSettings = DspSettings()
     @Volatile private var coeffsDirty: Boolean = true
+    @Volatile private var resetPending: Boolean = false
     @Volatile var isCurrentlySilent: Boolean = false
         private set
 
@@ -63,10 +64,11 @@ class ReelAudioProcessor : BaseAudioProcessor() {
         }
     }
 
-    fun resetEnvelope() {
-        agcRms = TARGET_RMS; agcGain = 1f; compEnv = 0f; smoothedGain = 1f
-        silentFrameCount = 0; isCurrentlySilent = false
-        z1.fill(0f); z2.fill(0f)
+    fun resetEnvelope() { isCurrentlySilent = false; resetPending = true }
+
+    private fun performResetOnAudioThread() {
+        resetPending = false; agcRms = TARGET_RMS; agcGain = 1f; compEnv = 0f; smoothedGain = 1f
+        silentFrameCount = 0; isCurrentlySilent = false; z1.fill(0f); z2.fill(0f)
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -85,6 +87,7 @@ class ReelAudioProcessor : BaseAudioProcessor() {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
 
+        if (resetPending) performResetOnAudioThread()
         val s = settings
         if (coeffsDirty) rebuildFilters(s)
 

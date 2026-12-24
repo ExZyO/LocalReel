@@ -56,7 +56,7 @@ fun FloatingActionPill(
 ) {
     var overflowOpen by remember { mutableStateOf(false) }
 
-    Surface(modifier = modifier, color = ReelColors.SurfaceElevated.copy(alpha = 0.96f), shape = RoundedCornerShape(10.dp), shadowElevation = 8.dp) {
+    Surface(modifier = modifier, color = ReelColors.SurfaceElevated.copy(alpha = 0.96f), shape = RoundedCornerShape(4.dp), shadowElevation = 4.dp) {
         if (selectionMode) {
             Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 IconButton(onClick = onToggleSelect) { Icon(Icons.Rounded.Close, "Exit", tint = ReelColors.TextPrimary) }

@@ -140,40 +140,33 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(BackgroundPlaybackService.EXTRA_OPEN_PLAYER, false)) openPlayerSignal++
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && pipPlaying && !inPipMode) {
+            enterPipNow(pipW, pipH)
+        }
+    }
+
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPipMode = isInPictureInPictureMode
     }
 
     private fun buildPipParams(playing: Boolean, w: Int, h: Int): PictureInPictureParams {
-        val ratio = Rational(w.coerceAtLeast(1), h.coerceAtLeast(1)).let { r ->
-            val v = r.toFloat()
-            when {
-                v > 2.35f -> Rational(235, 100)
-                v < 0.45f -> Rational(45, 100)
-                else -> r
-            }
-        }
+        val r = Rational(w.coerceAtLeast(1), h.coerceAtLeast(1))
+        val ratio = when { r.toFloat() > 2.35f -> Rational(235, 100); r.toFloat() < 0.45f -> Rational(45, 100); else -> r }
         val actions = listOf(
             RemoteAction(AndroidIcon.createWithResource(this, android.R.drawable.ic_media_previous), "Prev", "Previous", pipPending(PIP_ACTION_PREV, 1)),
             RemoteAction(AndroidIcon.createWithResource(this, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play), if (playing) "Pause" else "Play", "Toggle", pipPending(PIP_ACTION_TOGGLE, 2)),
             RemoteAction(AndroidIcon.createWithResource(this, android.R.drawable.ic_media_next), "Next", "Next", pipPending(PIP_ACTION_NEXT, 3))
         )
-        val builder = PictureInPictureParams.Builder().setAspectRatio(ratio).setActions(actions)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            builder.setAutoEnterEnabled(playing)
-            builder.setSeamlessResizeEnabled(true)
-        }
-        return builder.build()
+        return PictureInPictureParams.Builder().setAspectRatio(ratio).setActions(actions).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) { setAutoEnterEnabled(playing); setSeamlessResizeEnabled(true) }
+        }.build()
     }
 
-    private fun updatePipParams(playing: Boolean, w: Int, h: Int) {
-        runCatching { setPictureInPictureParams(buildPipParams(playing, w, h)) }
-    }
-
-    private fun enterPipNow(w: Int, h: Int) {
-        runCatching { enterPictureInPictureMode(buildPipParams(pipPlaying, w, h)) }
-    }
+    private fun updatePipParams(playing: Boolean, w: Int, h: Int) { runCatching { setPictureInPictureParams(buildPipParams(playing, w, h)) } }
+    private fun enterPipNow(w: Int, h: Int) { runCatching { enterPictureInPictureMode(buildPipParams(pipPlaying, w, h)) } }
 
     private fun pipPending(action: String, code: Int): PendingIntent = PendingIntent.getBroadcast(
         this, code, Intent(action).setPackage(packageName),

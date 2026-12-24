@@ -17,7 +17,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
@@ -101,8 +100,8 @@ fun SortPickerSheet(current: SortOption, descending: Boolean, onSelect: (SortOpt
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).padding(bottom = 24.dp)) {
             Text("Sort & Playback Order", color = ReelColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 10.dp)) {
-                FilterChip(selected = desc, onClick = { desc = true }, label = { Text("Newest / Z–A / High") })
-                FilterChip(selected = !desc, onClick = { desc = false }, label = { Text("Oldest / A–Z / Low") })
+                FlatToggleChip("Newest / Z–A / High", desc) { desc = true }
+                FlatToggleChip("Oldest / A–Z / Low", !desc) { desc = false }
             }
             SortOption.entries.forEach { option ->
                 val selected = option == current

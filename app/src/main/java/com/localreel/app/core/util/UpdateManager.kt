@@ -83,13 +83,20 @@ object UpdateManager {
         val remote = remoteTag.removePrefix("v").trim()
         val local = installedVersion.removePrefix("v").trim()
         if (remote.isEmpty() || remote == local) return false
-        val rParts = remote.split(".", "-b").mapNotNull { it.toIntOrNull() }
-        val lParts = local.split(".", "-b").mapNotNull { it.toIntOrNull() }
-        for (i in 0 until maxOf(rParts.size, lParts.size)) {
-            val rv = rParts.getOrElse(i) { 0 }; val lv = lParts.getOrElse(i) { 0 }
+        val rBase = remote.substringBefore("-b").split(".").mapNotNull { it.toIntOrNull() }
+        val lBase = local.substringBefore("-b").split(".").mapNotNull { it.toIntOrNull() }
+        for (i in 0 until maxOf(rBase.size, lBase.size)) {
+            val rv = rBase.getOrElse(i) { 0 }; val lv = lBase.getOrElse(i) { 0 }
             if (rv != lv) return rv > lv
         }
-        return remote != local
+        val rBeta = remote.substringAfter("-b", "").toIntOrNull()
+        val lBeta = local.substringAfter("-b", "").toIntOrNull()
+        return when {
+            rBeta == null && lBeta != null -> true   // clean release > beta
+            rBeta != null && lBeta == null -> true   // CI build > local unnumbered build
+            rBeta != null && lBeta != null -> rBeta > lBeta
+            else -> false
+        }
     }
 
     suspend fun downloadAndInstallApk(
