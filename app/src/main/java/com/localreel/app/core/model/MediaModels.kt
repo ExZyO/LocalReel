@@ -153,7 +153,8 @@ data class DspSettings(
     val autoLevel: Boolean = false,
     val nightMode: Boolean = false,
     val skipSilence: Boolean = false,
-    val audioDelayMs: Int = 0
+    val audioDelayMs: Int = 0,
+    val replayGainMode: Int = 0
 )
 
 @Immutable
