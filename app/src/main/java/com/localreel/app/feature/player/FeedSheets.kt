@@ -61,21 +61,25 @@ fun TracksPickerSheet(
 @Composable
 fun AudioAndGestureSheet(
     volumeBoostPercent: Int,
+    autoLevelEnabled: Boolean,
+    nightModeEnabled: Boolean,
     edgeGesturesEnabled: Boolean,
     onVolumeBoostChange: (Int) -> Unit,
+    onAutoLevelChange: (Boolean) -> Unit,
+    onNightModeChange: (Boolean) -> Unit,
     onEdgeGesturesChange: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
-            Text("Playback & Gestures", color = ReelColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(16.dp))
+            Text("32-Bit Float Audio DSP & Gestures", color = ReelColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(14.dp))
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Volume Boost (Loudness)", color = ReelColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text("Volume Boost (Soft-Limiter)", color = ReelColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 Text("${100 + volumeBoostPercent}%", color = ReelColors.Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
-            Text("Boosts quiet clips up to +15 dB via Android LoudnessEnhancer.", color = ReelColors.TextSecondary, fontSize = 12.sp)
+            Text("Clean 32-bit float gain up to +15 dB with soft-clipping protection.", color = ReelColors.TextSecondary, fontSize = 12.sp)
             Spacer(Modifier.height(6.dp))
             ReelScrubberBar(
                 fraction = volumeBoostPercent / 100f,
@@ -85,14 +89,27 @@ fun AudioAndGestureSheet(
                 onScrubEnd = {}
             )
 
-            HorizontalDivider(color = ReelColors.PlaceholderWave, modifier = Modifier.padding(vertical = 14.dp))
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text("Edge Brightness & Volume Swipes", color = ReelColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    Text("Drag outer left edge for brightness and outer right edge for volume.", color = ReelColors.TextSecondary, fontSize = 12.sp)
-                }
-                Switch(checked = edgeGesturesEnabled, onCheckedChange = onEdgeGesturesChange)
-            }
+            HorizontalDivider(color = ReelColors.PlaceholderWave, modifier = Modifier.padding(vertical = 12.dp))
+            ToggleRow(
+                title = "Auto-Level Volume (AGC)",
+                subtitle = "Keeps loud and quiet clips at a consistent volume while scrolling.",
+                checked = autoLevelEnabled,
+                onCheckedChange = onAutoLevelChange
+            )
+            Spacer(Modifier.height(10.dp))
+            ToggleRow(
+                title = "Night Mode (Dialogue Boost)",
+                subtitle = "4:1 compressor lifts quiet voices and tames sudden loud peaks.",
+                checked = nightModeEnabled,
+                onCheckedChange = onNightModeChange
+            )
+            HorizontalDivider(color = ReelColors.PlaceholderWave, modifier = Modifier.padding(vertical = 12.dp))
+            ToggleRow(
+                title = "Edge Brightness & Volume Swipes",
+                subtitle = "Drag outer left edge for brightness and outer right edge for volume.",
+                checked = edgeGesturesEnabled,
+                onCheckedChange = onEdgeGesturesChange
+            )
         }
     }
 }
@@ -115,6 +132,17 @@ fun MediaInfoSheet(video: VideoItem, tech: MediaTechInfo, onDismiss: () -> Unit)
             InfoRow("Modified", video.modifiedLabel)
             InfoRow("Path", video.path)
         }
+    }
+}
+
+@Composable
+private fun ToggleRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = ReelColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = ReelColors.TextSecondary, fontSize = 12.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
