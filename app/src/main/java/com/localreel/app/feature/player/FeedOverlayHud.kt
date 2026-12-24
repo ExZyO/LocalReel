@@ -265,7 +265,7 @@ private fun QuickChip(icon: ImageVector, label: String, active: Boolean, onClick
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Icon(icon, label, tint = if (active) ReelColors.Accent else Color.White.copy(alpha = 0.9f), modifier = Modifier.size(18.dp))
-        Text(label, color = if (active) ReelColors.Accent else Color.White.copy(alpha = 0.85f), fontSize = 10.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+        Text(label, color = if (active) ReelColors.Accent else Color.White.copy(alpha = 0.85f), fontSize = 10.sp, lineHeight = 13.sp, maxLines = 1, softWrap = false, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
     }
 }
 
