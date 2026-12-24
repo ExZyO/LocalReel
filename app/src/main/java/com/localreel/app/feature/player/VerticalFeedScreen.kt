@@ -1,6 +1,10 @@
 package com.localreel.app.feature.player
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -58,6 +62,7 @@ fun VerticalFeedScreen(
     var activeSort by remember(request) { mutableStateOf(request.sortOption) }
     var isPaused by remember { mutableStateOf(false) }
     var isSpeedBoosted by remember { mutableStateOf(false) }
+    var uiHidden by remember { mutableStateOf(false) }
     var baseSpeedIndex by remember { mutableIntStateOf(0) }
     var showSortSheet by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<VideoItem?>(null) }
@@ -68,7 +73,6 @@ fun VerticalFeedScreen(
         initialPage = request.startIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0)),
         pageCount = { queue.size }
     )
-
     val playerPool = remember { ReelPlayerPool(context) }
 
     BackHandler(onBack = onClose)
@@ -96,6 +100,7 @@ fun VerticalFeedScreen(
     val activeVideo = queue.getOrNull(currentIndex)
     val effectiveSpeed = if (isSpeedBoosted) 2f else SPEED_STEPS[baseSpeedIndex]
 
+    // Reset pause/2x on page change, but keep uiHidden sticky across scrolls
     LaunchedEffect(currentIndex) {
         isPaused = false
         isSpeedBoosted = false
@@ -130,10 +135,8 @@ fun VerticalFeedScreen(
                 positionMs = player.currentPosition.coerceAtLeast(0L)
                 val dur = player.duration
                 if (dur > 0L) durationMs = dur
-                if (!loopEnabled && player.playbackState == Player.STATE_ENDED) {
-                    if (currentIndex + 1 < queue.size) {
-                        pagerState.animateScrollToPage(currentIndex + 1)
-                    }
+                if (!loopEnabled && player.playbackState == Player.STATE_ENDED && currentIndex + 1 < queue.size) {
+                    pagerState.animateScrollToPage(currentIndex + 1)
                 }
             }
             delay(200L)
@@ -145,11 +148,7 @@ fun VerticalFeedScreen(
         return
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-    ) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         VerticalPager(
             state = pagerState,
             beyondViewportPageCount = 1,
@@ -170,8 +169,7 @@ fun VerticalFeedScreen(
                             onDoubleTap = { offset ->
                                 val player = playerPool.getBoundPlayer(item.path) ?: return@detectTapGestures
                                 val delta = if (offset.x < size.width / 2f) -10_000L else 10_000L
-                                val maxDur = player.duration.coerceAtLeast(0L)
-                                val target = (player.currentPosition + delta).coerceIn(0L, maxDur)
+                                val target = (player.currentPosition + delta).coerceIn(0L, player.duration.coerceAtLeast(0L))
                                 player.seekTo(target)
                                 positionMs = target
                             },
@@ -188,6 +186,12 @@ fun VerticalFeedScreen(
                             }
                         )
                     }
+                    .pointerInput(Unit) {
+                        detectUiVisibilityGestures(
+                            onSetHidden = { uiHidden = it },
+                            onToggleHidden = { uiHidden = !uiHidden }
+                        )
+                    }
             ) {
                 TextureVideoSurface(
                     player = boundPlayer,
@@ -197,31 +201,37 @@ fun VerticalFeedScreen(
             }
         }
 
-        activeVideo?.let { current ->
-            FeedOverlayHud(
-                video = current,
-                index = currentIndex,
-                totalCount = queue.size,
-                sortOption = activeSort,
-                isPaused = isPaused,
-                isSpeedBoosted = isSpeedBoosted,
-                playbackSpeed = SPEED_STEPS[baseSpeedIndex],
-                loopEnabled = loopEnabled,
-                fillScreen = fillScreen,
-                positionMs = positionMs,
-                durationMs = durationMs,
-                onBack = onClose,
-                onOpenSort = { showSortSheet = true },
-                onToggleFill = { prefs.setFillScreen(!fillScreen) },
-                onToggleLoop = { prefs.setLoopVideo(!loopEnabled) },
-                onCycleSpeed = { baseSpeedIndex = (baseSpeedIndex + 1) % SPEED_STEPS.size },
-                onRename = { renameTarget = current },
-                onDelete = { deleteTarget = current },
-                onSeekTo = { targetMs ->
-                    playerPool.getBoundPlayer(current.path)?.seekTo(targetMs)
-                    positionMs = targetMs
-                }
-            )
+        AnimatedVisibility(
+            visible = !uiHidden,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(150))
+        ) {
+            activeVideo?.let { current ->
+                FeedOverlayHud(
+                    video = current,
+                    index = currentIndex,
+                    totalCount = queue.size,
+                    sortOption = activeSort,
+                    isPaused = isPaused,
+                    isSpeedBoosted = isSpeedBoosted,
+                    playbackSpeed = SPEED_STEPS[baseSpeedIndex],
+                    loopEnabled = loopEnabled,
+                    fillScreen = fillScreen,
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    onBack = onClose,
+                    onOpenSort = { showSortSheet = true },
+                    onToggleFill = { prefs.setFillScreen(!fillScreen) },
+                    onToggleLoop = { prefs.setLoopVideo(!loopEnabled) },
+                    onCycleSpeed = { baseSpeedIndex = (baseSpeedIndex + 1) % SPEED_STEPS.size },
+                    onRename = { renameTarget = current },
+                    onDelete = { deleteTarget = current },
+                    onSeekTo = { targetMs ->
+                        playerPool.getBoundPlayer(current.path)?.seekTo(targetMs)
+                        positionMs = targetMs
+                    }
+                )
+            }
         }
     }
 
