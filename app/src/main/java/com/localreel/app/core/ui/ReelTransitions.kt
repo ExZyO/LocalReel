@@ -16,12 +16,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 
 object ReelTransitions {
     val springSpec = spring<Float>(dampingRatio = 0.85f, stiffness = 360f)
     val settleSpec = spring<Float>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
+    val slideSpringSpec = spring<IntOffset>(dampingRatio = 0.85f, stiffness = 360f)
+    val slideSettleSpec = spring<IntOffset>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
     const val MIN_SCALE = 0.72f
     const val MAX_CORNER_DP = 32f
 }
