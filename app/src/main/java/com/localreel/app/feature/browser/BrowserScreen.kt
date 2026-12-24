@@ -121,7 +121,6 @@ fun BrowserScreen(
     var searchField by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(state.searchQuery)) }
     val searchFocus = remember { FocusRequester() }
     var lastLibraryTap by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(state.searchQuery) { if (searchField.text != state.searchQuery) searchField = TextFieldValue(state.searchQuery, TextRange(state.searchQuery.length)) }
     var showViewOptions by remember { mutableStateOf(false) }; var showManageFolders by remember { mutableStateOf(false) }
     var showFolderPicker by remember { mutableStateOf(false) }; var showCustomOrder by remember { mutableStateOf(false) }
     var renameVideoTarget by remember { mutableStateOf<VideoItem?>(null) }; var renameFolderTarget by remember { mutableStateOf<FolderItem?>(null) }
