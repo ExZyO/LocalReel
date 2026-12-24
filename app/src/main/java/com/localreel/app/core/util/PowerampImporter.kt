@@ -139,6 +139,15 @@ object PowerampImporter {
                 else "Restored LocalReel backup (${prefs.importLocalReelBackupJson(text)} custom EQ presets + settings)"
             }
 
+            if (com.localreel.app.feature.dsp.AutoEqParser.looksLikeParametricEqTxt(text)) {
+                val displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "AutoEQ Preset"
+                val preset = com.localreel.app.feature.dsp.AutoEqParser.parseParametricEqTxt(displayName, text)
+                    ?: error("No valid filters found in AutoEQ .txt file")
+                prefs.saveUserPreset(preset)
+                prefs.updateDsp { EqPresets.applyPreset(it, preset) }
+                return@runCatching "Imported AutoEQ \"${preset.name}\" (${preset.parametricBands.size} parametric bands)"
+            }
+
             val presets = parsePowerampEqJson(text)
             require(presets.isNotEmpty()) { "No EQ presets found in JSON file" }
             presets.forEach { prefs.saveUserPreset(it) }

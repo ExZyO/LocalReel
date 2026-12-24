@@ -55,11 +55,10 @@ class AudioOutputMonitor(context: Context) {
             return AudioRouteState(AudioRouteType.USB_DAC, name)
         }
 
-        val bt = outputs.firstOrNull { dev ->
-            dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    (dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET || dev.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
-        }
+        val bt = outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+            ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLE_HEADSET || it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER }
+            } else null
         if (bt != null) {
             val name = bt.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth Audio"
             return AudioRouteState(AudioRouteType.BLUETOOTH, name)
