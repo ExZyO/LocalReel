@@ -28,16 +28,18 @@ import java.util.EnumSet
  */
 @OptIn(UnstableApi::class)
 class NetworkAwareDataSourceFactory(
-    private val serverStore: NetworkServerStore,
+    // Provider, not instance: encrypted store (Keystore) is only built when
+    // a net:// path is actually opened; local/Vault paths never touch it.
+    private val serverStoreProvider: () -> NetworkServerStore,
     private val delegate: DataSource.Factory
 ) : DataSource.Factory {
 
-    override fun createDataSource(): DataSource = RoutingNetworkDataSource(serverStore, delegate.createDataSource())
+    override fun createDataSource(): DataSource = RoutingNetworkDataSource(serverStoreProvider, delegate.createDataSource())
 }
 
 @OptIn(UnstableApi::class)
 private class RoutingNetworkDataSource(
-    private val serverStore: NetworkServerStore,
+    private val serverStoreProvider: () -> NetworkServerStore,
     private val localDelegate: DataSource
 ) : DataSource {
 
@@ -56,7 +58,7 @@ private class RoutingNetworkDataSource(
             active = localDelegate
             return localDelegate.open(dataSpec)
         }
-        val server = serverStore.getById(parsed.serverId)
+        val server = serverStoreProvider().getById(parsed.serverId)
             ?: throw IOException("Saved network server not found (${parsed.serverId})")
 
         return when (parsed.protocol) {
