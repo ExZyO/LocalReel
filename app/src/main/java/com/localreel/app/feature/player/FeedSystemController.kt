@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -162,7 +163,7 @@ fun FeedModalsHost(
             }
         }
         ReelSheet(onDismissRequest = onDismissAll, containerColor = ReelColors.Background) {
-            EqualizerScreen(prefs, routeState, onRequestImportFile = { eqImporter.launch(arrayOf("*/*")) }, onNotify = onNotify, activeTrackPath = activeVideo?.path, trackEqStore = app.trackEq)
+            EqualizerScreen(prefs, routeState, onRequestImportFile = { eqImporter.launch(arrayOf("*/*")) }, onNotify = onNotify, activeTrackPath = activeVideo?.path, trackEqStore = app.trackEq, bottomDockPadding = 0.dp)
         }
     }
     if (modal == FeedModal.SLEEP) SleepTimerSheet(sleepMinutesLeft, onSelectSleep, onDismissAll)

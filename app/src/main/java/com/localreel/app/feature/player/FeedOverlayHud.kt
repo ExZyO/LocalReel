@@ -107,7 +107,8 @@ fun FeedOverlayHud(
     onRateVideo: (Int) -> Unit, onOpenInfo: () -> Unit, onShare: () -> Unit,
     onOpenLyrics: () -> Unit = {}, onToggleStatsHud: () -> Unit = {}, onToggleFrameTools: () -> Unit = {}, onCaptureScreenshot: () -> Unit = {},
     onScrubStart: (Float) -> Unit, onScrubMove: (Float) -> Unit, onScrubFineModeChanged: (Boolean) -> Unit, onScrubEnd: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    castButton: @Composable () -> Unit = {}
 ) {
     var menuOpen by remember { mutableStateOf(false) }
 
@@ -153,6 +154,7 @@ fun FeedOverlayHud(
                     fontSize = 11.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onToggleDecoder).padding(horizontal = 8.dp, vertical = 6.dp)
                 )
+                castButton()
                 IconButton(onClick = onEnterPip) { Icon(Icons.Rounded.PictureInPictureAlt, "PiP", tint = Color.White, modifier = Modifier.size(20.dp)) }
                 IconButton(onClick = onOpenSort) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort", tint = Color.White) }
                 Box {

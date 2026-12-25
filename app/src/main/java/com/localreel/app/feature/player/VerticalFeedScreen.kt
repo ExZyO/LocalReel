@@ -148,6 +148,8 @@ fun VerticalFeedScreen(
         onDispose { if (request.fromVault && !backgroundPlay && !(activeVideo?.let { playerPool.getBoundPlayer(it.path)?.playWhenReady } == true)) VaultCrypto.clearCachedKey() }
     }
 
+    // Never leak pipPlaying to BrowserScreen when the feed leaves composition.
+    DisposableEffect(Unit) { onDispose { onUpdatePipState(false, 16, 9) } }
     BackHandler { if (ui.isTouchLocked) vm.update { it.copy(isTouchLocked = false) } else closeFeedCleanly() }
     FeedSystemEffects(ui.uiHidden || isInPipMode, ui.isPaused, if (isInPipMode) OrientationMode.AUTO else ui.orientationMode)
     FeedLifecycleSync(app, activeVideo, backgroundPlay, isInPipMode) { vm.bumpPool() }
@@ -194,7 +196,7 @@ fun VerticalFeedScreen(
         if (waitingExternalSkip) return@LaunchedEffect
         app.activePlaybackSpeed = ui.effectiveSpeed
         app.updateActiveSession(request.copy(videos = queue.toList().toImmutableList(), startIndex = currentIndex), activeVideo, !ui.isPaused)
-        onUpdatePipState(!ui.isPaused && activeVideo != null, ui.videoWidth, ui.videoHeight)
+        onUpdatePipState(!ui.isPaused && !modalPaused && activeVideo != null, ui.videoWidth, ui.videoHeight)
         if (backgroundPlay) BackgroundPlaybackService.startOrUpdate(context) else BackgroundPlaybackService.stop(context)
         if (!ui.isPaused) pendingStepPosMs = null
         playerPool.syncWindow(windowPaths, activeVideo?.path, !ui.isPaused && !modalPaused, loopEnabled, ui.effectiveSpeed, ui.isMuted, effectiveDsp, preferSw, useLibass = libassEnabled)
@@ -282,17 +284,23 @@ fun VerticalFeedScreen(
                         onScrubStart = { f -> vm.update { it.copy(scrubbingPosMs = (f * durationMs.coerceAtLeast(1L)).toLong()) } },
                         onScrubMove = { f -> val p = (f * durationMs.coerceAtLeast(1L)).toLong(); vm.update { it.copy(scrubbingPosMs = p) }; playerPool.seekPrecision(current.path, p, exactFrame = ui.scrubFineMode) },
                         onScrubFineModeChanged = { fine -> vm.update { it.copy(scrubFineMode = fine) }; if (fine) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
-                        onScrubEnd = { vm.state.value.scrubbingPosMs?.let { t -> playerPool.seekPrecision(current.path, t, true); positionMs = t }; vm.update { it.copy(scrubbingPosMs = null, scrubFineMode = false) } }
+                        onScrubEnd = { vm.state.value.scrubbingPosMs?.let { t -> playerPool.seekPrecision(current.path, t, true); positionMs = t }; vm.update { it.copy(scrubbingPosMs = null, scrubFineMode = false) } },
+                        castButton = {
+                            // Hard-unmount AndroidView (MediaRouteButton) immediately on Hide UI / Lock;
+                            // AnimatedVisibility would let it linger over the QuickChips row.
+                            if (!ui.uiHidden && !ui.isTouchLocked) {
+                                com.localreel.app.feature.cast.CastRouteActionButton()
+                            }
+                        }
                     )
                 }
             }
 
-            ResumePlaybackBanner(ui.resumeBannerMs, !ui.isTouchLocked, { val s = activeRule?.clipStartMs ?: 0L; activeVideo?.let { playerPool.seekPrecision(it.path, s, false) }; positionMs = s; vm.update { it.copy(resumeBannerMs = null) } }, Modifier.align(Alignment.BottomCenter))
+            ResumePlaybackBanner(ui.resumeBannerMs, !ui.isTouchLocked && !ui.uiHidden, { val s = activeRule?.clipStartMs ?: 0L; activeVideo?.let { playerPool.seekPrecision(it.path, s, false) }; positionMs = s; vm.update { it.copy(resumeBannerMs = null) } }, Modifier.align(Alignment.BottomCenter))
             GestureFeedbackLayer(ui.isPaused, ui.pauseBurstVisible, ui.holdSpeed, ui.isSkippingSilence, ui.seekFeedbackSec, ui.scrubbingPosMs, ui.scrubFineMode, ui.previewBitmap, scrubChapterTitle, ui.edgeHudKind, ui.edgeHudValue, dspSettings.volumeBoost, durationMs, ui.subtitleText, subSize, subBox, ui.uiHidden)
-            com.localreel.app.feature.cast.CastRouteActionButton(modifier = Modifier.align(Alignment.TopEnd).padding(top = 96.dp, end = 8.dp))
-            if (castState.isCastingActive) com.localreel.app.feature.cast.CastActiveOverlay(state = castState, canPrev = currentIndex > 0, canNext = currentIndex + 1 in queue.indices, onTogglePlayPause = { app.castController.togglePlayPause() }, onSeekTo = { app.castController.seekTo(it) }, onSeekBy = { app.castController.seekBy(it) }, onPrev = { scope.launch { if (currentIndex > 0) pagerState.animateScrollToPage(currentIndex - 1) } }, onNext = { scope.launch { if (currentIndex + 1 in queue.indices) pagerState.animateScrollToPage(currentIndex + 1) } }, onStopCasting = { app.castController.stopCasting() }, modifier = Modifier.align(Alignment.Center))
-            PlaybackStatsHud(visible = ui.showStatsHud, activePath = activeVideo?.path, playerPool = playerPool, preferSwDecoder = preferSw, routeState = routeState, dsp = effectiveDsp, libassEnabled = libassEnabled, poolEpoch = ui.poolEpoch, onDismiss = { vm.update { it.copy(showStatsHud = false) } }, modifier = Modifier.align(Alignment.TopStart))
-            FrameStepControlsBar(visible = ui.showFrameTools, positionMs = positionMs, frameRate = activePlayer?.videoFormat?.frameRate ?: -1f, capturingScreenshot = capturingShot, onStepBack = { stepActiveFrame(-1) }, onStepForward = { stepActiveFrame(1) }, onCaptureScreenshot = { captureActiveScreenshot() }, onClose = { vm.update { it.copy(showFrameTools = false) } }, modifier = Modifier.align(Alignment.BottomCenter))
+            if (castState.isCastingActive && !ui.uiHidden && !ui.isTouchLocked) com.localreel.app.feature.cast.CastActiveOverlay(state = castState, canPrev = currentIndex > 0, canNext = currentIndex + 1 in queue.indices, onTogglePlayPause = { app.castController.togglePlayPause() }, onSeekTo = { app.castController.seekTo(it) }, onSeekBy = { app.castController.seekBy(it) }, onPrev = { scope.launch { if (currentIndex > 0) pagerState.animateScrollToPage(currentIndex - 1) } }, onNext = { scope.launch { if (currentIndex + 1 in queue.indices) pagerState.animateScrollToPage(currentIndex + 1) } }, onStopCasting = { app.castController.stopCasting() }, modifier = Modifier.align(Alignment.Center))
+            PlaybackStatsHud(visible = ui.showStatsHud && !ui.uiHidden && !ui.isTouchLocked, activePath = activeVideo?.path, playerPool = playerPool, preferSwDecoder = preferSw, routeState = routeState, dsp = effectiveDsp, libassEnabled = libassEnabled, poolEpoch = ui.poolEpoch, onDismiss = { vm.update { it.copy(showStatsHud = false) } }, modifier = Modifier.align(Alignment.TopStart))
+            FrameStepControlsBar(visible = ui.showFrameTools && !ui.uiHidden && !ui.isTouchLocked, positionMs = positionMs, frameRate = activePlayer?.videoFormat?.frameRate ?: -1f, capturingScreenshot = capturingShot, onStepBack = { stepActiveFrame(-1) }, onStepForward = { stepActiveFrame(1) }, onCaptureScreenshot = { captureActiveScreenshot() }, onClose = { vm.update { it.copy(showFrameTools = false) } }, modifier = Modifier.align(Alignment.BottomCenter))
             SnackbarHost(snackbarHost, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 110.dp))
         }
     }
