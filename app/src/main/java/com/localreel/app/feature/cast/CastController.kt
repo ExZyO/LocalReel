@@ -47,7 +47,7 @@ data class CastUiState(
 class CastController(
     context: Context,
     private val scope: CoroutineScope,
-    private val networkServers: NetworkServerStore
+    private val networkServersProvider: () -> NetworkServerStore
 ) {
     private val appCtx = context.applicationContext
     private val httpServer = LocalCastHttpServer()
@@ -77,6 +77,9 @@ class CastController(
 
     fun ensureInitialized() {
         if (remotePlayer != null) return
+        // Cast/GMS singleton init deferred from Application.onCreate to first
+        // feed open; must precede RemoteCastPlayer/MediaRouteButton use.
+        runCatching { androidx.media3.cast.Cast.getSingletonInstance(appCtx).initialize() }
         val built = runCatching { RemoteCastPlayer.Builder(appCtx).build() }.getOrNull() ?: return
         remotePlayer = built
         built.addListener(playerListener)
@@ -199,7 +202,7 @@ class CastController(
             }
             NetworkServerStore.isNetworkPath(path) -> {
                 val parsed = NetworkServerStore.parsePath(path) ?: error("Invalid network path")
-                val server = networkServers.getById(parsed.serverId) ?: error("Saved server not found")
+                val server = networkServersProvider().getById(parsed.serverId) ?: error("Saved server not found")
                 require(server.protocol == NetworkProtocol.WEBDAV) { "SMB shares cannot be cast directly to TV" }
                 require(server.username.isBlank() && server.password.isBlank()) { "Password-protected WebDAV cannot be cast directly" }
                 NetworkMediaClient.buildWebDavUrl(server, parsed.relativePath) to LocalCastHttpServer.guessCastMimeType(video.name)
