@@ -6,7 +6,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,7 +24,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,7 +47,17 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.animation.core.splineBasedDecay
+import androidx.compose.animation.core.tween
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -96,6 +109,42 @@ fun PreampVerticalFader(
     }
 }
 
+/**
+ * The EQ pages live in a HorizontalPager whose nested-scroll connection
+ * pre-consumes horizontal deltas, so a plain horizontalScroll strip inside
+ * it never moves (pager steals the drag / flips page). This connection sits
+ * between the strip's scrollable and the pager: it consumes horizontal
+ * scroll/fling first and applies it to the strip, leaving vertical deltas
+ * for the page's verticalScroll and horizontal deltas at the strip's ends
+ * for the pager (swipe past last band -> next page).
+ */
+@Composable
+private fun Modifier.bandHorizontalNestedScroll(state: ScrollState): Modifier {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val connection = remember(state, scope, density) {
+        val decay = splineBasedDecay<Float>(density)
+        object : NestedScrollConnection {
+            private fun canScroll(deltaX: Float): Boolean =
+                if (deltaX > 0f) state.value > 0 else state.value < state.maxValue
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.x == 0f || !canScroll(available.x)) return Offset.Zero
+                val consumedScroll = state.dispatchRawDelta(-available.x)
+                return Offset(-consumedScroll, 0f)
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (available.x == 0f || !canScroll(available.x)) return Velocity.Zero
+                val distance = decay.calculateTargetValue(0f, -available.x)
+                scope.launch { delay(60); runCatching { state.animateScrollBy(distance, tween(durationMillis = 450)) } }
+                return Velocity(available.x, 0f)
+            }
+        }
+    }
+    return this.nestedScroll(connection)
+}
+
 @Composable
 fun ParametricBandStrip(
     bands: List<ParametricBand>,
@@ -103,10 +152,11 @@ fun ParametricBandStrip(
     onUpdateBand: (Int, ParametricBand) -> Unit,
     onDeleteBand: (Int) -> Unit,
     onAddBand: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    scrollState: ScrollState = rememberScrollState()
 ) {
     Row(
-        modifier = modifier.fillMaxHeight().horizontalScroll(rememberScrollState()),
+        modifier = modifier.fillMaxHeight().bandHorizontalNestedScroll(scrollState).horizontalScroll(scrollState),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         bands.forEachIndexed { idx, band ->
@@ -238,10 +288,11 @@ fun GraphicBandsStrip(
     bandsDb: List<Float>,
     enabled: Boolean,
     onBandChange: (Int, Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    scrollState: ScrollState = rememberScrollState()
 ) {
     Row(
-        modifier = modifier.fillMaxHeight().horizontalScroll(rememberScrollState()),
+        modifier = modifier.fillMaxHeight().bandHorizontalNestedScroll(scrollState).horizontalScroll(scrollState),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         bandsDb.forEachIndexed { idx, db ->

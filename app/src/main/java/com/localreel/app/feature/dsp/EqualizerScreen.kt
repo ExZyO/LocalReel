@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -161,6 +163,9 @@ private fun EqMainPage(
     onSaveAsUserPreset: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
+    // Shared by band strip + curve graph: horizontal drag on the colourful
+    // curve scrolls the bands (Poweramp), instead of flipping the pager.
+    val bandScrollState = rememberScrollState()
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -191,7 +196,7 @@ private fun EqMainPage(
                             cur.copy(eqEnabled = true, presetName = "Custom", parametricBands = list)
                         }
                     },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f), scrollState = bandScrollState
                 )
             } else {
                 GraphicBandsStrip(
@@ -202,7 +207,7 @@ private fun EqMainPage(
                             cur.copy(eqEnabled = true, presetName = "Custom", bandsDb = next)
                         }
                     },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f), scrollState = bandScrollState
                 )
             }
         }
@@ -213,6 +218,12 @@ private fun EqMainPage(
             enabled = dsp.eqEnabled || dsp.toneEnabled,
             bandCurves = bandCurves,
             modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp)
+                .pointerInput(bandScrollState) {
+                    detectHorizontalDragGestures { change, dragAmount ->
+                        change.consume()
+                        bandScrollState.dispatchRawDelta(-dragAmount)
+                    }
+                }
         )
 
         Text(
