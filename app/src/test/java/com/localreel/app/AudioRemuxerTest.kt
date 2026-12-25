@@ -91,4 +91,28 @@ class AudioRemuxerTest {
         val truncated = byteArrayOf(0, 0, 0x10, 0) + "free".toByteArray(Charsets.US_ASCII) + ByteArray(8)
         assertFalse(AudioRemuxer.isMp4Container(fileWithHeader("truncated.mp3", truncated)))
     }
+
+    @Test
+    fun cachedM4aValidationRejectsTruncatedAndRequiresMoov() {
+        fun box(type: String, payload: Int): ByteArray {
+            val size = 8 + payload
+            return byteArrayOf((size shr 24).toByte(), (size shr 16).toByte(), (size shr 8).toByte(), size.toByte()) +
+                type.toByteArray(Charsets.US_ASCII) + ByteArray(payload)
+        }
+        val valid = File(tempFolder.root, "valid.m4a").apply {
+            writeBytes(box("ftyp", 16) + box("mdat", 64) + box("moov", 32))
+        }
+        assertTrue(AudioRemuxer.isValidCachedM4a(valid))
+        // Truncated write: valid ftyp header, mdat runs past EOF, no moov.
+        val truncated = File(tempFolder.root, "truncated.m4a").apply {
+            writeBytes(box("ftyp", 16) + byteArrayOf(0, 0x10, 0, 0) + "mdat".toByteArray(Charsets.US_ASCII) + ByteArray(32))
+        }
+        assertTrue(AudioRemuxer.isMp4Container(truncated))
+        assertFalse(AudioRemuxer.isValidCachedM4a(truncated))
+        // Complete boxes but no moov is not a playable cache entry.
+        val noMoov = File(tempFolder.root, "no_moov.m4a").apply {
+            writeBytes(box("ftyp", 16) + box("mdat", 64))
+        }
+        assertFalse(AudioRemuxer.isValidCachedM4a(noMoov))
+    }
 }
