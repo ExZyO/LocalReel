@@ -54,21 +54,36 @@ internal object AssSubtitleEngine {
             return AssPlayerWiring(
                 handler = null,
                 renderersFactory = baseRenderersFactory,
-                mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+                mediaSourceFactory = createMediaSourceFactory(dataSourceFactory, null)
             )
         }
         val assHandler = AssHandler(AssRenderType.OVERLAY_CANVAS)
-        val parserFactory = AssSubtitleParserFactory(assHandler)
-        val extractorsFactory = DefaultExtractorsFactory()
-            .withAssMkvSupport(parserFactory, assHandler)
-        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
-            .setSubtitleParserFactory(parserFactory)
         val renderersFactory = AssRenderersFactory(assHandler, baseRenderersFactory)
         return AssPlayerWiring(
             handler = assHandler,
             renderersFactory = renderersFactory,
-            mediaSourceFactory = mediaSourceFactory
+            mediaSourceFactory = createMediaSourceFactory(dataSourceFactory, assHandler)
         )
+    }
+
+    /**
+     * Per-source factory for retries that need custom extractor flags (e.g.
+     * Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS for a corrupt edts box),
+     * preserving the player's libass wiring instead of dropping to a plain
+     * DefaultMediaSourceFactory.
+     */
+    fun createMediaSourceFactory(
+        dataSourceFactory: DataSource.Factory,
+        handler: AssHandler?,
+        mp4ExtractorFlags: Int = 0
+    ): MediaSource.Factory {
+        val extractorsFactory = DefaultExtractorsFactory().setMp4ExtractorFlags(mp4ExtractorFlags)
+        if (handler == null) return DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
+        val parserFactory = AssSubtitleParserFactory(handler)
+        return DefaultMediaSourceFactory(
+            dataSourceFactory,
+            extractorsFactory.withAssMkvSupport(parserFactory, handler)
+        ).setSubtitleParserFactory(parserFactory)
     }
 
     fun attachToPlayer(handler: AssHandler?, player: ExoPlayer) {

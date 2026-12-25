@@ -92,6 +92,47 @@ object AudioRemuxer {
     }.getOrDefault(false)
 
     /**
+     * Strict validation for cached remuxed .m4a files: walks all top-level boxes
+     * cleanly to EOF and requires both ftyp and moov (catches truncated writes
+     * whose ftyp header alone would pass isMp4Container).
+     */
+    fun isValidCachedM4a(file: File): Boolean = runCatching {
+        val length = file.length()
+        if (!file.isFile || length < 32L) return false
+        var sawFtyp = false
+        var sawMoov = false
+        RandomAccessFile(file, "r").use { raf ->
+            var offset = 0L
+            var boxes = 0
+            val header = ByteArray(8)
+            while (offset < length && boxes < 64) {
+                if (offset + 8L > length) return@use false
+                raf.seek(offset)
+                raf.readFully(header)
+                val size32 = ((header[0].toLong() and 0xFF) shl 24) or
+                    ((header[1].toLong() and 0xFF) shl 16) or
+                    ((header[2].toLong() and 0xFF) shl 8) or
+                    (header[3].toLong() and 0xFF)
+                val boxType = String(header, 4, 4, Charsets.US_ASCII)
+                val boxSize = when (size32) {
+                    1L -> {
+                        if (offset + 16L > length) return@use false
+                        raf.readLong()
+                    }
+                    0L -> length - offset
+                    else -> size32
+                }
+                if (boxSize < 8L || offset + boxSize > length) return@use false
+                if (boxType == "ftyp" && boxSize in 16..512) sawFtyp = true
+                if (boxType == "moov" && boxSize > 16L) sawMoov = true
+                offset += boxSize
+                boxes++
+            }
+            offset == length && sawFtyp && sawMoov
+        }
+    }.getOrDefault(false)
+
+    /**
      * Audio-extension file (excluding genuine .m4a) whose header is an MP4 container.
      * Prefer calling [shouldRemuxProactivelyAsync] from main-thread callers.
      */
@@ -152,7 +193,7 @@ object AudioRemuxer {
             if (out.isFile && out.length() > 0L) {
                 // Never trust a cache entry blindly: a truncated/bad .m4a
                 // left by an older build would source-error on every play.
-                if (isMp4Container(out)) return@withContext out
+                if (isValidCachedM4a(out)) return@withContext out
                 out.delete()
             }
 
@@ -182,7 +223,7 @@ object AudioRemuxer {
                     val channels = audioFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                     MediaFormat.createAudioFormat(mime, rate, channels).apply {
                         for (key in listOf("csd-0", "csd-1", "csd-2")) {
-                            audioFormat.getByteBuffer(key)?.let { setByteBuffer(key, it) }
+                            audioFormat.getByteBuffer(key)?.duplicate()?.let { setByteBuffer(key, it) }
                         }
                         if (audioFormat.containsKey(MediaFormat.KEY_BIT_RATE)) {
                             setInteger(MediaFormat.KEY_BIT_RATE, audioFormat.getInteger(MediaFormat.KEY_BIT_RATE))
