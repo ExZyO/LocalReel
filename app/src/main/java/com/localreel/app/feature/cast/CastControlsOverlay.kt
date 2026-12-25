@@ -27,10 +27,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,7 +54,11 @@ import com.localreel.app.core.util.Formatters
 @OptIn(UnstableApi::class)
 @Composable
 fun CastRouteActionButton(modifier: Modifier = Modifier) {
-    MediaRouteButton(modifier = modifier)
+    // MediaRouteButton tints from LocalContentColor (black by default here);
+    // force white to match the other HUD icons over video.
+    CompositionLocalProvider(LocalContentColor provides Color.White) {
+        MediaRouteButton(modifier = modifier)
+    }
 }
 
 /**
