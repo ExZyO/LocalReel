@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,8 +48,17 @@ import kotlinx.collections.immutable.ImmutableList
 
 @Composable
 fun RenameItemDialog(title: String, currentName: String, isFolder: Boolean = false, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    // Autofocus with the whole name selected + keyboard up, so tapping
+    // Rename (or the player title) is immediately typeable.
     var text by remember(currentName, isFolder) {
-        mutableStateOf(if (isFolder) currentName else Formatters.stripExtension(currentName))
+        val initial = if (isFolder) currentName else Formatters.stripExtension(currentName)
+        mutableStateOf(TextFieldValue(initial, selection = TextRange(0, initial.length)))
+    }
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+        keyboard?.show()
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -51,11 +66,11 @@ fun RenameItemDialog(title: String, currentName: String, isFolder: Boolean = fal
         title = { Text(title, color = ReelColors.TextPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, label = { Text(if (isFolder) "Folder name" else "File name") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, label = { Text(if (isFolder) "Folder name" else "File name") }, modifier = Modifier.fillMaxWidth().focusRequester(focusRequester))
                 if (!isFolder) Text("Extension is preserved automatically if omitted.", color = ReelColors.TextSecondary, fontSize = 12.sp)
             }
         },
-        confirmButton = { TextButton(onClick = { if (text.isNotBlank()) onConfirm(text.trim()) }, enabled = text.isNotBlank()) { Text("Rename", color = ReelColors.Accent) } },
+        confirmButton = { TextButton(onClick = { if (text.text.isNotBlank()) onConfirm(text.text.trim()) }, enabled = text.text.isNotBlank()) { Text("Rename", color = ReelColors.Accent) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = ReelColors.TextSecondary) } }
     )
 }

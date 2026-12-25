@@ -22,12 +22,18 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -83,12 +89,19 @@ fun AddToPlaylistSheet(
 
 @Composable
 fun CreatePlaylistDialog(title: String = "Create Playlist", initialName: String = "", onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
-    var text by remember(initialName) { mutableStateOf(initialName) }
+    // Same autofocus + keyboard + select-all as Rename (rename playlist).
+    var text by remember(initialName) { mutableStateOf(TextFieldValue(initialName, selection = TextRange(0, initialName.length))) }
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+        keyboard?.show()
+    }
     AlertDialog(
         onDismissRequest = onDismiss, containerColor = ReelColors.SurfaceElevated,
         title = { Text(title, color = ReelColors.TextPrimary) },
-        text = { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, label = { Text("Playlist name") }, modifier = Modifier.fillMaxWidth()) },
-        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onConfirm(text.trim()) }) { Text("Save", color = ReelColors.Accent, fontWeight = FontWeight.Bold) } },
+        text = { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, label = { Text("Playlist name") }, modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)) },
+        confirmButton = { TextButton(enabled = text.text.isNotBlank(), onClick = { onConfirm(text.text.trim()) }) { Text("Save", color = ReelColors.Accent, fontWeight = FontWeight.Bold) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = ReelColors.TextSecondary) } }
     )
 }
