@@ -190,7 +190,7 @@ fun BrowserScreen(
                 transitionSpec = { (fadeIn(ReelTransitions.springSpec) + scaleIn(ReelTransitions.springSpec, initialScale = 0.86f)) togetherWith (fadeOut(ReelTransitions.settleSpec) + scaleOut(ReelTransitions.settleSpec, targetScale = 1.10f)) }
             ) { tab ->
                 when (tab) {
-                    MainTab.EQUALIZER -> EqualizerScreen(viewModel.prefs, routeState, { importPicker.launch(arrayOf("*/*")) }, viewModel::emitToast, bottomPadding = bottomDockHeight)
+                    MainTab.EQUALIZER -> EqualizerScreen(viewModel.prefs, routeState, { importPicker.launch(arrayOf("*/*")) }, viewModel::emitToast, bottomDockPadding = bottomDockHeight)
                     MainTab.SETTINGS -> SettingsUpdateScreen(viewModel.prefs, viewModel.playbackRules, { showManageFolders = true }, viewModel::triggerRescan, { importPicker.launch(arrayOf("*/*")) }, viewModel::emitToast, onTrashFiles = { paths -> val m = viewModel.trashVault.moveToTrash(paths); if (m.isNotEmpty()) { viewModel.triggerRescan(silent = true); viewModel.emitToast("Moved ${m.size} file(s) to Trash") }; m.size })
                     MainTab.LIBRARY, MainTab.SEARCH -> {
                         Box(modifier = Modifier.fillMaxSize()) {
