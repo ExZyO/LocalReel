@@ -1,0 +1,7 @@
+Lcom/localreel/app/LocalReelApp;
+Lcom/localreel/app/MainActivity;
+Lcom/localreel/app/MainActivityKt;
+Lcom/localreel/app/data/prefs/AppPrefs;
+Lcom/localreel/app/feature/browser/BrowserScreenKt;
+Lcom/localreel/app/feature/browser/BrowserViewModel;
+Lcom/localreel/app/core/ui/ThemeKt;
