@@ -18,6 +18,7 @@ newpipeExtractor = "v0.27.2"
 desugarJdkLibsNio = "2.1.5"
 assMedia = "0.5.1"
 smbj = "0.15.0"
+profileinstaller = "1.4.1"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -43,6 +44,7 @@ newpipe-extractor = { module = "com.github.teamnewpipe:NewPipeExtractor", versio
 desugar-jdk-libs-nio = { module = "com.android.tools:desugar_jdk_libs_nio", version.ref = "desugarJdkLibsNio" }
 ass-media = { module = "io.github.peerless2012:ass-media", version.ref = "assMedia" }
 smbj = { module = "com.hierynomus:smbj", version.ref = "smbj" }
+androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
 
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-video = { module = "io.coil-kt.coil3:coil-video", version.ref = "coil" }
