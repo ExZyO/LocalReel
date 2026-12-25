@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,6 +68,11 @@ fun EqualizerScreen(
     onRequestImportFile: () -> Unit = {},
     onNotify: (String) -> Unit = {},
     modifier: Modifier = Modifier,
+    // Clearance for an overlaying bottom dock, applied INSIDE each page's
+    // scroll content (not the outer column) so the pager viewport stays
+    // edge-to-edge and content scrolls under the dock instead of ending
+    // in a black gap above it. 0 in the player sheet, where no dock overlays.
+    bottomPadding: Dp = 0.dp,
     activeTrackPath: String? = null,
     trackEqStore: PerTrackEqStore? = null
 ) {
@@ -81,7 +87,7 @@ fun EqualizerScreen(
 
     val curveDb = remember(dsp) { EqCurveMath.evaluateDsp(dsp) }
 
-    Column(modifier = modifier.fillMaxSize().background(ReelColors.Background).padding(bottom = 136.dp)) {
+    Column(modifier = modifier.fillMaxSize().background(ReelColors.Background)) {
         Row(
             modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 24.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -107,7 +113,7 @@ fun EqualizerScreen(
             Box(modifier = Modifier.fillMaxSize().reelPagerTransform { (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction }) {
             when (page) {
                 0 -> EqMainPage(
-                    dsp = dsp, curveDb = curveDb, prefs = prefs,
+                    dsp = dsp, curveDb = curveDb, prefs = prefs, bottomPadding = bottomPadding,
                     onOpenPresets = { showPresets = true },
                     onSaveAsUserPreset = {
                         val name = if (dsp.presetName == "Flat" || dsp.presetName == "Custom") "Custom ${userPresets.size + 1}" else dsp.presetName
@@ -115,9 +121,9 @@ fun EqualizerScreen(
                         onNotify("Saved preset \"$name\"")
                     }
                 )
-                1 -> VolumeBalancePage(dsp = dsp, prefs = prefs)
+                1 -> VolumeBalancePage(dsp = dsp, prefs = prefs, bottomPadding = bottomPadding)
                 2 -> DynamicsImportPage(
-                    dsp = dsp, perDevice = perDevice, routeState = routeState, prefs = prefs,
+                    dsp = dsp, perDevice = perDevice, routeState = routeState, prefs = prefs, bottomPadding = bottomPadding,
                     onImportClick = onRequestImportFile,
                     onExportEqJson = {
                         scope.launch {
@@ -160,14 +166,15 @@ private fun EqMainPage(
     curveDb: FloatArray,
     prefs: AppPrefs,
     onOpenPresets: () -> Unit,
-    onSaveAsUserPreset: () -> Unit
+    onSaveAsUserPreset: () -> Unit,
+    bottomPadding: Dp = 0.dp
 ) {
     var showMenu by remember { mutableStateOf(false) }
     // Shared by band strip + curve graph: horizontal drag on the colourful
     // curve scrolls the bands (Poweramp), instead of flipping the pager.
     val bandScrollState = rememberScrollState()
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 2.dp + bottomPadding),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth().height(436.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
