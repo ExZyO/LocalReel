@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -164,7 +165,7 @@ class MainActivity : ComponentActivity() {
         if (!feedOpen) return false
         val app = application as LocalReelApp
         val video = app.currentPlayingVideo.value ?: return false
-        val player = app.playerPool.getBoundPlayer(video.path) ?: return false
+        val player = app.playerPoolIfCreated?.getBoundPlayer(video.path) ?: return false
         if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED || player.playerError != null) return false
         val hasVideo = (player.videoSize.width > 0 && player.videoSize.height > 0) ||
             player.currentTracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_VIDEO)
@@ -180,7 +181,7 @@ class MainActivity : ComponentActivity() {
         if (!canEnterPip(requirePlaying)) return
         val app = application as LocalReelApp
         val livePlaying = app.currentPlayingVideo.value
-            ?.let { app.playerPool.getBoundPlayer(it.path)?.isPlaying } == true
+            ?.let { app.playerPoolIfCreated?.getBoundPlayer(it.path)?.isPlaying } == true
         pipPlaying = livePlaying
         runCatching { enterPictureInPictureMode(buildPipParams(livePlaying, w, h)) }
     }
@@ -204,7 +205,7 @@ private fun LocalReelRoot(
     val playerReveal = remember { Animatable(0f) }
 
     val nowPlayingVideo by app.currentPlayingVideo.collectAsStateWithLifecycle(); val isPlayingNow by app.isActivePlaying.collectAsStateWithLifecycle()
-    val savedSession by app.activeSession.collectAsStateWithLifecycle(); val routeState by app.audioOutputMonitor.routeState.collectAsStateWithLifecycle()
+    val savedSession by app.activeSession.collectAsStateWithLifecycle(); val routeState by app.routeState.collectAsStateWithLifecycle()
     val availableUpdate by app.availableUpdate.collectAsStateWithLifecycle(); var dismissedUpdateTag by remember { mutableStateOf<String?>(null) }
     val installedVersion = remember { StorageAccess.getInstalledVersion(context) }
 
@@ -246,8 +247,10 @@ private fun LocalReelRoot(
 
     if (!hasAccess) { PermissionGateScreen { context.startActivity(StorageAccess.buildManageAllFilesIntent(context)) }; return }
 
-    val browserVm: BrowserViewModel = viewModel(factory = remember(app) { BrowserViewModel.Factory(app.repository, app.trashVault, app.playbackRules, app.playlists, app.prefs, app.networkServers) })
+    val browserVm: BrowserViewModel = viewModel(factory = remember(app) { BrowserViewModel.Factory(app.repository, app.trashVault, app.playbackRules, app.playlists, app.prefs) { app.networkServers } })
     LaunchedEffect(Unit) { if (app.prefs.rootFolders.value.isNotEmpty()) browserVm.triggerRescan(silent = true); app.checkForUpdateSilently() }
+    // Audio-route/DSP sync starts only after first frames are presented.
+    LaunchedEffect(Unit) { withFrameNanos { }; withFrameNanos { }; app.ensureDeferredSyncStarted() }
 
     // Dual-layer Poweramp live stack: Browser stays mounted underneath during interactive 1:1 transitions!
     val reveal = playerReveal.value.coerceIn(0f, 1f)
