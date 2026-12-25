@@ -68,7 +68,7 @@ fun VerticalFeedScreen(
     val isLandscapeNow = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     val vm: PlayerViewModel = viewModel()
-    LaunchedEffect(request) { vm.bindSession(request) }
+    LaunchedEffect(request) { app.ensureDeferredSyncStarted(); vm.bindSession(request) }
     val ui by vm.state.collectAsStateWithLifecycle()
     val queue = if (vm.isBoundTo(request)) vm.queue else remember(request) { request.videos.toMutableList() }
 
@@ -81,7 +81,7 @@ fun VerticalFeedScreen(
     val libassEnabled by prefs.libassSubtitles.collectAsStateWithLifecycle()
     val trackEqAssignments by app.trackEq.assignments.collectAsStateWithLifecycle()
     val castState by app.castController.state.collectAsStateWithLifecycle()
-    val dspSettings by prefs.dspSettings.collectAsStateWithLifecycle(); val routeState by app.audioOutputMonitor.routeState.collectAsStateWithLifecycle()
+    val dspSettings by prefs.dspSettings.collectAsStateWithLifecycle(); val routeState by app.routeState.collectAsStateWithLifecycle()
     val subSize by prefs.subtitleSizeSp.collectAsStateWithLifecycle(); val subBox by prefs.subtitleBox.collectAsStateWithLifecycle()
     val externalSkipToken by app.externalSkipToken.collectAsStateWithLifecycle(); val externalPlayToken by app.externalPlayToggleToken.collectAsStateWithLifecycle()
 

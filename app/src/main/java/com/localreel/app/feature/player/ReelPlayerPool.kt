@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 @OptIn(UnstableApi::class)
-class ReelPlayerPool(private val context: Context, private val networkServers: com.localreel.app.feature.network.NetworkServerStore? = null) {
+class ReelPlayerPool(private val context: Context, private val networkServersProvider: (() -> com.localreel.app.feature.network.NetworkServerStore)? = null) {
 
     private val boundPlayers = mutableStateMapOf<String, ExoPlayer>()
     private val idlePlayers = ArrayDeque<ExoPlayer>(MAX_PLAYERS)
@@ -55,7 +55,7 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
     private val terminalErrorPaths = HashSet<String>(4)
     private val ignoreEditListPaths = HashSet<String>(4)
     private var activeShouldPlay = false
-    private val vaultDataSourceFactory by lazy { val v = VaultAwareDataSourceFactory(context.applicationContext); networkServers?.let { com.localreel.app.feature.network.NetworkAwareDataSourceFactory(it, v) } ?: v }
+    private val vaultDataSourceFactory by lazy { val v = VaultAwareDataSourceFactory(context.applicationContext); networkServersProvider?.let { com.localreel.app.feature.network.NetworkAwareDataSourceFactory(it, v) } ?: v }
     private val assHandlers = HashMap<ExoPlayer, AssHandler>(MAX_PLAYERS); private var libassEnabled: Boolean = true
     private var preferSoftware: Boolean = false
     private var released = false
