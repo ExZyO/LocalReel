@@ -73,4 +73,22 @@ class AudioRemuxerTest {
         AudioRemuxer.pruneCacheIfNeeded(dir, maxBytes = 150L, keep = f3)
         assertFalse(f1.exists()); assertFalse(f2.exists()); assertTrue(f3.exists())
     }
+
+    @Test
+    fun detectsMp4WithBoxesBeforeFtypAndLargesize() {
+        val ftyp = byteArrayOf(0, 0, 0, 24) + "ftypisom".toByteArray(Charsets.US_ASCII) + ByteArray(16)
+        // free box before ftyp (some muxers emit this)
+        val freeFirst = byteArrayOf(0, 0, 0, 16) + "free".toByteArray(Charsets.US_ASCII) + ByteArray(8) + ftyp
+        assertTrue(AudioRemuxer.isMp4Container(fileWithHeader("free_first.mp3", freeFirst)))
+        // moov first, no ftyp at all
+        val moovFirst = byteArrayOf(0, 0, 0, 16) + "moov".toByteArray(Charsets.US_ASCII) + ByteArray(8)
+        assertTrue(AudioRemuxer.isMp4Container(fileWithHeader("moov_first.mp3", moovFirst)))
+        // largesize mdat box (size==1, 64-bit size follows)
+        val largesize = byteArrayOf(0, 0, 0, 1) + "mdat".toByteArray(Charsets.US_ASCII) +
+            byteArrayOf(0, 0, 0, 0, 0, 0, 0, 32) + ByteArray(16)
+        assertTrue(AudioRemuxer.isMp4Container(fileWithHeader("largesize.mp3", largesize)))
+        // box size running past EOF is not a container
+        val truncated = byteArrayOf(0, 0, 0x10, 0) + "free".toByteArray(Charsets.US_ASCII) + ByteArray(8)
+        assertFalse(AudioRemuxer.isMp4Container(fileWithHeader("truncated.mp3", truncated)))
+    }
 }
