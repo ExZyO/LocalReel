@@ -49,6 +49,7 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
     private val remuxedPaths = HashMap<String, String>(4) // original path -> cached .m4a
     private val remuxAttemptedPaths = HashSet<String>(4)
     private val remuxFailedPaths = HashSet<String>(4)
+    private val remuxCacheRetryPaths = HashSet<String>(4)
     private val vaultDataSourceFactory by lazy { val v = VaultAwareDataSourceFactory(context.applicationContext); networkServers?.let { com.localreel.app.feature.network.NetworkAwareDataSourceFactory(it, v) } ?: v }
     private val assHandlers = HashMap<ExoPlayer, AssHandler>(MAX_PLAYERS); private var libassEnabled: Boolean = true
     private var preferSoftware: Boolean = false
@@ -80,14 +81,24 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
             val player = activeListenerPlayer
             if (path != null) {
                 val cached = remuxedPaths[path]
-                if (cached != null && !File(cached).isFile) {
-                    remuxedPaths.remove(path); remuxAttemptedPaths.remove(path)
+                if (cached != null) {
+                    // The remuxed .m4a itself source-errored (or vanished).
+                    // Delete it so it cannot poison every future play, and
+                    // allow exactly one fresh remux below.
+                    runCatching { File(cached).delete() }
+                    remuxedPaths.remove(path)
+                    if (remuxCacheRetryPaths.add(path)) remuxAttemptedPaths.remove(path)
                 }
             }
             if (path != null && player != null && YouTubeStreamEngine.isYouTubePath(path) && retriedPaths.add(path)) {
                 YouTubeStreamEngine.invalidateCache(path)
                 preparePlayerForPath(player, path, player.currentPosition.coerceAtLeast(0L), forceRefresh = true)
-            } else if (path != null && player != null && AudioRemuxer.isLocalPath(path) && AudioRemuxer.isAudioExtension(path) && path !in remuxedPaths && remuxAttemptedPaths.add(path)) {
+            } else if (path != null && player != null && AudioRemuxer.isLocalPath(path) && (AudioRemuxer.isAudioExtension(path) || path in audioOnlyPaths) && path !in remuxedPaths && remuxAttemptedPaths.add(path)) {
+                // Audio-extension files remux on first error. Video files
+                // (e.g. COTE S4.mp4, whose corrupt edts OOMs Mp4Extractor
+                // even with the video track disabled) reach here on their
+                // second error, after the audio-only retry below failed:
+                // extract just the audio track instead of source-erroring.
                 val wasPlaying = player.playWhenReady
                 val pos = player.currentPosition.coerceAtLeast(0L)
                 resolveJobs.remove(path)?.cancel()
@@ -133,7 +144,7 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
         val staleKeys = boundPlayers.keys.filterNot { it in windowPaths }
         for (key in staleKeys) {
             resolveJobs.remove(key)?.cancel()
-            retriedPaths.remove(key); remuxFailedPaths.remove(key); remuxAttemptedPaths.remove(key)
+            retriedPaths.remove(key); remuxFailedPaths.remove(key); remuxAttemptedPaths.remove(key); remuxCacheRetryPaths.remove(key)
             boundPlayers.remove(key)?.let { recycle(it) }
         }
 
@@ -147,6 +158,15 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
                 activeBoundPath = path; activeMuted = isMuted; activeDsp = dspSettings
                 attachActiveListener(player)
                 if (remuxFailedPaths.remove(path)) onStreamError?.invoke("Could not extract audio from this file")
+                // A neighbour preload can error before the active listener
+                // is attached; ExoPlayer then sits in its error state and
+                // playWhenReady alone never retries. Re-prepare once now
+                // that errors are observed (guarded so a final, already
+                // handled error does not loop on every syncWindow).
+                if (player.playerError != null && resolveJobs[path] == null &&
+                    (path !in remuxAttemptedPaths || path in remuxedPaths)) {
+                    preparePlayerForPath(player, path, player.currentPosition.coerceAtLeast(0L))
+                }
                 player.volume = if (isMuted) 0f else 1f
                 if (kotlin.math.abs(player.playbackParameters.speed - playbackSpeed) > 0.01f || kotlin.math.abs(player.playbackParameters.pitch - (if (pitchFollowsSpeed) (1f + (playbackSpeed - 1f) * pitchAmount) else 1f)) > 0.01f) applySpeed(player, playbackSpeed)
                 if (shouldPlayActive && player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
@@ -208,7 +228,7 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
     fun setVideoTrackEnabled(enabled: Boolean) { boundPlayers.forEach { (path, p) -> p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, !enabled || path in audioOnlyPaths || AudioRemuxer.isAudioExtension(path)).build() } }
     fun trimToActive() { val keep = activeBoundPath; boundPlayers.keys.filter { it != keep }.forEach { k -> resolveJobs.remove(k)?.cancel(); boundPlayers.remove(k)?.let { recycle(it) } } }
 
-    fun remapPath(oldPath: String, newPath: String): Boolean { if (audioOnlyPaths.remove(oldPath)) audioOnlyPaths.add(newPath); remuxedPaths.remove(oldPath)?.let { remuxedPaths[newPath] = it }; if (remuxAttemptedPaths.remove(oldPath)) remuxAttemptedPaths.add(newPath); if (remuxFailedPaths.remove(oldPath)) remuxFailedPaths.add(newPath)
+    fun remapPath(oldPath: String, newPath: String): Boolean { if (audioOnlyPaths.remove(oldPath)) audioOnlyPaths.add(newPath); remuxedPaths.remove(oldPath)?.let { remuxedPaths[newPath] = it }; if (remuxAttemptedPaths.remove(oldPath)) remuxAttemptedPaths.add(newPath); if (remuxFailedPaths.remove(oldPath)) remuxFailedPaths.add(newPath); if (remuxCacheRetryPaths.remove(oldPath)) remuxCacheRetryPaths.add(newPath)
         if (oldPath == newPath) return true
         val player = boundPlayers.remove(oldPath) ?: return false
         boundPlayers[newPath] = player
@@ -217,7 +237,7 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
     }
 
     fun evict(path: String): Long {
-        resolveJobs.remove(path)?.cancel(); retriedPaths.remove(path); remuxFailedPaths.remove(path); remuxAttemptedPaths.remove(path)
+        resolveJobs.remove(path)?.cancel(); retriedPaths.remove(path); remuxFailedPaths.remove(path); remuxAttemptedPaths.remove(path); remuxCacheRetryPaths.remove(path)
         val player = boundPlayers.remove(path) ?: return 0L
         val pos = player.currentPosition.coerceAtLeast(0L)
         recycle(player)
@@ -226,7 +246,7 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
 
     fun releaseAll() {
         released = true; activeBoundPath = null
-        resolveJobs.values.forEach { it.cancel() }; resolveJobs.clear(); retriedPaths.clear(); audioOnlyPaths.clear(); remuxedPaths.clear(); remuxAttemptedPaths.clear(); remuxFailedPaths.clear()
+        resolveJobs.values.forEach { it.cancel() }; resolveJobs.clear(); retriedPaths.clear(); audioOnlyPaths.clear(); remuxedPaths.clear(); remuxAttemptedPaths.clear(); remuxFailedPaths.clear(); remuxCacheRetryPaths.clear()
         attachActiveListener(null)
         boundPlayers.values.forEach { runCatching { it.release() } }; boundPlayers.clear()
         while (idlePlayers.isNotEmpty()) runCatching { idlePlayers.removeFirst().release() }
@@ -316,6 +336,9 @@ class ReelPlayerPool(private val context: Context, private val networkServers: c
                     return
                 }
                 remuxedPaths.remove(path); remuxAttemptedPaths.remove(path)
+            }
+            if (AudioRemuxer.isMisnamedAudioCandidate(path) && path in remuxAttemptedPaths && resolveJobs[path] != null) {
+                return // remux already in flight; its job prepares the player
             }
             if (AudioRemuxer.isMisnamedAudioCandidate(path) && path !in remuxAttemptedPaths) {
                 resolveJobs.remove(path)?.cancel()

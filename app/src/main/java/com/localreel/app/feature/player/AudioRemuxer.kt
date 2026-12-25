@@ -50,18 +50,44 @@ object AudioRemuxer {
     fun isMisnamedAudioCandidate(path: String): Boolean =
         isLocalPath(path) && path.substringAfterLast('.', "").lowercase() in MISNAMED_PROACTIVE_EXTS
 
-    /** True if the file starts with a valid MP4-family ftyp/styp box header. */
+    /**
+     * True if the file is an MP4-family container. Walks the first few
+     * top-level boxes instead of requiring ftyp first: some muxers emit
+     * free/skip/wide (or even mdat/moov) before ftyp, and largesize
+     * (size==1) boxes are legal. Requiring ftyp at offset 0 missed those
+     * files, so they were handed to Mp4Extractor and died in parseEdts.
+     */
     fun isMp4Container(file: File): Boolean = runCatching {
-        if (!file.isFile || file.length() < 16L) return false
+        val length = file.length()
+        if (!file.isFile || length < 16L) return false
+        val knownBoxes = setOf("ftyp", "styp", "free", "skip", "wide", "mdat", "moov", "pnot", "uuid", "sidx", "moof")
         RandomAccessFile(file, "r").use { raf ->
-            val header = ByteArray(12)
-            raf.readFully(header)
-            val boxSize = ((header[0].toInt() and 0xFF) shl 24) or
-                ((header[1].toInt() and 0xFF) shl 16) or
-                ((header[2].toInt() and 0xFF) shl 8) or
-                (header[3].toInt() and 0xFF)
-            val boxType = String(header, 4, 4, Charsets.US_ASCII)
-            (boxType == "ftyp" || boxType == "styp") && boxSize in 16..512
+            var offset = 0L
+            repeat(16) {
+                if (offset + 8L > length) return@use false
+                raf.seek(offset)
+                val header = ByteArray(8)
+                raf.readFully(header)
+                val size32 = ((header[0].toLong() and 0xFF) shl 24) or
+                    ((header[1].toLong() and 0xFF) shl 16) or
+                    ((header[2].toLong() and 0xFF) shl 8) or
+                    (header[3].toLong() and 0xFF)
+                val boxType = String(header, 4, 4, Charsets.US_ASCII)
+                if (boxType !in knownBoxes) return@use false
+                val boxSize = when (size32) {
+                    1L -> { // 64-bit largesize follows the type
+                        if (offset + 16L > length) return@use false
+                        raf.readLong()
+                    }
+                    0L -> length - offset // box extends to EOF
+                    else -> size32
+                }
+                if (boxSize < 8L || offset + boxSize > length) return@use false
+                if (boxType == "ftyp" || boxType == "styp") return@use boxSize in 16..512
+                if (boxType == "moov" || boxType == "mdat" || boxType == "moof") return@use true
+                offset += boxSize
+            }
+            false
         }
     }.getOrDefault(false)
 
@@ -123,7 +149,12 @@ object AudioRemuxer {
             if (!source.isFile) return@withContext null
             val dir = File(cacheDir, "remux").apply { mkdirs() }
             val out = File(dir, cacheFileName(path, source.length(), source.lastModified()))
-            if (out.isFile && out.length() > 0L) return@withContext out
+            if (out.isFile && out.length() > 0L) {
+                // Never trust a cache entry blindly: a truncated/bad .m4a
+                // left by an older build would source-error on every play.
+                if (isMp4Container(out)) return@withContext out
+                out.delete()
+            }
 
             val tmp = File(dir, "${out.name}.${System.nanoTime()}.tmp")
             val extractor = MediaExtractor()
@@ -142,12 +173,35 @@ object AudioRemuxer {
 
                 extractor.selectTrack(audioTrack)
                 muxer = MediaMuxer(tmp.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-                val muxTrack = muxer.addTrack(audioFormat)
+                // MediaMuxer rejects some extractor format keys (duration,
+                // rotation, language, ...); hand it a clean audio format
+                // carrying only what the muxer needs, incl. codec config.
+                val muxFormat = runCatching {
+                    val mime = audioFormat.getString(MediaFormat.KEY_MIME)!!
+                    val rate = audioFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    val channels = audioFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    MediaFormat.createAudioFormat(mime, rate, channels).apply {
+                        for (key in listOf("csd-0", "csd-1", "csd-2")) {
+                            audioFormat.getByteBuffer(key)?.let { setByteBuffer(key, it) }
+                        }
+                        if (audioFormat.containsKey(MediaFormat.KEY_BIT_RATE)) {
+                            setInteger(MediaFormat.KEY_BIT_RATE, audioFormat.getInteger(MediaFormat.KEY_BIT_RATE))
+                        }
+                        if (audioFormat.containsKey(MediaFormat.KEY_AAC_PROFILE)) {
+                            setInteger(MediaFormat.KEY_AAC_PROFILE, audioFormat.getInteger(MediaFormat.KEY_AAC_PROFILE))
+                        }
+                        if (audioFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, audioFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
+                        }
+                    }
+                }.getOrDefault(audioFormat)
+                val muxTrack = muxer.addTrack(muxFormat)
                 muxer.start()
 
                 val sampleRate = runCatching { audioFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE) }.getOrDefault(0)
                 val frameDurUs = if (sampleRate > 0) 1024L * 1_000_000L / sampleRate else 21_333L
-                val buffer = ByteBuffer.allocate(SAMPLE_BUF_BYTES)
+                val maxInput = runCatching { audioFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) }.getOrDefault(0)
+                val buffer = ByteBuffer.allocate(maxOf(SAMPLE_BUF_BYTES, maxInput))
                 val info = MediaCodec.BufferInfo()
                 var lastPtsUs = 0L
                 var wroteAny = false
