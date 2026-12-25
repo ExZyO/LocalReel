@@ -181,6 +181,7 @@ fun FeedOverlayHud(
             ) {
                 QuickChip(Icons.Rounded.Headphones, "BG Play", backgroundPlay, onToggleBackgroundPlay)
                 QuickChip(Icons.Rounded.Speed, String.format(Locale.US, "%.2gx", playbackSpeed), playbackSpeed != 1f, onOpenSpeed)
+                QuickChip(if (loopEnabled) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, if (loopEnabled) "Loop" else "Next", loopEnabled, onToggleLoop)
                 QuickChip(Icons.Rounded.GraphicEq, "Skip Sil.", skipSilence, onToggleSkipSilence)
                 QuickChip(Icons.Rounded.Equalizer, "EQ/DSP", false, onOpenEq)
                 QuickChip(Icons.Rounded.CameraAlt, "Lyrics", false, onOpenLyrics)
@@ -189,7 +190,6 @@ fun FeedOverlayHud(
                 QuickChip(Icons.Rounded.ContentCut, "Trim/GIF", false, onOpenTrimExport)
                 QuickChip(Icons.Rounded.CameraAlt, "Snap", false, onScreenshot)
                 if (chapterCount > 0) QuickChip(Icons.AutoMirrored.Rounded.List, "Ch ($chapterCount)", false, onOpenChapters)
-                QuickChip(if (loopEnabled) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, if (loopEnabled) "Loop" else "Next", loopEnabled, onToggleLoop)
                 QuickChip(Icons.Rounded.Bookmark, "Bookmark", false, onOpenBookmarks)
                 QuickChip(Icons.Rounded.Repeat, abLabel ?: "A-B", abLabel != null, onCycleAbRepeat)
                 QuickChip(Icons.Rounded.Bedtime, sleepMinutesLeft?.let { "${it}m" } ?: "Sleep", sleepMinutesLeft != null, onOpenSleepTimer)
