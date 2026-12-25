@@ -72,8 +72,11 @@ class BrowserViewModel(
     val playbackRules: PlaybackRuleStore,
     val playlistRepo: PlaylistRepository,
     val prefs: AppPrefs,
-    val networkServers: com.localreel.app.feature.network.NetworkServerStore? = null
+    private val networkServersProvider: (() -> com.localreel.app.feature.network.NetworkServerStore)? = null
 ) : ViewModel() {
+
+    /** Resolved on first access (network sheet), not at cold composition. */
+    val networkServers: com.localreel.app.feature.network.NetworkServerStore? get() = networkServersProvider?.invoke()
 
     private val currentDirFlow = MutableStateFlow(resolveInitialDir(prefs)); private val categoryFlow = MutableStateFlow(LibraryCategory.FOLDERS)
     private val libraryHomeFlow = MutableStateFlow(false); private val searchQueryFlow = MutableStateFlow(""); private val shuffleSeedFlow = MutableStateFlow(System.currentTimeMillis()); private val activePlaylistIdFlow = MutableStateFlow<Long?>(null)
@@ -302,9 +305,9 @@ class BrowserViewModel(
     private data class ExtraTuple(val trash: List<TrashItem>, val vault: List<VaultItem>, val playlists: List<CustomPlaylistItem>, val activePlId: Long?)
     private data class ViewTuple(val viewMode: BrowserViewMode, val layoutMode: LayoutMode, val cols: Int, val sort: SortOption, val desc: Boolean, val showExt: Boolean, val showDur: Boolean)
 
-    class Factory(private val repository: VideoRepository, private val trashVault: TrashVaultRepository, private val playbackRules: PlaybackRuleStore, private val playlists: PlaylistRepository, private val prefs: AppPrefs, private val networkServers: com.localreel.app.feature.network.NetworkServerStore? = null) : ViewModelProvider.Factory {
+    class Factory(private val repository: VideoRepository, private val trashVault: TrashVaultRepository, private val playbackRules: PlaybackRuleStore, private val playlists: PlaylistRepository, private val prefs: AppPrefs, private val networkServersProvider: (() -> com.localreel.app.feature.network.NetworkServerStore)? = null) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = BrowserViewModel(repository, trashVault, playbackRules, playlists, prefs, networkServers) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = BrowserViewModel(repository, trashVault, playbackRules, playlists, prefs, networkServersProvider) as T
     }
 
     private companion object {
