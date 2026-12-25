@@ -65,7 +65,7 @@ private val BoostCyan = Color(0xFF14D9FF)
 private val BoostAmber = Color(0xFFFFB020)
 
 @Composable
-fun VolumeBalancePage(dsp: DspSettings, prefs: AppPrefs, bottomPadding: Dp = 0.dp) {
+fun VolumeBalancePage(dsp: DspSettings, prefs: AppPrefs, bottomPadding: Dp = 144.dp) {
     val context = LocalContext.current
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maxVol = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
@@ -76,7 +76,7 @@ fun VolumeBalancePage(dsp: DspSettings, prefs: AppPrefs, bottomPadding: Dp = 0.d
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp + bottomPadding),
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = bottomPadding + 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Top row: Balance & Stereo Expand (108dp dials)
@@ -224,13 +224,13 @@ fun DynamicsImportPage(
     onImportClick: () -> Unit,
     onExportEqJson: () -> Unit,
     onExportFullBackup: () -> Unit,
-    bottomPadding: Dp = 0.dp
+    bottomPadding: Dp = 144.dp
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp + bottomPadding),
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = bottomPadding + 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Active output device + profile pill card

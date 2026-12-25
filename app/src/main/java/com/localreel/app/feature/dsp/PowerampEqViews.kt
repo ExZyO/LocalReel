@@ -175,7 +175,7 @@ fun ParametricBandStrip(
             Box(
                 modifier = Modifier.width(232.dp).fillMaxHeight()
                     .clip(RoundedCornerShape(26.dp)).background(cardColor)
-                    .padding(horizontal = 14.dp, vertical = 14.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     // Gain fader column
@@ -208,14 +208,14 @@ fun ParametricBandStrip(
                             value = qNorm,
                             onValueChange = { norm -> onUpdateBand(idx, band.copy(q = (0.1f + norm * 9.9f).coerceIn(0.1f, 10f))) },
                             label = "Q", valueText = String.format(Locale.US, "%.2f", band.q),
-                            size = 84.dp, accentColor = Color(0xFF29B6F6),
+                            size = 78.dp, accentColor = Color(0xFF29B6F6),
                             defaultValue = 0.06f, enabled = enabled, valueChip = true, faceColor = Color(0xFF141C2E)
                         )
                         PowerampRotaryKnob(
                             value = freqNorm,
                             onValueChange = { norm -> onUpdateBand(idx, band.copy(frequency = (20f * 10f.pow(norm * 3f)).coerceIn(20f, 20_000f))) },
                             label = "", valueText = "",
-                            size = 84.dp, accentColor = if (band.frequency >= 1000f) NeonGreen else Color(0xFF3B82F6),
+                            size = 78.dp, accentColor = if (band.frequency >= 1000f) NeonGreen else Color(0xFF3B82F6),
                             defaultValue = 0.56f, enabled = enabled, valueChip = false, faceColor = Color(0xFF141C2E)
                         )
                         Text("Freq", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp)
@@ -249,8 +249,8 @@ fun ParametricBandStrip(
 @Composable
 private fun BandPill(label: String, onClick: () -> Unit) {
     Box(
-        modifier = Modifier.width(88.dp).height(34.dp).clip(RoundedCornerShape(17.dp))
-            .background(ChipBlack).border(1.25.dp, Color(0xFF889BC0), RoundedCornerShape(17.dp))
+        modifier = Modifier.width(88.dp).height(32.dp).clip(RoundedCornerShape(16.dp))
+            .background(ChipBlack).border(1.25.dp, Color(0xFF889BC0), RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -262,8 +262,8 @@ private fun BandPill(label: String, onClick: () -> Unit) {
 @Composable
 private fun FilterTypePill(type: Int, onClick: () -> Unit) {
     Box(
-        modifier = Modifier.width(88.dp).height(34.dp).clip(RoundedCornerShape(17.dp)).background(ChipBlack)
-            .border(1.25.dp, Color(0xFF889BC0), RoundedCornerShape(17.dp)).clickable(onClick = onClick),
+        modifier = Modifier.width(88.dp).height(32.dp).clip(RoundedCornerShape(16.dp)).background(ChipBlack)
+            .border(1.25.dp, Color(0xFF889BC0), RoundedCornerShape(16.dp)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.size(width = 48.dp, height = 18.dp)) {

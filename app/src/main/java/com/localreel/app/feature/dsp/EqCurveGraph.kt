@@ -3,7 +3,9 @@ package com.localreel.app.feature.dsp
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -145,7 +147,9 @@ fun EqFrequencyCurveGraph(
     enabled: Boolean,
     modifier: Modifier = Modifier,
     mini: Boolean = false,
-    bandCurves: List<ColoredBandCurve> = emptyList()
+    bandCurves: List<ColoredBandCurve> = emptyList(),
+    scrollFraction: Float = 0f,
+    viewportFraction: Float = 0f
 ) {
     Canvas(modifier = modifier) {
         val midY = size.height / 2f
@@ -241,5 +245,17 @@ fun EqFrequencyCurveGraph(
             color = mainColor,
             style = Stroke(width = mainStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
+
+        // Poweramp sliding viewport thumb over the curve.
+        if (!mini && viewportFraction > 0f) {
+            val thumbW = (size.width * viewportFraction).coerceIn(size.width * 0.14f, size.width * 0.36f)
+            val left = (size.width - thumbW) * scrollFraction.coerceIn(0f, 1f)
+            drawRoundRect(
+                color = Color(0x28FFFFFF),
+                topLeft = Offset(left, 2.dp.toPx()),
+                size = Size(thumbW, size.height - 4.dp.toPx()),
+                cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+            )
+        }
     }
 }

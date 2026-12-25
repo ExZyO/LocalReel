@@ -4,7 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachPointerEventScope
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
@@ -21,7 +21,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.DropdownMenu
@@ -44,9 +43,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -60,6 +61,7 @@ import com.localreel.app.core.ui.reelPagerTransform
 import com.localreel.app.core.util.PowerampImporter
 import com.localreel.app.data.prefs.AppPrefs
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun EqualizerScreen(
@@ -68,13 +70,12 @@ fun EqualizerScreen(
     onRequestImportFile: () -> Unit = {},
     onNotify: (String) -> Unit = {},
     modifier: Modifier = Modifier,
-    // Clearance for an overlaying bottom dock, applied INSIDE each page's
-    // scroll content (not the outer column) so the pager viewport stays
-    // edge-to-edge and content scrolls under the dock instead of ending
-    // in a black gap above it. 0 in the player sheet, where no dock overlays.
-    bottomPadding: Dp = 0.dp,
     activeTrackPath: String? = null,
-    trackEqStore: PerTrackEqStore? = null
+    trackEqStore: PerTrackEqStore? = null,
+    // Dock clearance applied inside each page (not outer padding), so the
+    // pager stays edge-to-edge behind the frosted dock. Browser passes the
+    // live dock height (144dp with mini-player, 82dp without); player sheet 0.
+    bottomDockPadding: Dp = 144.dp
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -86,10 +87,12 @@ fun EqualizerScreen(
     val trackAssignments by (trackEqStore?.assignments ?: kotlinx.coroutines.flow.MutableStateFlow(emptyMap())).collectAsStateWithLifecycle()
 
     val curveDb = remember(dsp) { EqCurveMath.evaluateDsp(dsp) }
+    val bandCurves = remember(dsp) { EqCurveMath.evaluateDspBandCurves(dsp) }
 
+    // Edge-to-edge: NO outer bottom padding, content extends under the dock.
     Column(modifier = modifier.fillMaxSize().background(ReelColors.Background)) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 24.dp),
+            modifier = Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 24.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -113,7 +116,7 @@ fun EqualizerScreen(
             Box(modifier = Modifier.fillMaxSize().reelPagerTransform { (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction }) {
             when (page) {
                 0 -> EqMainPage(
-                    dsp = dsp, curveDb = curveDb, prefs = prefs, bottomPadding = bottomPadding,
+                    dsp = dsp, curveDb = curveDb, bandCurves = bandCurves, prefs = prefs, bottomDockPadding = bottomDockPadding,
                     onOpenPresets = { showPresets = true },
                     onSaveAsUserPreset = {
                         val name = if (dsp.presetName == "Flat" || dsp.presetName == "Custom") "Custom ${userPresets.size + 1}" else dsp.presetName
@@ -121,9 +124,9 @@ fun EqualizerScreen(
                         onNotify("Saved preset \"$name\"")
                     }
                 )
-                1 -> VolumeBalancePage(dsp = dsp, prefs = prefs, bottomPadding = bottomPadding)
+                1 -> VolumeBalancePage(dsp = dsp, prefs = prefs, bottomPadding = bottomDockPadding)
                 2 -> DynamicsImportPage(
-                    dsp = dsp, perDevice = perDevice, routeState = routeState, prefs = prefs, bottomPadding = bottomPadding,
+                    dsp = dsp, perDevice = perDevice, routeState = routeState, prefs = prefs, bottomPadding = bottomDockPadding,
                     onImportClick = onRequestImportFile,
                     onExportEqJson = {
                         scope.launch {
@@ -164,20 +167,28 @@ fun EqualizerScreen(
 private fun EqMainPage(
     dsp: DspSettings,
     curveDb: FloatArray,
+    bandCurves: List<ColoredBandCurve>,
     prefs: AppPrefs,
+    bottomDockPadding: Dp,
     onOpenPresets: () -> Unit,
-    onSaveAsUserPreset: () -> Unit,
-    bottomPadding: Dp = 0.dp
+    onSaveAsUserPreset: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
-    // Shared by band strip + curve graph: horizontal drag on the colourful
-    // curve scrolls the bands (Poweramp), instead of flipping the pager.
     val bandScrollState = rememberScrollState()
+    val scrubScope = rememberCoroutineScope()
+    val maxScroll = bandScrollState.maxValue
+    val viewportPx = bandScrollState.viewportSize
+    val scrollFraction = if (maxScroll > 0) (bandScrollState.value.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f) else 0f
+    val viewportFraction = if (maxScroll > 0 && viewportPx > 0) {
+        (viewportPx.toFloat() / (viewportPx + maxScroll).toFloat()).coerceIn(0.14f, 0.36f)
+    } else 0f
+    // No verticalScroll: band strip flexes via weight(1f) so page 1 fits
+    // S24 Ultra with or without the mini-player dock.
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 2.dp + bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp).padding(top = 2.dp, bottom = bottomDockPadding + 6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth().height(436.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PreampVerticalFader(dsp.preampDb, dsp.eqEnabled, { p -> prefs.updateDsp { it.copy(preampDb = p) } })
             if (dsp.parametricMode) {
                 ParametricBandStrip(
@@ -219,16 +230,37 @@ private fun EqMainPage(
             }
         }
 
-        val bandCurves = remember(dsp) { EqCurveMath.evaluateDspBandCurves(dsp) }
+        // Poweramp scrubbable curve: consumes down + moves before
+        // HorizontalPager sees them, scrubbing bands 1:1 with viewport pill.
         EqFrequencyCurveGraph(
             curveDb = curveDb,
             enabled = dsp.eqEnabled || dsp.toneEnabled,
             bandCurves = bandCurves,
-            modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp)
+            scrollFraction = scrollFraction,
+            viewportFraction = viewportFraction,
+            modifier = Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 4.dp)
                 .pointerInput(bandScrollState) {
-                    detectHorizontalDragGestures { change, dragAmount ->
-                        change.consume()
-                        bandScrollState.dispatchRawDelta(-dragAmount)
+                    awaitEachPointerEventScope {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        fun scrubToX(x: Float) {
+                            val max = bandScrollState.maxValue
+                            if (max <= 0 || size.width <= 0) return
+                            val vp = bandScrollState.viewportSize
+                            val fracW = if (vp > 0) (vp.toFloat() / (vp + max).toFloat()).coerceIn(0.14f, 0.36f) else 0.22f
+                            val thumbW = size.width * fracW
+                            val usable = (size.width - thumbW).coerceAtLeast(1f)
+                            val frac = ((x - thumbW / 2f) / usable).coerceIn(0f, 1f)
+                            scrubScope.launch { bandScrollState.scrollTo((frac * max).roundToInt()) }
+                        }
+                        scrubToX(down.position.x)
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) { change.consume(); break }
+                            change.consume()
+                            scrubToX(change.position.x)
+                        }
                     }
                 }
         )
@@ -240,38 +272,38 @@ private fun EqMainPage(
                 if (dsp.limiterEnabled) append("  LMT")
                 if (!dsp.eqEnabled) append("  OFF")
             },
-            color = Color(0xFFD5DDF0), fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
+            color = Color(0xFFD5DDF0), fontSize = 11.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable {
                     prefs.updateDsp { cur ->
                         if (cur.parametricMode) cur.copy(parametricMode = false)
                         else cur.copy(eqEnabled = true, parametricMode = true, parametricBands = cur.parametricBands.ifEmpty { EqPresets.DEFAULT_PARAMETRIC_BANDS })
                     }
-                }.padding(vertical = 2.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                }.padding(vertical = 1.dp), textAlign = TextAlign.Center
         )
 
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 EqTogglePill("Equ", dsp.eqEnabled) { prefs.updateDsp { it.copy(eqEnabled = !it.eqEnabled) } }
                 EqTogglePill("Tone", dsp.toneEnabled) { prefs.updateDsp { it.copy(toneEnabled = !it.toneEnabled) } }
                 EqTogglePill("Limit", dsp.limiterEnabled) { prefs.updateDsp { it.copy(limiterEnabled = !it.limiterEnabled) } }
             }
-            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
-                        modifier = Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp))
-                            .border(1.25.dp, Color(0xFF7B8DB0), RoundedCornerShape(20.dp))
+                        modifier = Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(19.dp))
+                            .border(1.25.dp, Color(0xFF7B8DB0), RoundedCornerShape(19.dp))
                             .clickable(onClick = onOpenPresets).padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(dsp.presetName, color = ReelColors.TextPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(dsp.presetName, color = ReelColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Box {
                         Box(
-                            modifier = Modifier.size(40.dp).clip(CircleShape)
+                            modifier = Modifier.size(38.dp).clip(CircleShape)
                                 .border(1.25.dp, Color(0xFF7B8DB0), CircleShape)
                                 .clickable { showMenu = true },
                             contentAlignment = Alignment.Center
-                        ) { Icon(Icons.Rounded.MoreVert, "EQ options", tint = ReelColors.TextPrimary, modifier = Modifier.size(20.dp)) }
+                        ) { Icon(Icons.Rounded.MoreVert, "EQ options", tint = ReelColors.TextPrimary, modifier = Modifier.size(19.dp)) }
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                             DropdownMenuItem(text = { Text(if (dsp.parametricMode) "Switch to Graphic 10B" else "Switch to Parametric") }, onClick = {
                                 showMenu = false
@@ -300,25 +332,25 @@ private fun EqMainPage(
 @Composable
 private fun EqTogglePill(label: String, active: Boolean, onClick: () -> Unit) {
     Box(
-        modifier = Modifier.size(width = 76.dp, height = 40.dp).clip(RoundedCornerShape(20.dp))
+        modifier = Modifier.size(width = 72.dp, height = 38.dp).clip(RoundedCornerShape(19.dp))
             .background(if (active) Color(0xFF435375) else Color(0xFF1A2030))
-            .border(width = if (active) 0.dp else 1.dp, color = if (active) Color.Transparent else Color(0xFF475569), shape = RoundedCornerShape(20.dp))
+            .border(width = if (active) 0.dp else 1.dp, color = if (active) Color.Transparent else Color(0xFF475569), shape = RoundedCornerShape(19.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = if (active) Color.White else Color(0xFFCBD5E1), fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = if (active) Color.White else Color(0xFFCBD5E1), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
 private fun ToneKnob(label: String, value: Float, enabled: Boolean, onChange: (Float) -> Unit) {
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Column(modifier = Modifier.width(46.dp).padding(top = 6.dp)) {
-            Text(label, color = ReelColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium, lineHeight = 16.sp)
-            Text("${(value * 100).toInt()}%", color = ReelColors.TextSecondary, fontSize = 12.5.sp, lineHeight = 16.sp)
+        Column(modifier = Modifier.width(44.dp).padding(top = 6.dp)) {
+            Text(label, color = ReelColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, lineHeight = 15.sp)
+            Text("${(value * 100).toInt()}%", color = ReelColors.TextSecondary, fontSize = 12.sp, lineHeight = 15.sp)
         }
         PowerampRotaryKnob(
-            value, onChange, "", "", size = 78.dp,
+            value, onChange, "", "", size = 76.dp,
             accentColor = ReelColors.Accent, enabled = enabled
         )
     }
@@ -327,7 +359,7 @@ private fun ToneKnob(label: String, value: Float, enabled: Boolean, onChange: (F
 @Composable
 private fun PowerampTabIcon(index: Int, selected: Boolean) {
     val tint = if (selected) Color.White else Color(0xFF6B7894)
-    Canvas(modifier = Modifier.size(26.dp)) {
+    Canvas(modifier = Modifier.size(24.dp)) {
         val w = size.width; val h = size.height; val sw = 2.dp.toPx()
         when (index) {
             0 -> {
@@ -335,12 +367,12 @@ private fun PowerampTabIcon(index: Int, selected: Boolean) {
                 val ys = listOf(h * 0.34f, h * 0.68f, h * 0.42f)
                 xs.forEachIndexed { idx, x ->
                     drawLine(tint, Offset(x, h * 0.14f), Offset(x, h * 0.86f), strokeWidth = sw, cap = StrokeCap.Round)
-                    drawCircle(tint, radius = 3.dp.toPx(), center = Offset(x, ys[idx]))
+                    drawCircle(tint, radius = 2.8.dp.toPx(), center = Offset(x, ys[idx]))
                 }
             }
             1 -> {
-                drawCircle(color = tint, radius = w * 0.38f, style = if (selected) androidx.compose.ui.graphics.drawscope.Fill else Stroke(width = sw))
-                drawCircle(color = if (selected) ReelColors.Background else tint, radius = 2.4.dp.toPx(), center = Offset(w * 0.50f, h * 0.30f))
+                drawCircle(color = tint, radius = w * 0.38f, style = if (selected) Fill else Stroke(width = sw))
+                drawCircle(color = if (selected) ReelColors.Background else tint, radius = 2.2.dp.toPx(), center = Offset(w * 0.50f, h * 0.30f))
             }
             else -> {
                 drawRoundRect(color = tint, topLeft = Offset(w * 0.10f, h * 0.20f), size = Size(w * 0.80f, h * 0.60f), cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()), style = Stroke(width = sw))
