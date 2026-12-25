@@ -63,6 +63,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.common.Player
 import com.localreel.app.core.model.FeedLaunchRequest
 import com.localreel.app.core.ui.LocalReelTheme
 import com.localreel.app.core.ui.ReelColors
@@ -81,6 +82,7 @@ class MainActivity : ComponentActivity() {
     private var openPlayerSignal by mutableIntStateOf(0)
     private var externalMediaUri by mutableStateOf<Uri?>(null)
     private var inPipMode by mutableStateOf(false)
+    private var feedOpen = false
     private var pipPlaying = false; private var pipW = 16; private var pipH = 9
 
     private val notifPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
@@ -90,7 +92,11 @@ class MainActivity : ComponentActivity() {
             val app = application as LocalReelApp
             when (intent?.action) {
                 PIP_ACTION_PREV -> app.skipActiveQueue(-1)
-                PIP_ACTION_TOGGLE -> { app.toggleActivePlayPause(); pipPlaying = app.isActivePlaying.value; updatePipParams(pipPlaying, pipW, pipH) }
+                PIP_ACTION_TOGGLE -> {
+                    app.toggleActivePlayPause()
+                    pipPlaying = app.isActivePlaying.value
+                    if (inPipMode) updatePipParams(pipPlaying, pipW, pipH)
+                }
                 PIP_ACTION_NEXT -> app.skipActiveQueue(1)
             }
         }
@@ -112,7 +118,8 @@ class MainActivity : ComponentActivity() {
                 LocalReelRoot(
                     app = app, openPlayerSignal = openPlayerSignal,
                     externalMediaUri = externalMediaUri, onConsumeExternalUri = { externalMediaUri = null },
-                    isInPipMode = inPipMode, onEnterPip = { w, h -> enterPipNow(w, h) },
+                    isInPipMode = inPipMode, onEnterPip = { w, h -> enterPipNow(w, h, requirePlaying = false) },
+                    onFeedOpenChanged = { open -> feedOpen = open; if (!open) pipPlaying = false },
                     onUpdatePipState = { playing, w, h -> pipPlaying = playing; pipW = w; pipH = h; updatePipParams(playing, w, h) }
                 )
             }
@@ -126,7 +133,12 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(BackgroundPlaybackService.EXTRA_OPEN_PLAYER, false)) openPlayerSignal++
         extractViewUri(intent)?.let { externalMediaUri = it }
     }
-    override fun onUserLeaveHint() { super.onUserLeaveHint(); if (pipPlaying && (application as LocalReelApp).prefs.backgroundPlay.value && !inPipMode && !com.localreel.app.core.util.UpdateManager.suppressPip) enterPipNow(pipW, pipH) }
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!inPipMode && !com.localreel.app.core.util.UpdateManager.suppressPip) {
+            enterPipNow(pipW, pipH, requirePlaying = true)
+        }
+    }
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) { super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig); inPipMode = isInPictureInPictureMode }
 
     private fun extractViewUri(intent: Intent?): Uri? = if (intent?.action == Intent.ACTION_VIEW) intent.data else null
@@ -145,7 +157,33 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updatePipParams(playing: Boolean, w: Int, h: Int) { runCatching { setPictureInPictureParams(buildPipParams(playing, w, h)) } }
-    private fun enterPipNow(w: Int, h: Int) { runCatching { enterPictureInPictureMode(buildPipParams(pipPlaying, w, h)) } }
+    // Auto-PiP only from an open feed with a live, actually-playing video track;
+    // pipPlaying alone goes stale on BrowserScreen / external pause / end / error.
+    // Manual PiP (requirePlaying=false) still works while paused.
+    private fun canEnterPip(requirePlaying: Boolean): Boolean {
+        if (!feedOpen) return false
+        val app = application as LocalReelApp
+        val video = app.currentPlayingVideo.value ?: return false
+        val player = app.playerPool.getBoundPlayer(video.path) ?: return false
+        if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED || player.playerError != null) return false
+        val hasVideo = (player.videoSize.width > 0 && player.videoSize.height > 0) ||
+            player.currentTracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_VIDEO)
+        if (!hasVideo) return false
+        if (requirePlaying) {
+            if (!app.prefs.backgroundPlay.value) return false
+            if (!pipPlaying) return false
+            if (!(app.isActivePlaying.value && player.playWhenReady && player.isPlaying)) return false
+        }
+        return true
+    }
+    private fun enterPipNow(w: Int, h: Int, requirePlaying: Boolean) {
+        if (!canEnterPip(requirePlaying)) return
+        val app = application as LocalReelApp
+        val livePlaying = app.currentPlayingVideo.value
+            ?.let { app.playerPool.getBoundPlayer(it.path)?.isPlaying } == true
+        pipPlaying = livePlaying
+        runCatching { enterPictureInPictureMode(buildPipParams(livePlaying, w, h)) }
+    }
     private fun pipPending(action: String, code: Int): PendingIntent = PendingIntent.getBroadcast(this, code, Intent(action).setPackage(packageName), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     private companion object {
@@ -158,7 +196,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun LocalReelRoot(
     app: LocalReelApp, openPlayerSignal: Int, externalMediaUri: Uri?, onConsumeExternalUri: () -> Unit,
-    isInPipMode: Boolean, onEnterPip: (Int, Int) -> Unit, onUpdatePipState: (Boolean, Int, Int) -> Unit
+    isInPipMode: Boolean, onEnterPip: (Int, Int) -> Unit, onFeedOpenChanged: (Boolean) -> Unit, onUpdatePipState: (Boolean, Int, Int) -> Unit
 ) {
     val context = LocalContext.current; val lifecycleOwner = LocalLifecycleOwner.current; val scope = rememberCoroutineScope()
     var hasAccess by remember { mutableStateOf(StorageAccess.hasAllFilesAccess(context)) }
@@ -174,6 +212,7 @@ private fun LocalReelRoot(
 
     fun openFeedAnimated(req: FeedLaunchRequest) {
         interactiveOpening = false
+        onFeedOpenChanged(true)
         activeFeed = req
     }
 
@@ -185,9 +224,10 @@ private fun LocalReelRoot(
     }
 
     fun closeFeedAnimated() {
+        onFeedOpenChanged(false)
+        onUpdatePipState(false, 16, 9)
         scope.launch {
             playerReveal.animateTo(0f, spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMedium))
-            onUpdatePipState(false, 16, 9)
             activeFeed = null
         }
     }
@@ -229,7 +269,7 @@ private fun LocalReelRoot(
                     onInteractiveEnterProgress = { p ->
                         val s = savedSession ?: return@BrowserScreen
                         interactiveOpening = true
-                        if (activeFeed == null) activeFeed = s
+                        if (activeFeed == null) { onFeedOpenChanged(true); activeFeed = s }
                         scope.launch { playerReveal.snapTo(p.coerceIn(0f, 1f)) }
                     },
                     onInteractiveEnterEnd = { commit ->
