@@ -75,7 +75,7 @@ object StorageAnalyzer {
     private const val SLICE_BYTES = 64 * 1024
     private const val STREAM_BUF_BYTES = 128 * 1024
     private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "mov", "avi", "m4v", "ts", "m2ts", "3gp", "flv", "wmv", "mpg", "mpeg")
-    private val AUDIO_EXTS = setOf("mp3", "flac", "m4a", "aac", "opus", "ogg", "wav", "wma", "alac", "aiff", "mka")
+    private val AUDIO_EXTS = setOf("mp3", "flac", "m4a", "m4b", "aac", "opus", "ogg", "wav", "wma", "alac", "aiff", "mka")
     private val SKIP_DIRS = setOf(".localreel_trash", ".localreel_vault", ".localreeltrash", ".localreelvault", ".thumbnails")
 
     suspend fun analyze(

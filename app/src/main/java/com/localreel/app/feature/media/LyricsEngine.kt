@@ -46,7 +46,7 @@ object LyricsEngine {
     private val OFFSET_TAG_REGEX = Regex("""(?i)\[offset:\s*([+-]?\d+)\s*]""")
     private val META_TAG_REGEX = Regex("""^\s*\[[a-zA-Z]{1,10}:.*]\s*$""")
     private val WORD_TAG_REGEX = Regex("""<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>""")
-    private val MEDIA_EXT_REGEX = Regex("""(?i)\.(mp4|mkv|webm|mov|m4v|avi|mp3|flac|m4a|aac|opus|ogg|wav|wma|mka)$""")
+    private val MEDIA_EXT_REGEX = Regex("""(?i)\.(mp4|mkv|webm|mov|m4v|avi|mp3|flac|m4a|m4b|aac|opus|ogg|wav|wma|mka)$""")
     private val NOISE_TOKENS = Regex("""(?i)\b(official\s*(music\s*)?video|lyric\s*video|audio|hd|4k|1080p|720p|remastered|mv|hq)\b""")
     private val BRACKET_NOISE = Regex("""[\[(](official|lyric|audio|video|hd|4k|mv|hq|remastered)[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
 

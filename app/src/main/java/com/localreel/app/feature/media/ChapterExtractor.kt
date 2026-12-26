@@ -9,7 +9,7 @@ import java.io.RandomAccessFile
 
 /**
  * Fast, pure-Kotlin chapter parser for MKV/WebM (EBML Chapters element 0x1043A770)
- * and MP4/M4V/M4A (moov -> udta -> chpl atom). Skips media payloads so even 20GB files parse in <5ms.
+ * and MP4/M4V/M4A/M4B (moov -> udta -> chpl atom). Skips media payloads so even 20GB files parse in <5ms.
  */
 object ChapterExtractor {
 
@@ -20,7 +20,7 @@ object ChapterExtractor {
         val raw = runCatching {
             when (ext) {
                 "mkv", "webm", "mka" -> parseMkvChapters(file)
-                "mp4", "m4v", "m4a", "mov" -> parseMp4Chpl(file)
+                "mp4", "m4v", "m4a", "m4b", "mov" -> parseMp4Chpl(file)
                 else -> emptyList()
             }
         }.getOrDefault(emptyList())

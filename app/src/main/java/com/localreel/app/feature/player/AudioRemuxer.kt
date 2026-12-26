@@ -30,9 +30,9 @@ object AudioRemuxer {
     private const val SAMPLE_BUF_BYTES = 256 * 1024
     private const val MAX_CACHE_BYTES = 150L * 1024L * 1024L
 
-    private val AUDIO_EXTS = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav")
-    // Real .m4a files are legitimately MP4 containers (ftyp) and may hold ALAC/FLAC/Opus
-    // or iTunes ReplayGain/lyrics tags; exclude .m4a from proactive remuxing.
+    private val AUDIO_EXTS = setOf("mp3", "m4a", "m4b", "aac", "flac", "ogg", "opus", "wav")
+    // Real .m4a/.m4b files are legitimately MP4 containers (ftyp) and may hold ALAC/FLAC/Opus
+    // or iTunes ReplayGain/lyrics tags; exclude .m4a/.m4b from proactive remuxing.
     private val MISNAMED_PROACTIVE_EXTS = setOf("mp3", "aac", "flac", "ogg", "opus", "wav")
 
     fun isLocalPath(path: String): Boolean =
@@ -133,7 +133,7 @@ object AudioRemuxer {
     }.getOrDefault(false)
 
     /**
-     * Audio-extension file (excluding genuine .m4a) whose header is an MP4 container.
+     * Audio-extension file (excluding genuine .m4a/.m4b) whose header is an MP4 container.
      * Prefer calling [shouldRemuxProactivelyAsync] from main-thread callers.
      */
     fun shouldRemuxProactively(path: String): Boolean =

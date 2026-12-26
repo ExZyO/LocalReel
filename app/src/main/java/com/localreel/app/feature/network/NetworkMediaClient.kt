@@ -45,7 +45,7 @@ data class NetworkDirectoryListing(
 object NetworkMediaClient {
 
     private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "mov", "avi", "m4v", "ts", "m2ts", "3gp", "flv", "wmv", "mpg", "mpeg")
-    private val AUDIO_EXTS = setOf("mp3", "flac", "m4a", "aac", "opus", "ogg", "wav", "wma", "alac", "aiff", "mka")
+    private val AUDIO_EXTS = setOf("mp3", "flac", "m4a", "m4b", "aac", "opus", "ogg", "wav", "wma", "alac", "aiff", "mka")
     private const val PROPFIND_BODY = """<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/><D:getcontentlength/><D:getlastmodified/></D:prop></D:propfind>"""
 
     private const val DIR_CACHE_TTL_MS = 10_000L

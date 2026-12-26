@@ -8,11 +8,11 @@ import java.util.Locale
 object Formatters {
     private val MEDIA_EXTENSIONS = hashSetOf(
         "mp4", "mkv", "webm", "mov", "avi", "m4v", "3gp", "ts", "flv", "wmv", "mpg", "mpeg",
-        "mp3", "flac", "m4a", "opus", "ogg", "wav", "aac"
+        "mp3", "flac", "m4a", "m4b", "opus", "ogg", "wav", "aac"
     )
 
     private val AUDIO_ONLY_EXTENSIONS = hashSetOf(
-        "mp3", "flac", "m4a", "opus", "ogg", "wav", "aac"
+        "mp3", "flac", "m4a", "m4b", "opus", "ogg", "wav", "aac"
     )
 
     private val dateFormatter = object : ThreadLocal<SimpleDateFormat>() {

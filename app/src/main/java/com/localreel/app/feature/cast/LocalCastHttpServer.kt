@@ -221,7 +221,7 @@ class LocalCastHttpServer {
                 clean.endsWith(".ts") || clean.endsWith(".m2ts") -> "video/mp2t"
                 clean.endsWith(".mp3") -> "audio/mpeg"
                 clean.endsWith(".flac") -> "audio/flac"
-                clean.endsWith(".m4a") || clean.endsWith(".aac") -> "audio/mp4"
+                clean.endsWith(".m4a") || clean.endsWith(".m4b") || clean.endsWith(".aac") -> "audio/mp4"
                 clean.endsWith(".opus") || clean.endsWith(".ogg") -> "audio/ogg"
                 clean.endsWith(".wav") -> "audio/wav"
                 else -> "video/mp4"
