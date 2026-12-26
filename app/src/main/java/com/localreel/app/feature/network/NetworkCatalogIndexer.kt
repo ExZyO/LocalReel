@@ -118,7 +118,7 @@ object NetworkCatalogIndexer {
                                 }
                                 for (v in listing.videos) {
                                     if (collected.size < MAX_ENTRIES) {
-                                        val vidRel = NetworkServerStore.decodePath(v.path)?.second ?: v.name
+                                        val vidRel = NetworkServerStore.parsePath(v.path)?.relativePath ?: v.name
                                         collected.add(CatalogWriteEntry(vidRel, v.name, false, v.sizeBytes, v.lastModified))
                                     }
                                 }
