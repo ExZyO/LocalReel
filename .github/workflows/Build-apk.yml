@@ -68,7 +68,7 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: gradle testDebugUnitTest assembleRelease --stacktrace --no-daemon
+        run: gradle testDebugUnitTest assembleRelease assembleDebug --stacktrace --no-daemon
 
       - name: Prepare Release Notes & APKs
         id: meta
@@ -111,7 +111,7 @@ jobs:
           } > release_notes.md
 
           mkdir -p release-apks
-          for f in app/build/outputs/apk/release/*.apk; do
+          for f in app/build/outputs/apk/release/*.apk app/build/outputs/apk/debug/*.apk; do
             base=$(basename "$f")
             cp "$f" "release-apks/LocalReel-${TAG}-${base#app-}"
           done
