@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -59,6 +60,16 @@ import com.localreel.app.core.util.Formatters
 import java.util.Locale
 
 private val HudShadow = Shadow(color = Color(0xE6000000), offset = Offset(0f, 2f), blurRadius = 10f)
+private val SpeedMarks = floatArrayOf(0.25f, 0.5f, 1.0f, 1.5f, 2.0f, 2.5f, 3.0f, 4.0f)
+
+private fun formatMxClock(ms: Long): String {
+    val totalSec = (ms.coerceAtLeast(0L)) / 1000L
+    val h = totalSec / 3600L
+    val m = (totalSec % 3600L) / 60L
+    val s = totalSec % 60L
+    return if (h > 0L) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+    else String.format(Locale.US, "%02d:%02d", m, s)
+}
 
 @Composable
 fun GestureFeedbackLayer(
@@ -68,6 +79,7 @@ fun GestureFeedbackLayer(
     isSkippingSilence: Boolean,
     seekFeedbackDeltaSec: Int?,
     scrubbingPositionMs: Long?,
+    horizontalScrubOriginMs: Long?,
     scrubFineFrameMode: Boolean,
     scrubPreviewBitmap: ImageBitmap?,
     scrubChapterTitle: String?,
@@ -81,37 +93,55 @@ fun GestureFeedbackLayer(
     uiHidden: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val isHorizontalScrub = horizontalScrubOriginMs != null && scrubbingPositionMs != null
     Box(modifier = modifier.fillMaxSize()) {
-        // Clean floating Hold-for-Speed HUD (no pill box)
+        // MX-style Hold-for-Speed HUD at top with speed steps & active dot
         AnimatedVisibility(
             visible = holdSpeed != null,
             enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(tween(80)),
             exit = fadeOut(tween(110)),
-            modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars).padding(top = 56.dp)
+            modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars).padding(top = 48.dp, start = 16.dp, end = 16.dp)
         ) {
             val sp = holdSpeed ?: 2f
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Icon(Icons.Rounded.FastForward, null, tint = ReelColors.Accent, modifier = Modifier.size(20.dp))
-                    Text(
-                        text = String.format(Locale.US, "%.2gx", sp),
-                        style = TextStyle(color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, shadow = HudShadow)
-                    )
-                }
-                Spacer(Modifier.height(2.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    listOf(0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f).forEach { mark ->
+            val speedLabel = when {
+                sp == 0.25f -> "0.25x"
+                sp % 1f == 0f -> "${sp.toInt()}.0x"
+                else -> "${sp}x"
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SpeedMarks.forEach { mark ->
                         val active = kotlin.math.abs(sp - mark) < 0.05f
-                        Text(
-                            text = if (mark % 1f == 0f) "${mark.toInt()}x" else "${mark}x",
-                            style = TextStyle(
-                                color = if (active) ReelColors.Accent else Color(0xAAFFFFFF),
-                                fontSize = if (active) 12.sp else 10.5.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                shadow = HudShadow
+                        val label = when {
+                            mark == 0.25f -> "0.25x"
+                            mark % 1f == 0f -> "${mark.toInt()}.0x"
+                            else -> "${mark}x"
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = label,
+                                style = TextStyle(
+                                    color = if (active) ReelColors.Accent else Color(0xCCFFFFFF),
+                                    fontSize = if (active) 12.sp else 10.5.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    shadow = HudShadow
+                                )
                             )
-                        )
+                            Box(
+                                modifier = Modifier
+                                    .size(if (active) 10.dp else 5.dp)
+                                    .clip(CircleShape)
+                                    .background(if (active) ReelColors.Accent else Color(0x99FFFFFF))
+                            )
+                        }
                     }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(Icons.Rounded.FastForward, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "$speedLabel Speed Playing",
+                        style = TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, shadow = HudShadow)
+                    )
                 }
             }
         }
@@ -144,9 +174,60 @@ fun GestureFeedbackLayer(
             )
         }
 
-        // Clean, borderless YouTube/MX-style Scrub Frame Preview directly over video (ZERO pill container)
+        // MX Player style centered horizontal-scrub timestamp + signed delta ([+00:06])
         AnimatedVisibility(
-            visible = scrubbingPositionMs != null,
+            visible = isHorizontalScrub,
+            enter = fadeIn(tween(60)),
+            exit = fadeOut(tween(110)),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            val pos = scrubbingPositionMs ?: 0L
+            val origin = horizontalScrubOriginMs ?: pos
+            val deltaMs = pos - origin
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = formatMxClock(pos),
+                    style = TextStyle(color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold, shadow = HudShadow)
+                )
+                Text(
+                    text = "[${Formatters.formatSignedDelta(deltaMs)}]",
+                    style = TextStyle(color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, shadow = HudShadow)
+                )
+                if (!scrubChapterTitle.isNullOrBlank()) {
+                    Text(
+                        text = scrubChapterTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(color = ReelColors.AccentAmber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, shadow = HudShadow)
+                    )
+                }
+            }
+        }
+
+        // Minimal bottom seek strip during horizontal scrub when main HUD is hidden
+        AnimatedVisibility(
+            visible = isHorizontalScrub && uiHidden,
+            enter = fadeIn(tween(70)),
+            exit = fadeOut(tween(110)),
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            val pos = scrubbingPositionMs ?: 0L
+            val safeDur = durationMs.coerceAtLeast(1L)
+            val frac = (pos.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+            val remMs = (safeDur - pos).coerceAtLeast(0L)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(formatMxClock(pos), style = TextStyle(color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, shadow = HudShadow))
+                Box(modifier = Modifier.weight(1f).height(14.dp), contentAlignment = Alignment.CenterStart) {
+                    Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x55FFFFFF)))
+                    Box(modifier = Modifier.fillMaxWidth(frac).height(3.dp).clip(RoundedCornerShape(2.dp)).background(ReelColors.Accent))
+                }
+                Text("-${formatMxClock(remMs)}", style = TextStyle(color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, shadow = HudShadow))
+            }
+        }
+
+        // Clean, borderless YouTube/MX-style Scrub Frame Preview directly over video when dragging the bottom seekbar
+        AnimatedVisibility(
+            visible = scrubbingPositionMs != null && !isHorizontalScrub,
             enter = fadeIn(tween(70)) + scaleIn(initialScale = 0.95f),
             exit = fadeOut(tween(110)),
             modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 114.dp)

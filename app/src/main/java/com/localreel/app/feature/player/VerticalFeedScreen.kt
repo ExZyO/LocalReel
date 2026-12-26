@@ -102,6 +102,7 @@ fun VerticalFeedScreen(
     }
     val positionState = remember(activeStableKey) { mutableLongStateOf(0L) }; var positionMs by positionState; var durationMs by remember(activeStableKey) { mutableLongStateOf(activeVideo?.durationMs ?: 0L) }
     var lastFineSeekUptimeMs by remember { mutableLongStateOf(0L) }
+    var horizScrubStartMs by remember { mutableLongStateOf(0L) }
     DisposableEffect(app.castController, activeVideo?.path) {
         if (!request.fromVault) {
             app.castController.ensureInitialized()
@@ -259,6 +260,28 @@ fun VerticalFeedScreen(
                 },
                 onExitDragProgress = onExitDragProgress,
                 onExitDragEnd = { commit -> if (commit) playerPool.trimToActive(); onExitDragEnd(commit) },
+                onHorizontalScrubStart = {
+                    val livePos = playerPool.getBoundPlayer(item.path)?.currentPosition?.coerceAtLeast(0L) ?: positionMs
+                    horizScrubStartMs = livePos
+                    vm.update { it.copy(scrubbingPosMs = livePos, horizontalScrubOriginMs = livePos, scrubFineMode = false) }
+                },
+                onHorizontalScrubDelta = { fracDelta ->
+                    val dur = durationMs.coerceAtLeast(1L)
+                    val spanMs = if (dur <= 90_000L) dur else 90_000L
+                    val targetMs = (horizScrubStartMs + (fracDelta * spanMs).toLong()).coerceIn(0L, dur)
+                    vm.update { it.copy(scrubbingPosMs = targetMs) }
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (now - lastFineSeekUptimeMs >= 60L) {
+                        lastFineSeekUptimeMs = now
+                        playerPool.seekPrecision(item.path, targetMs, exactFrame = false)
+                    }
+                },
+                onHorizontalScrubEnd = { commit ->
+                    val target = if (commit) vm.state.value.scrubbingPosMs ?: horizScrubStartMs else horizScrubStartMs
+                    playerPool.seekPrecision(item.path, target, exactFrame = commit)
+                    positionMs = target
+                    vm.update { it.copy(scrubbingPosMs = null, horizontalScrubOriginMs = null, scrubFineMode = false) }
+                },
                 onHoldSpeedStart = { sp -> vm.update { it.copy(holdSpeed = sp) }; playerPool.setSpeedImmediate(item.path, sp); haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
                 onHoldSpeedChange = { sp -> vm.update { it.copy(holdSpeed = sp) }; playerPool.setSpeedImmediate(item.path, sp); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                 onHoldSpeedEnd = { vm.update { it.copy(holdSpeed = null) }; playerPool.setSpeedImmediate(item.path, ui.playbackSpeed) },
@@ -343,7 +366,7 @@ fun VerticalFeedScreen(
             }
 
             ResumePlaybackBanner(ui.resumeBannerMs, !ui.isTouchLocked && !ui.uiHidden, { val s = activeRule?.clipStartMs ?: 0L; activeVideo?.let { playerPool.seekPrecision(it.path, s, false) }; positionMs = s; vm.update { it.copy(resumeBannerMs = null) } }, Modifier.align(Alignment.BottomCenter))
-            GestureFeedbackLayer(ui.isPaused, ui.pauseBurstVisible, ui.holdSpeed, ui.isSkippingSilence, ui.seekFeedbackSec, ui.scrubbingPosMs, ui.scrubFineMode, ui.previewBitmap, scrubChapterTitle, ui.edgeHudKind, ui.edgeHudValue, dspSettings.volumeBoost, durationMs, ui.subtitleText, subSize, subBox, ui.uiHidden)
+            GestureFeedbackLayer(ui.isPaused, ui.pauseBurstVisible, ui.holdSpeed, ui.isSkippingSilence, ui.seekFeedbackSec, ui.scrubbingPosMs, ui.horizontalScrubOriginMs, ui.scrubFineMode, ui.previewBitmap, scrubChapterTitle, ui.edgeHudKind, ui.edgeHudValue, dspSettings.volumeBoost, durationMs, ui.subtitleText, subSize, subBox, ui.uiHidden)
             if (castState.isCastingActive && !ui.uiHidden && !ui.isTouchLocked) com.localreel.app.feature.cast.CastActiveOverlay(state = castState, canPrev = currentIndex > 0, canNext = currentIndex + 1 in queue.indices, onTogglePlayPause = { app.castController.togglePlayPause() }, onSeekTo = { app.castController.seekTo(it) }, onSeekBy = { app.castController.seekBy(it) }, onPrev = { scope.launch { if (currentIndex > 0) pagerState.animateScrollToPage(currentIndex - 1) } }, onNext = { scope.launch { if (currentIndex + 1 in queue.indices) pagerState.animateScrollToPage(currentIndex + 1) } }, onStopCasting = { app.castController.stopCasting() }, modifier = Modifier.align(Alignment.Center))
             PlaybackStatsHud(visible = ui.showStatsHud && !ui.uiHidden && !ui.isTouchLocked, activePath = activeVideo?.path, playerPool = playerPool, preferSwDecoder = preferSw, routeState = routeState, dsp = effectiveDsp, libassEnabled = libassEnabled, poolEpoch = ui.poolEpoch, onDismiss = { vm.update { it.copy(showStatsHud = false) } }, modifier = Modifier.align(Alignment.TopStart))
             FrameStepControlsBar(visible = ui.showFrameTools && !ui.uiHidden && !ui.isTouchLocked, positionMs = positionMs, frameRate = activePlayer?.videoFormat?.frameRate ?: -1f, capturingScreenshot = capturingShot, onStepBack = { stepActiveFrame(-1) }, onStepForward = { stepActiveFrame(1) }, onCaptureScreenshot = { captureActiveScreenshot() }, onClose = { vm.update { it.copy(showFrameTools = false) } }, modifier = Modifier.align(Alignment.BottomCenter))

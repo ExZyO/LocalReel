@@ -44,6 +44,7 @@ data class PlayerUiState(
     val edgeHudValue: Float = 0.5f,
     val subtitleText: String = "",
     val scrubbingPosMs: Long? = null,
+    val horizontalScrubOriginMs: Long? = null,
     val scrubFineMode: Boolean = false,
     val chapters: List<ChapterItem> = emptyList(),
     val sponsorSegments: List<SponsorSegment> = emptyList(),
@@ -105,7 +106,7 @@ class PlayerViewModel : ViewModel() {
     fun update(block: (PlayerUiState) -> PlayerUiState) { _state.update(block) }
 
     fun resetForNewClip() {
-        _state.update { it.copy(isPaused = false, holdSpeed = null, subtitleText = "", scrubbingPosMs = null, scrubFineMode = false, abPointA = null, abPointB = null, isSkippingSilence = false, previewBitmap = null, sponsorSegments = emptyList(), showFrameTools = false) }
+        _state.update { it.copy(isPaused = false, holdSpeed = null, subtitleText = "", scrubbingPosMs = null, horizontalScrubOriginMs = null, scrubFineMode = false, abPointA = null, abPointB = null, isSkippingSilence = false, previewBitmap = null, sponsorSegments = emptyList(), showFrameTools = false) }
     }
 
     fun togglePlayPause() {

@@ -33,6 +33,9 @@ fun FeedPageContent(
     onDoubleTapSeek: (Int) -> Unit,
     onExitDragProgress: (Float) -> Unit,
     onExitDragEnd: (Boolean) -> Unit,
+    onHorizontalScrubStart: () -> Unit,
+    onHorizontalScrubDelta: (Float) -> Unit,
+    onHorizontalScrubEnd: (Boolean) -> Unit,
     onHoldSpeedStart: (Float) -> Unit,
     onHoldSpeedChange: (Float) -> Unit,
     onHoldSpeedEnd: () -> Unit,
@@ -53,6 +56,9 @@ fun FeedPageContent(
     val latestSeekDoubleTap by rememberUpdatedState(onDoubleTapSeek)
     val latestExitProg by rememberUpdatedState(onExitDragProgress)
     val latestExitEnd by rememberUpdatedState(onExitDragEnd)
+    val latestHorizScrubStart by rememberUpdatedState(onHorizontalScrubStart)
+    val latestHorizScrubDelta by rememberUpdatedState(onHorizontalScrubDelta)
+    val latestHorizScrubEnd by rememberUpdatedState(onHorizontalScrubEnd)
     val latestHoldStart by rememberUpdatedState(onHoldSpeedStart)
     val latestHoldChange by rememberUpdatedState(onHoldSpeedChange)
     val latestHoldEnd by rememberUpdatedState(onHoldSpeedEnd)
@@ -72,6 +78,9 @@ fun FeedPageContent(
                     isPagerScrolling = { latestPagerScrolling() },
                     onExitDragProgress = { latestExitProg(it) },
                     onExitDragEnd = { latestExitEnd(it) },
+                    onHorizontalScrubStart = { latestHorizScrubStart() },
+                    onHorizontalScrubDelta = { latestHorizScrubDelta(it) },
+                    onHorizontalScrubEnd = { latestHorizScrubEnd(it) },
                     onHoldSpeedStart = { latestHoldStart(it) },
                     onHoldSpeedChange = { latestHoldChange(it) },
                     onHoldSpeedEnd = { latestHoldEnd() },
