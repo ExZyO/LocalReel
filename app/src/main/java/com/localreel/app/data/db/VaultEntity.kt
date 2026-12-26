@@ -13,5 +13,10 @@ data class VaultEntity(
     val lastModified: Long,
     val sizeBytes: Long,
     val durationMs: Long,
-    val lockedAt: Long
+    val lockedAt: Long,
+    val customOrder: Int = 0,
+    val lastPositionMs: Long = 0L,
+    val playCount: Int = 0,
+    val lastPlayedAt: Long = 0L,
+    val rating: Int = 0
 )

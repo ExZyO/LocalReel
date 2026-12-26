@@ -72,6 +72,7 @@ class BrowserViewModel(
     val playbackRules: PlaybackRuleStore,
     val playlistRepo: PlaylistRepository,
     val prefs: AppPrefs,
+    private val trackEq: com.localreel.app.feature.dsp.PerTrackEqStore? = null,
     private val networkServersProvider: (() -> com.localreel.app.feature.network.NetworkServerStore)? = null
 ) : ViewModel() {
 
@@ -81,8 +82,8 @@ class BrowserViewModel(
     private val currentDirFlow = MutableStateFlow(resolveInitialDir(prefs)); private val categoryFlow = MutableStateFlow(LibraryCategory.FOLDERS)
     private val libraryHomeFlow = MutableStateFlow(false); private val searchQueryFlow = MutableStateFlow(""); private val shuffleSeedFlow = MutableStateFlow(System.currentTimeMillis()); private val activePlaylistIdFlow = MutableStateFlow<Long?>(null)
 
-    private var latestEntities: List<VideoEntity> = emptyList()
-    private var latestBookmarkPaths: Set<String> = emptySet()
+    @Volatile private var latestEntities: List<VideoEntity> = emptyList()
+    @Volatile private var latestBookmarkPaths: Set<String> = emptySet()
 
     private val _uiState = MutableStateFlow(BrowserUiState())
     val uiState: StateFlow<BrowserUiState> = _uiState.asStateFlow()
@@ -118,15 +119,37 @@ class BrowserViewModel(
             val snapshot = if (cachedSnap != null && lastSnapKey?.let { k -> k.indices.all { i -> if (i == 0 || i == 9) k[i] === snapKey[i] else k[i] == snapKey[i] } } == true) cachedSnap
             else if (query.isBlank() && data.category == LibraryCategory.PLAYLISTS && activePl != null) {
                 val byPath = data.entities.associateBy { it.path }
-                val localItems = activePl.videoPaths.mapNotNull { byPath[it] }
-                val base = repository.buildSnapshot(localItems, data.roots, LibraryCategory.ALL_VIDEOS, null, BrowserViewMode.ALL_FILES, vp.sort, vp.desc, query, seed, latestBookmarkPaths)
-                val ytItems = activePl.videoPaths.mapIndexedNotNull { i, p ->
-                    val rawP = p.substringBefore("|"); if (!YouTubeStreamEngine.isYouTubePath(rawP)) return@mapIndexedNotNull null
-                    val vid = YouTubeStreamEngine.extractVideoId(rawP) ?: return@mapIndexedNotNull null
-                    YouTubeStreamEngine.buildVideoItem(vid, p.substringAfter("|", "").ifBlank { "YouTube ${i + 1}" }, activePl.name, 0L, YouTubeStreamEngine.isYouTubeAudioOnlyPath(rawP), i)
+                val ordered = ArrayList<VideoItem>(activePl.videoPaths.size)
+                activePl.videoPaths.forEachIndexed { i, p ->
+                    val rawP = p.substringBefore("|")
+                    if (YouTubeStreamEngine.isYouTubePath(rawP)) {
+                        val vid = YouTubeStreamEngine.extractVideoId(rawP)
+                        if (vid != null) {
+                            ordered += YouTubeStreamEngine.buildVideoItem(
+                                vid,
+                                p.substringAfter("|", "").ifBlank { "YouTube ${i + 1}" },
+                                activePl.name,
+                                0L,
+                                YouTubeStreamEngine.isYouTubeAudioOnlyPath(rawP),
+                                i
+                            )
+                        }
+                    } else {
+                        byPath[p]?.let { entity ->
+                            ordered += with(com.localreel.app.data.scanner.VideoQueryHelper) { entity.toUiModel() }
+                        }
+                    }
                 }
-                val combined = (base.videos + ytItems).toImmutableList()
-                base.copy(category = LibraryCategory.PLAYLISTS, title = activePl.name, breadcrumb = "Library > Playlists > ${activePl.name}", videos = combined, totalVideoCount = combined.size)
+                val finalItems = if (vp.sort == SortOption.SHUFFLE) ordered.shuffled(kotlin.random.Random(seed)) else ordered
+                BrowserSnapshot(
+                    currentDir = null,
+                    category = LibraryCategory.PLAYLISTS,
+                    title = activePl.name,
+                    breadcrumb = "Library > Playlists > ${activePl.name}",
+                    folders = persistentListOf(),
+                    videos = finalItems.toImmutableList(),
+                    totalVideoCount = finalItems.size
+                )
             } else {
                 repository.buildSnapshot(data.entities, data.roots, data.category, data.dir, vp.viewMode, vp.sort, vp.desc, query, seed, latestBookmarkPaths)
             }
@@ -217,6 +240,9 @@ class BrowserViewModel(
     }
 
     fun emitToast(msg: String) { _toasts.tryEmit(BrowserToast(msg)) }
+    fun emitTrashToast(trashedPaths: List<String>) {
+        if (trashedPaths.isNotEmpty()) _toasts.tryEmit(BrowserToast("Moved ${trashedPaths.size} file(s) to Trash", undoTrashPaths = trashedPaths))
+    }
 
     fun setSort(option: SortOption, descending: Boolean) {
         if (option == SortOption.SHUFFLE) shuffleSeedFlow.value = System.currentTimeMillis()
@@ -230,7 +256,7 @@ class BrowserViewModel(
     fun clearSelection() = _uiState.update { it.copy(selectionMode = false, selectedPaths = persistentSetOf()) }
 
     fun renameVideo(oldPath: String, newName: String) {
-        viewModelScope.launch { repository.renameVideo(oldPath, newName).onSuccess { playbackRules.remapVideoPath(oldPath, it.path); playlistRepo.remapVideoPath(oldPath, it.path); _toasts.tryEmit(BrowserToast("Renamed to ${it.name}")) }.onFailure { _toasts.tryEmit(BrowserToast(it.message ?: "Rename failed")) } }
+        viewModelScope.launch { repository.renameVideo(oldPath, newName).onSuccess { playbackRules.remapVideoPath(oldPath, it.path); playlistRepo.remapVideoPath(oldPath, it.path); trackEq?.remapPath(oldPath, it.path); _toasts.tryEmit(BrowserToast("Renamed to ${it.name}")) }.onFailure { _toasts.tryEmit(BrowserToast(it.message ?: "Rename failed")) } }
     }
 
     fun moveToTrash(paths: Collection<String>) { if (paths.isNotEmpty()) viewModelScope.launch { val m = trashVault.moveToTrash(paths); clearSelection(); if (m.isNotEmpty()) _toasts.tryEmit(BrowserToast("Moved ${m.size} file(s) to Trash", undoTrashPaths = m)) } }
@@ -241,6 +267,7 @@ class BrowserViewModel(
         viewModelScope.launch {
             repository.renameFolder(oldPath, newName).onSuccess { np ->
                 prefs.replaceRootFolder(oldPath, np); playbackRules.remapFolderPath(oldPath, np)
+                playlistRepo.remapFolderPrefix(oldPath, np); trackEq?.remapFolderPrefix(oldPath, np)
                 val cur = currentDirFlow.value; if (cur == oldPath) setCurrentDir(np) else if (cur?.startsWith("$oldPath${File.separator}") == true) setCurrentDir(np + cur.removePrefix(oldPath))
                 _toasts.tryEmit(BrowserToast("Folder renamed"))
             }.onFailure { _toasts.tryEmit(BrowserToast(it.message ?: "Folder rename failed")) }
@@ -305,9 +332,17 @@ class BrowserViewModel(
     private data class ExtraTuple(val trash: List<TrashItem>, val vault: List<VaultItem>, val playlists: List<CustomPlaylistItem>, val activePlId: Long?)
     private data class ViewTuple(val viewMode: BrowserViewMode, val layoutMode: LayoutMode, val cols: Int, val sort: SortOption, val desc: Boolean, val showExt: Boolean, val showDur: Boolean)
 
-    class Factory(private val repository: VideoRepository, private val trashVault: TrashVaultRepository, private val playbackRules: PlaybackRuleStore, private val playlists: PlaylistRepository, private val prefs: AppPrefs, private val networkServersProvider: (() -> com.localreel.app.feature.network.NetworkServerStore)? = null) : ViewModelProvider.Factory {
+    class Factory(
+        private val repository: VideoRepository,
+        private val trashVault: TrashVaultRepository,
+        private val playbackRules: PlaybackRuleStore,
+        private val playlists: PlaylistRepository,
+        private val prefs: AppPrefs,
+        private val trackEq: com.localreel.app.feature.dsp.PerTrackEqStore? = null,
+        private val networkServersProvider: (() -> com.localreel.app.feature.network.NetworkServerStore)? = null
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = BrowserViewModel(repository, trashVault, playbackRules, playlists, prefs, networkServersProvider) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = BrowserViewModel(repository, trashVault, playbackRules, playlists, prefs, trackEq, networkServersProvider) as T
     }
 
     private companion object {

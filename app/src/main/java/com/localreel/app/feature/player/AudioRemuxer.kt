@@ -242,7 +242,7 @@ object AudioRemuxer {
                 val sampleRate = runCatching { audioFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE) }.getOrDefault(0)
                 val frameDurUs = if (sampleRate > 0) 1024L * 1_000_000L / sampleRate else 21_333L
                 val maxInput = runCatching { audioFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) }.getOrDefault(0)
-                val buffer = ByteBuffer.allocate(maxOf(SAMPLE_BUF_BYTES, maxInput))
+                val buffer = ByteBuffer.allocate(maxOf(SAMPLE_BUF_BYTES, maxInput).coerceAtMost(4 * 1024 * 1024))
                 val info = MediaCodec.BufferInfo()
                 var lastPtsUs = 0L
                 var wroteAny = false

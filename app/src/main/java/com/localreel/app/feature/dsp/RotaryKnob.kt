@@ -1,8 +1,9 @@
 package com.localreel.app.feature.dsp
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -73,20 +75,50 @@ fun PowerampRotaryKnob(
                 }
                 .pointerInput(enabled, bipolar) {
                     if (!enabled) return@pointerInput
-                    var cur = latestValue
-                    detectVerticalDragGestures(
-                        onDragStart = { cur = latestValue },
-                        onVerticalDrag = { change, dragAmount ->
-                            change.consume()
-                            val delta = -dragAmount / 240f
-                            val prev = cur
-                            cur = (cur + delta).coerceIn(0f, 1f)
-                            if (bipolar && ((prev < 0.5f && cur >= 0.5f) || (prev > 0.5f && cur <= 0.5f))) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    val slop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var totalDx = 0f
+                        var totalDy = 0f
+                        var lockedVertical = false
+                        var cur = latestValue
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                if (lockedVertical) change.consume()
+                                break
                             }
-                            latestChange(cur)
+                            val delta = change.positionChange()
+                            if (!lockedVertical) {
+                                if (change.isConsumed) break
+                                totalDx += delta.x
+                                totalDy += delta.y
+                                if (abs(totalDx) > slop && abs(totalDx) >= abs(totalDy) * 0.85f) {
+                                    break
+                                }
+                                if (abs(totalDy) > slop && abs(totalDy) > abs(totalDx) * 1.15f) {
+                                    lockedVertical = true
+                                    cur = latestValue
+                                    change.consume()
+                                    val prev = cur
+                                    cur = (cur - totalDy / 240f).coerceIn(0f, 1f)
+                                    if (bipolar && ((prev < 0.5f && cur >= 0.5f) || (prev > 0.5f && cur <= 0.5f))) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    latestChange(cur)
+                                }
+                            } else {
+                                change.consume()
+                                val prev = cur
+                                cur = (cur - delta.y / 240f).coerceIn(0f, 1f)
+                                if (bipolar && ((prev < 0.5f && cur >= 0.5f) || (prev > 0.5f && cur <= 0.5f))) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                latestChange(cur)
+                            }
                         }
-                    )
+                    }
                 }
         ) {
             val dim = this.size.minDimension

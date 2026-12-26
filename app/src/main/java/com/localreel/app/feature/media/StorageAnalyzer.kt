@@ -76,7 +76,7 @@ object StorageAnalyzer {
     private const val STREAM_BUF_BYTES = 128 * 1024
     private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "mov", "avi", "m4v", "ts", "m2ts", "3gp", "flv", "wmv", "mpg", "mpeg")
     private val AUDIO_EXTS = setOf("mp3", "flac", "m4a", "aac", "opus", "ogg", "wav", "wma", "alac", "aiff", "mka")
-    private val SKIP_DIRS = setOf(".localreeltrash", ".localreelvault", ".thumbnails")
+    private val SKIP_DIRS = setOf(".localreel_trash", ".localreel_vault", ".localreeltrash", ".localreelvault", ".thumbnails")
 
     suspend fun analyze(
         rootFolders: Set<String>,
@@ -86,13 +86,14 @@ object StorageAnalyzer {
     ): StorageReport = withContext(Dispatchers.IO) {
         val started = System.currentTimeMillis()
         val seenCanonical = HashSet<String>()
+        val seenDirs = HashSet<String>()
         val entries = ArrayList<MediaFileEntry>(256)
 
         onProgress("Scanning folders…", 0)
         for (root in rootFolders) {
             val dir = File(root)
             if (dir.exists() && dir.isDirectory) {
-                walkDir(dir, showHidden, respectNomedia, seenCanonical, entries) { count ->
+                walkDir(dir, showHidden, respectNomedia, seenCanonical, seenDirs, entries) { count ->
                     if (count % 100 == 0) onProgress("Scanning folders…", count)
                 }
             }
@@ -158,10 +159,13 @@ object StorageAnalyzer {
         showHidden: Boolean,
         respectNomedia: Boolean,
         seenCanonical: MutableSet<String>,
+        seenDirs: MutableSet<String>,
         out: MutableList<MediaFileEntry>,
         onCount: (Int) -> Unit
     ) {
         coroutineContext.ensureActive()
+        val dirCanonical = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+        if (!seenDirs.add(dirCanonical)) return
         val children = dir.listFiles() ?: return
         if (respectNomedia && children.any { it.isFile && it.name.equals(".nomedia", ignoreCase = true) }) return
 
@@ -170,7 +174,7 @@ object StorageAnalyzer {
             if (name.lowercase(Locale.ROOT) in SKIP_DIRS) continue
             if (!showHidden && name.startsWith(".")) continue
             if (child.isDirectory) {
-                walkDir(child, showHidden, respectNomedia, seenCanonical, out, onCount)
+                walkDir(child, showHidden, respectNomedia, seenCanonical, seenDirs, out, onCount)
             } else if (child.isFile) {
                 val ext = child.extension.lowercase(Locale.ROOT)
                 val isAudio = ext in AUDIO_EXTS
@@ -211,7 +215,11 @@ object StorageAnalyzer {
         val streamBuf = ByteArray(STREAM_BUF_BYTES)
         for (bucket in partialBuckets) {
             coroutineContext.ensureActive()
-            val byFull = bucket.groupBy { fullSha256(File(it.path), streamBuf) }
+            val byFull = HashMap<String?, MutableList<MediaFileEntry>>()
+            for (entry in bucket) {
+                val hash = fullSha256(File(entry.path), streamBuf)
+                byFull.getOrPut(hash) { ArrayList() }.add(entry)
+            }
             for ((hash, list) in byFull) {
                 if (hash != null && list.size > 1) {
                     val ordered = list.sortedWith(compareBy<MediaFileEntry>({ it.lastModified }, { it.path.length }, { it.path }))
@@ -247,16 +255,23 @@ object StorageAnalyzer {
         toHex(md.digest())
     }.getOrNull()
 
-    private fun fullSha256(file: File, buf: ByteArray): String? = runCatching {
-        val md = MessageDigest.getInstance("SHA-256")
-        FileInputStream(file).use { fis ->
-            while (true) {
-                val n = fis.read(buf); if (n <= 0) break
-                md.update(buf, 0, n)
+    private suspend fun fullSha256(file: File, buf: ByteArray): String? {
+        return try {
+            val md = MessageDigest.getInstance("SHA-256")
+            FileInputStream(file).use { fis ->
+                while (true) {
+                    coroutineContext.ensureActive()
+                    val n = fis.read(buf); if (n <= 0) break
+                    md.update(buf, 0, n)
+                }
             }
+            toHex(md.digest())
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
         }
-        toHex(md.digest())
-    }.getOrNull()
+    }
 
     private fun toHex(bytes: ByteArray): String = buildString(bytes.size * 2) {
         for (b in bytes) append("%02x".format(b))

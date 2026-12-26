@@ -45,6 +45,7 @@ import com.localreel.app.core.model.SortOption
 import com.localreel.app.core.model.VideoItem
 import com.localreel.app.core.util.Formatters
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.coroutines.delay
 
 @Composable
 fun RenameItemDialog(title: String, currentName: String, isFolder: Boolean = false, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
@@ -57,6 +58,7 @@ fun RenameItemDialog(title: String, currentName: String, isFolder: Boolean = fal
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) {
+        delay(80)
         runCatching { focusRequester.requestFocus() }
         keyboard?.show()
     }
@@ -131,7 +133,8 @@ fun SortPickerSheet(current: SortOption, descending: Boolean, onSelect: (SortOpt
 
 @Composable
 fun CustomOrderDialog(videos: ImmutableList<VideoItem>, onDismiss: () -> Unit, onSave: (List<String>) -> Unit) {
-    val editable = remember(videos) { videos.toMutableStateList() }
+    val pathKey = remember(videos) { videos.map { it.path } }
+    val editable = remember(pathKey) { videos.toMutableStateList() }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ReelColors.SurfaceElevated,

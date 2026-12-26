@@ -2,11 +2,13 @@ package com.localreel.app.feature.browser
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -61,9 +63,9 @@ fun FloatingActionPill(
 ) {
     var overflowOpen by remember { mutableStateOf(false) }
 
-    Surface(modifier = modifier, color = ReelColors.SurfaceElevated.copy(alpha = 0.96f), shape = RoundedCornerShape(4.dp), shadowElevation = 4.dp) {
+    Surface(modifier = modifier.padding(horizontal = 12.dp), color = ReelColors.SurfaceElevated.copy(alpha = 0.96f), shape = RoundedCornerShape(4.dp), shadowElevation = 4.dp) {
         if (selectionMode) {
-            Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 IconButton(onClick = onToggleSelect) { Icon(Icons.Rounded.Close, "Exit", tint = ReelColors.TextPrimary) }
                 Text("$selectedCount", color = ReelColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
                 IconButton(onClick = onSelectAll) { Icon(Icons.Rounded.SelectAll, "Select all", tint = ReelColors.TextPrimary) }

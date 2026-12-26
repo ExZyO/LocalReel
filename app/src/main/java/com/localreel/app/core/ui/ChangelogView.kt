@@ -44,16 +44,18 @@ private sealed interface ChangelogLine {
 fun ChangelogView(
     rawMarkdown: String,
     modifier: Modifier = Modifier,
-    maxHeight: Dp = 220.dp
+    maxHeight: Dp = 220.dp,
+    scrollable: Boolean = true
 ) {
     val parsed = remember(rawMarkdown) { parseChangelog(rawMarkdown) }
     if (parsed.isEmpty()) return
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(max = maxHeight)
-            .verticalScroll(rememberScrollState()),
+        modifier = if (scrollable) {
+            modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState())
+        } else {
+            modifier.fillMaxWidth()
+        },
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         parsed.forEach { item ->

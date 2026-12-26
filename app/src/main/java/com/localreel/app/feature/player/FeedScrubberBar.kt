@@ -11,17 +11,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
@@ -46,24 +43,24 @@ fun ReelScrubberBar(
     fineScrubDurationMs: Long = 0L,
     onFineModeChanged: (Boolean) -> Unit = {}
 ) {
-    var widthPx by remember { mutableIntStateOf(1) }
+    val widthPxRef = remember { intArrayOf(1) }
     val latestStart by rememberUpdatedState(onScrubStart)
     val latestMove by rememberUpdatedState(onScrubMove)
     val latestEnd by rememberUpdatedState(onScrubEnd)
     val latestFine by rememberUpdatedState(onFineModeChanged)
     val latestDur by rememberUpdatedState(fineScrubDurationMs)
-    val trackHeight by animateDpAsState(if (isDragging) 7.5.dp else 3.5.dp, spring(), label = "trackH")
-    val thumbScale by animateFloatAsState(if (isDragging) 1.35f else 0.9f, spring(), label = "thumbS")
+    val trackHeightState = animateDpAsState(if (isDragging) 7.5.dp else 3.5.dp, spring(), label = "trackH")
+    val thumbScaleState = animateFloatAsState(if (isDragging) 1.35f else 0.9f, spring(), label = "thumbS")
     val barHeight = if (waveformBars != null) 38.dp else 34.dp
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(barHeight)
-            .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
+            .onSizeChanged { widthPxRef[0] = it.width.coerceAtLeast(1) }
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
-                    val f = (offset.x / widthPx.toFloat()).coerceIn(0f, 1f)
+                    val f = (offset.x / widthPxRef[0].toFloat()).coerceIn(0f, 1f)
                     latestStart(f)
                     latestMove(f)
                     latestEnd()
@@ -78,7 +75,7 @@ fun ReelScrubberBar(
                     onDragStart = { offset ->
                         startY = offset.y
                         inFine = false
-                        currentFrac = (offset.x / widthPx.toFloat()).coerceIn(0f, 1f)
+                        currentFrac = (offset.x / widthPxRef[0].toFloat()).coerceIn(0f, 1f)
                         latestFine(false)
                         latestStart(currentFrac)
                     },
@@ -91,7 +88,7 @@ fun ReelScrubberBar(
                             inFine = nextFine
                             latestFine(nextFine)
                         }
-                        val normDx = dragAmount / widthPx.toFloat()
+                        val normDx = dragAmount / widthPxRef[0].toFloat()
                         val fracDelta = if (inFine) {
                             val fineSpan = minOf(dur.toFloat(), 6_000f)
                             normDx * (fineSpan / dur.toFloat())
@@ -112,7 +109,7 @@ fun ReelScrubberBar(
         contentAlignment = Alignment.Center
     ) {
         if (waveformBars != null && waveformBars.isNotEmpty()) {
-            Canvas(modifier = Modifier.fillMaxWidth().height(28.dp).graphicsLayer {}) {
+            Canvas(modifier = Modifier.fillMaxWidth().height(28.dp)) {
                 val n = waveformBars.size
                 val slotW = size.width / n
                 val barW = (slotW * 0.62f).coerceAtLeast(2f)
@@ -132,8 +129,8 @@ fun ReelScrubberBar(
                 }
             }
         } else {
-            Canvas(modifier = Modifier.fillMaxWidth().height(16.dp).graphicsLayer {}) {
-                val h = trackHeight.toPx()
+            Canvas(modifier = Modifier.fillMaxWidth().height(16.dp)) {
+                val h = trackHeightState.value.toPx()
                 val y = (size.height - h) / 2f
                 val r = CornerRadius(h / 2f, h / 2f)
                 val fillW = size.width * fraction.coerceIn(0f, 1f)
@@ -148,7 +145,7 @@ fun ReelScrubberBar(
 
                 drawCircle(
                     color = Color.White,
-                    radius = 5.5.dp.toPx() * thumbScale,
+                    radius = 5.5.dp.toPx() * thumbScaleState.value,
                     center = Offset(fillW.coerceIn(6.dp.toPx(), (size.width - 6.dp.toPx()).coerceAtLeast(6.dp.toPx())), size.height / 2f)
                 )
             }

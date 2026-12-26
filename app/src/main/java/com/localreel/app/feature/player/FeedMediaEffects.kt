@@ -59,7 +59,7 @@ fun FeedMediaMetadataEffects(
         } else {
             onChaptersLoaded(if (com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(v.path)) emptyList() else ChapterExtractor.extractChapters(v.path))
         }
-        onWaveformLoaded(if (Formatters.isAudioOnly(v.path) && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(v.path)) WaveformExtractor.extractWaveform(v.path) else null)
+        onWaveformLoaded(if (Formatters.isAudioOnly(v.path) && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(v.path)) WaveformExtractor.extractWaveform(v.path, app) else null)
         if (!request.fromVault && !v.path.startsWith("content://") && !com.localreel.app.feature.media.YouTubeStreamEngine.isYouTubePath(v.path) && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(v.path)) app.repository.recordPlayStart(v.path)
         val rule = app.playbackRules.resolveEffective(v.path, request.sourceCategory, app.prefs.startFromBeginning.value, request.sourcePlaylistId)
         val startBound = rule.clipStartMs ?: 0L

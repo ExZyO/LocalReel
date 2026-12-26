@@ -5,6 +5,7 @@ import com.localreel.app.core.model.DspSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 
 /**
@@ -22,23 +23,50 @@ class PerTrackEqStore(context: Context) {
 
     fun assignPreset(path: String, presetName: String) {
         if (path.isBlank() || presetName.isBlank()) return
-        val next = _assignments.value + (path to presetName)
-        _assignments.value = next
-        persistMap(next)
+        var updated: Map<String, String> = emptyMap()
+        _assignments.update { cur -> (cur + (path to presetName)).also { updated = it } }
+        persistMap(updated)
     }
 
     fun clearTrack(path: String) {
-        if (path !in _assignments.value) return
-        val next = _assignments.value - path
-        _assignments.value = next
-        persistMap(next)
+        var changed = false
+        var updated: Map<String, String> = emptyMap()
+        _assignments.update { cur ->
+            if (path !in cur) cur
+            else { changed = true; (cur - path).also { updated = it } }
+        }
+        if (changed) persistMap(updated)
     }
 
     fun remapPath(oldPath: String, newPath: String) {
-        val existing = _assignments.value[oldPath] ?: return
-        val next = (_assignments.value - oldPath) + (newPath to existing)
-        _assignments.value = next
-        persistMap(next)
+        var changed = false
+        var updated: Map<String, String> = emptyMap()
+        _assignments.update { cur ->
+            val existing = cur[oldPath] ?: return@update cur
+            changed = true
+            ((cur - oldPath) + (newPath to existing)).also { updated = it }
+        }
+        if (changed) persistMap(updated)
+    }
+
+    fun remapFolderPrefix(oldDir: String, newDir: String) {
+        val oldPrefix = oldDir.trimEnd('/') + "/"
+        val newPrefix = newDir.trimEnd('/') + "/"
+        var changed = false
+        var updated: Map<String, String> = emptyMap()
+        _assignments.update { cur ->
+            val next = LinkedHashMap<String, String>(cur.size)
+            for ((k, v) in cur) {
+                if (k.startsWith(oldPrefix)) {
+                    next[newPrefix + k.removePrefix(oldPrefix)] = v
+                    changed = true
+                } else {
+                    next[k] = v
+                }
+            }
+            if (changed) next.also { updated = it } else cur
+        }
+        if (changed) persistMap(updated)
     }
 
     fun resolveEffectiveDsp(

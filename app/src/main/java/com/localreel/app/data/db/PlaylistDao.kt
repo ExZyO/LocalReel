@@ -35,8 +35,11 @@ interface PlaylistDao {
     @Query("SELECT COALESCE(MAX(position), -1) FROM playlist_entries WHERE playlistId = :playlistId")
     suspend fun maxPosition(playlistId: Long): Int
 
-    @Query("DELETE FROM playlist_entries WHERE playlistId = :playlistId AND (videoPath = :path OR videoPath LIKE :path || '|%')")
+    @Query("DELETE FROM playlist_entries WHERE playlistId = :playlistId AND (videoPath = :path OR substr(videoPath, 1, length(:path) + 1) = :path || '|')")
     suspend fun removeEntry(playlistId: Long, path: String)
+
+    @Query("DELETE FROM playlist_entries WHERE videoPath IN (:paths)")
+    suspend fun deleteByVideoPaths(paths: List<String>)
 
     @Query("UPDATE playlist_entries SET videoPath = :newPath WHERE videoPath = :oldPath")
     suspend fun remapVideoPath(oldPath: String, newPath: String)

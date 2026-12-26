@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Environment
+import android.provider.OpenableColumns
 import com.localreel.app.core.model.DspSettings
 import com.localreel.app.core.model.ParametricBand
 import com.localreel.app.data.db.BookmarkDao
@@ -114,6 +115,29 @@ object PowerampImporter {
         return JSONArray().put(obj).toString(2)
     }
 
+    private const val MAX_IMPORT_BYTES = 25 * 1024 * 1024
+
+    private fun readBoundedBytes(stream: java.io.InputStream, maxBytes: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val n = stream.read(buf)
+            if (n <= 0) break
+            total += n
+            require(total <= maxBytes) { "Import file exceeds ${maxBytes / (1024 * 1024)} MB safety limit" }
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun resolveDisplayName(context: Context, uri: Uri): String? = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
+        }
+    }.getOrNull()
+
     suspend fun importFromUri(
         context: Context,
         uri: Uri,
@@ -124,7 +148,7 @@ object PowerampImporter {
         playlistDao: com.localreel.app.data.db.PlaylistDao? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            val bytes = context.contentResolver.openInputStream(uri)?.use { readBoundedBytes(it, MAX_IMPORT_BYTES) }
                 ?: error("Could not read selected file")
             require(bytes.isNotEmpty()) { "Selected file is empty" }
 
@@ -140,7 +164,9 @@ object PowerampImporter {
             }
 
             if (com.localreel.app.feature.dsp.AutoEqParser.looksLikeParametricEqTxt(text)) {
-                val displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "AutoEQ Preset"
+                val displayName = resolveDisplayName(context, uri)
+                    ?: uri.lastPathSegment?.substringAfterLast('/')
+                    ?: "AutoEQ Preset"
                 val preset = com.localreel.app.feature.dsp.AutoEqParser.parseParametricEqTxt(displayName, text)
                     ?: error("No valid filters found in AutoEQ .txt file")
                 prefs.saveUserPreset(preset)
@@ -185,7 +211,17 @@ object PowerampImporter {
                     when (entry.name) {
                         "lists-export" -> {
                             val f = File(tempDir, "lists-export.db")
-                            FileOutputStream(f).use { zis.copyTo(it) }
+                            FileOutputStream(f).use { fos ->
+                                val buf = ByteArray(16 * 1024)
+                                var extracted = 0L
+                                while (true) {
+                                    val n = zis.read(buf)
+                                    if (n <= 0) break
+                                    extracted += n
+                                    require(extracted <= MAX_IMPORT_BYTES) { "Backup database exceeds 25 MB safety limit" }
+                                    fos.write(buf, 0, n)
+                                }
+                            }
                             listsDbFile = f
                         }
                         "settings-export" -> hasEncryptedSettings = true

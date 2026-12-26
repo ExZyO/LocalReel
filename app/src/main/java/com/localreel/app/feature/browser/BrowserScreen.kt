@@ -25,8 +25,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -119,10 +119,11 @@ fun BrowserScreen(
 ) {
     val context = LocalContext.current; val lifecycleOwner = LocalLifecycleOwner.current
     val state by viewModel.uiState.collectAsStateWithLifecycle(); val rulesMap by viewModel.playbackRules.rules.collectAsStateWithLifecycle()
-    val gridState = rememberLazyGridState(); val listState = rememberLazyListState()
     val snackbarHost = remember { SnackbarHostState() }; val scope = rememberCoroutineScope()
 
     var activeTab by remember { mutableStateOf(MainTab.LIBRARY) }; var vaultUnlocked by remember { mutableStateOf(false) }
+    var eqScrolling by remember { mutableStateOf(false) }
+    var mediaScrolling by remember { mutableStateOf(false) }
     var searchField by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(state.searchQuery)) }
     val searchFocus = remember { FocusRequester() }; val keyboard = LocalSoftwareKeyboardController.current; val focusManager = LocalFocusManager.current
     var lastLibraryTap by remember { mutableLongStateOf(0L) }
@@ -134,7 +135,7 @@ fun BrowserScreen(
     var showCreatePlaylist by remember { mutableStateOf(false) }; var showYouTubeDialog by remember { mutableStateOf(false) }; var showNetworkShares by remember { mutableStateOf(false) }; var renamePlaylistTarget by remember { mutableStateOf<CustomPlaylistItem?>(null) }
     val backdropLayer = rememberGraphicsLayer(); var backdropOrigin by remember { mutableStateOf(Offset.Zero) }
     var dragExitProgress by remember { mutableFloatStateOf(0f) }
-    val animDragExit by animateFloatAsState(dragExitProgress, spring(stiffness = Spring.StiffnessMediumLow), label = "folderPullExit")
+    val animDragExitState = animateFloatAsState(dragExitProgress, spring(stiffness = Spring.StiffnessMediumLow), label = "folderPullExit")
 
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) scope.launch { PowerampImporter.importFromUri(context, uri, viewModel.prefs, app.database.videoDao(), app.database.bookmarkDao(), app.database.playbackRuleDao(), app.database.playlistDao()).onSuccess(viewModel::emitToast).onFailure { viewModel.emitToast("Import failed: ${it.message}") } } }
 
@@ -143,16 +144,16 @@ fun BrowserScreen(
         lifecycleOwner.lifecycle.addObserver(obs); onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
     LaunchedEffect(Unit) { viewModel.toasts.collect { t -> val u = t.undoTrashPaths.isNotEmpty(); if (snackbarHost.showSnackbar(t.message, if (u) "UNDO" else null, duration = if (u) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed && u) viewModel.undoTrash(t.undoTrashPaths) } }
-    LaunchedEffect(state.snapshot.currentDir, state.snapshot.category, state.activePlaylistId, state.showLibraryHome) { gridState.scrollToItem(0); listState.scrollToItem(0) }
     LaunchedEffect(activeTab) {
+        if (activeTab != MainTab.EQUALIZER) eqScrolling = false
         if (activeTab != MainTab.SEARCH) {
             keyboard?.hide()
             focusManager.clearFocus()
             if (searchField.text.isNotEmpty()) searchField = TextFieldValue("")
         }
     }
-    LaunchedEffect(gridState.isScrollInProgress, listState.isScrollInProgress) {
-        if (activeTab == MainTab.SEARCH && (gridState.isScrollInProgress || listState.isScrollInProgress)) {
+    LaunchedEffect(activeTab, mediaScrolling) {
+        if (activeTab == MainTab.SEARCH && mediaScrolling) {
             keyboard?.hide()
             focusManager.clearFocus()
         }
@@ -180,7 +181,7 @@ fun BrowserScreen(
                 }
             }.drawWithContent {
                 drawContent()
-                if (blurEnabled && !gridState.isScrollInProgress && !listState.isScrollInProgress && size.width > 0f && size.height > 0f) {
+                if (blurEnabled && !mediaScrolling && !eqScrolling && size.width > 0f && size.height > 0f) {
                     val sh = minOf(size.height, maxStripPx).toInt().coerceAtLeast(1); val topOff = (size.height - sh).coerceAtLeast(0f)
                     backdropLayer.record(size = IntSize(size.width.toInt().coerceAtLeast(1), sh)) { translate(top = -topOff) { this@drawWithContent.drawContent() } }
                 }
@@ -190,11 +191,20 @@ fun BrowserScreen(
                 transitionSpec = { (fadeIn(ReelTransitions.springSpec) + scaleIn(ReelTransitions.springSpec, initialScale = 0.86f)) togetherWith (fadeOut(ReelTransitions.settleSpec) + scaleOut(ReelTransitions.settleSpec, targetScale = 1.10f)) }
             ) { tab ->
                 when (tab) {
-                    MainTab.EQUALIZER -> EqualizerScreen(viewModel.prefs, routeState, { importPicker.launch(arrayOf("*/*")) }, viewModel::emitToast, bottomDockPadding = bottomDockHeight)
-                    MainTab.SETTINGS -> SettingsUpdateScreen(viewModel.prefs, viewModel.playbackRules, { showManageFolders = true }, viewModel::triggerRescan, { importPicker.launch(arrayOf("*/*")) }, viewModel::emitToast, onTrashFiles = { paths -> val m = viewModel.trashVault.moveToTrash(paths); if (m.isNotEmpty()) { viewModel.triggerRescan(silent = true); viewModel.emitToast("Moved ${m.size} file(s) to Trash") }; m.size })
+                    MainTab.EQUALIZER -> EqualizerScreen(
+                        prefs = viewModel.prefs,
+                        routeState = routeState,
+                        onRequestImportFile = { importPicker.launch(arrayOf("*/*")) },
+                        onNotify = viewModel::emitToast,
+                        activeTrackPath = nowPlayingVideo?.path,
+                        trackEqStore = app.trackEq,
+                        bottomDockPadding = bottomDockHeight,
+                        onScrollInProgressChanged = { eqScrolling = it }
+                    )
+                    MainTab.SETTINGS -> SettingsUpdateScreen(viewModel.prefs, viewModel.playbackRules, { showManageFolders = true }, viewModel::triggerRescan, { importPicker.launch(arrayOf("*/*")) }, viewModel::emitToast, onTrashFiles = { paths -> val m = viewModel.trashVault.moveToTrash(paths); if (m.isNotEmpty()) { viewModel.triggerRescan(silent = true); viewModel.emitTrashToast(m) }; m.size })
                     MainTab.LIBRARY, MainTab.SEARCH -> {
                         Box(modifier = Modifier.fillMaxSize()) {
-                            Column(modifier = Modifier.fillMaxSize().graphicsLayer { val d = animDragExit.coerceIn(0f, 1f); val s = 1f - d * 0.18f; scaleX = s; scaleY = s; translationX = d * 220f; translationY = d * 80f; alpha = (1f - d * 0.45f).coerceIn(0.55f, 1f) }) {
+                            Column(modifier = Modifier.fillMaxSize().graphicsLayer { val d = animDragExitState.value.coerceIn(0f, 1f); val s = 1f - d * 0.18f; scaleX = s; scaleY = s; translationX = d * 220f; translationY = d * 80f; alpha = (1f - d * 0.45f).coerceIn(0.55f, 1f) }) {
                                 BrowserTopBar(
                                     title = if (tab == MainTab.SEARCH) "Search" else if (state.showLibraryHome) "Library" else state.snapshot.title,
                                     breadcrumb = if (tab == MainTab.SEARCH) "${state.snapshot.videos.size} results" else "${state.snapshot.breadcrumb} • ${state.snapshot.totalVideoCount} files",
@@ -234,7 +244,7 @@ fun BrowserScreen(
                                             onSwipeRightToFolders = { viewModel.selectCategory(LibraryCategory.FOLDERS) },
                                             onOpenYouTubeStream = { showYouTubeDialog = true }, onOpenNetworkShares = { showNetworkShares = true },
                                             onSelectCategory = { c ->
-                                                if (c == LibraryCategory.PRIVATE_VAULT && !vaultUnlocked) { viewModel.selectCategory(c); VaultAuthHelper.authenticate(context, onSuccess = { vaultUnlocked = true }, onError = {}) }
+                                                if (c == LibraryCategory.PRIVATE_VAULT && !vaultUnlocked) { viewModel.selectCategory(c); VaultAuthHelper.authenticate(context, onSuccess = { vaultUnlocked = true }, onError = { msg -> viewModel.emitToast(msg) }) }
                                                 else viewModel.selectCategory(c)
                                             },
                                             onCategoryRule = { c -> val k = PlaybackRuleEntity.categoryKey(c.name); ruleTarget = PlaybackRuleTarget(c.label, "Playlist", k, PlaybackRuleEntity.TYPE_CATEGORY, existing = rulesMap[k]) },
@@ -252,11 +262,18 @@ fun BrowserScreen(
                                     } else if (target.category == LibraryCategory.TRASH_BIN) {
                                         TrashBinView(state.trashItems, { viewModel.undoTrash(listOf(it.trashPath)) }, { item -> scope.launch { viewModel.trashVault.deleteFromTrashForever(listOf(item.trashPath)) } }, { scope.launch { viewModel.trashVault.emptyTrash() } })
                                     } else if (target.category == LibraryCategory.PRIVATE_VAULT) {
-                                        PrivateVaultView(vaultUnlocked, state.vaultItems, { VaultAuthHelper.authenticate(context, onSuccess = { vaultUnlocked = true }, onError = {}) }, { vaultUnlocked = false; VaultThumbCache.clear(); VaultCrypto.clearCachedKey() }, { item -> viewModel.launchVaultItem(item, state.vaultItems, onLaunchFeed) }, { item -> scope.launch { viewModel.trashVault.unhideFromVault(item.vaultPath) } }, { item -> scope.launch { viewModel.trashVault.deleteFromVaultForever(item.vaultPath) } })
+                                        PrivateVaultView(vaultUnlocked, state.vaultItems, { VaultAuthHelper.authenticate(context, onSuccess = { vaultUnlocked = true }, onError = { msg -> viewModel.emitToast(msg) }) }, { vaultUnlocked = false; VaultThumbCache.clear(); VaultCrypto.clearCachedKey() }, { item -> viewModel.launchVaultItem(item, state.vaultItems, onLaunchFeed) }, { item -> scope.launch { viewModel.trashVault.unhideFromVault(item.vaultPath) } }, { item -> scope.launch { viewModel.trashVault.deleteFromVaultForever(item.vaultPath) } })
                                     } else {
+                                        val targetGridState = remember(target) { LazyGridState() }
+                                        val targetListState = remember(target) { LazyListState() }
+                                        LaunchedEffect(targetGridState.isScrollInProgress, targetListState.isScrollInProgress) {
+                                            mediaScrolling = targetGridState.isScrollInProgress || targetListState.isScrollInProgress
+                                        }
+                                        DisposableEffect(target) { onDispose { mediaScrolling = false } }
                                         BrowserMediaContent(
-                                            state, nowPlayingVideo?.path, gridState, listState, bottomDockHeight,
+                                            state, nowPlayingVideo?.path, targetGridState, targetListState, bottomDockHeight,
                                             canSwipeBack = tab == MainTab.SEARCH || !state.showLibraryHome, canSwipeEnterPlayer = nowPlayingVideo != null,
+                                            enablePullToRefresh = tab == MainTab.LIBRARY && target.dir == null && target.playlistId == null,
                                             onRefresh = viewModel::triggerRescan, onPinchZoomStep = viewModel::pinchZoomStep,
                                             onSwipeBackProgress = { dragExitProgress = it },
                                             onSwipeBackEnd = { commit -> dragExitProgress = 0f; if (commit) { if (tab == MainTab.SEARCH) { viewModel.updateSearchQuery(""); activeTab = MainTab.LIBRARY } else viewModel.navigateUp() } },

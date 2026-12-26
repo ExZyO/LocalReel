@@ -105,17 +105,19 @@ fun BrowserTopBar(
             .pointerInput(showBack) {
                 if (!showBack) return@pointerInput
                 var dy = 0f
+                var engaged = false
                 detectVerticalDragGestures(
-                    onDragStart = { dy = 0f },
+                    onDragStart = { dy = 0f; engaged = false },
                     onVerticalDrag = { change, amount ->
-                        if (dy + amount > 0f) {
+                        if (engaged || amount > 0f) {
+                            engaged = true
                             change.consume()
                             dy = (dy + amount).coerceAtLeast(0f)
                             latestProg((dy / 220f).coerceIn(0f, 1f))
                         }
                     },
-                    onDragEnd = { latestEnd(dy > 90f); dy = 0f },
-                    onDragCancel = { latestEnd(false); dy = 0f }
+                    onDragEnd = { if (engaged) latestEnd(dy > 90f); dy = 0f; engaged = false },
+                    onDragCancel = { if (engaged) latestEnd(false); dy = 0f; engaged = false }
                 )
             }
             .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -157,8 +159,8 @@ fun PowerampBottomDock(
     val latestDismiss by rememberUpdatedState(onMiniDismiss)
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
-    val animX by animateFloatAsState(dragX, spring(stiffness = Spring.StiffnessMediumLow), label = "miniX")
-    val animY by animateFloatAsState(dragY, spring(stiffness = Spring.StiffnessMediumLow), label = "miniY")
+    val animXState = animateFloatAsState(dragX, spring(stiffness = Spring.StiffnessMediumLow), label = "miniX")
+    val animYState = animateFloatAsState(dragY, spring(stiffness = Spring.StiffnessMediumLow), label = "miniY")
 
     Column(
         modifier = modifier
@@ -173,12 +175,14 @@ fun PowerampBottomDock(
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp)
                     .graphicsLayer {
-                        translationX = animX.coerceIn(-90f, 90f)
-                        translationY = animY.coerceIn(-56f, 34f)
-                        val lift = 1f + (-animY / 420f).coerceIn(0f, 0.06f)
+                        val ax = animXState.value
+                        val ay = animYState.value
+                        translationX = ax.coerceIn(-90f, 90f)
+                        translationY = ay.coerceIn(-56f, 34f)
+                        val lift = 1f + (-ay / 420f).coerceIn(0f, 0.06f)
                         scaleX = lift; scaleY = lift
                     }
-                    .pointerInput(nowPlayingVideo.path) {
+                    .pointerInput(Unit) {
                         var totalX = 0f; var totalY = 0f; var liftingPlayer = false
                         detectDragGestures(
                             onDragStart = { totalX = 0f; totalY = 0f; liftingPlayer = false },
@@ -200,7 +204,7 @@ fun PowerampBottomDock(
                             onDragCancel = { if (liftingPlayer) latestEnterEnd(false); dragX = 0f; dragY = 0f; liftingPlayer = false }
                         )
                     }
-                    .clickable(onClick = onMiniPlayerClick)
+                    .clickable { latestClick() }
             ) {
                 Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.size(38.dp).clip(RoundedCornerShape(6.dp)).background(ReelColors.PlaceholderBg)) {
@@ -210,6 +214,7 @@ fun PowerampBottomDock(
                     Spacer(Modifier.width(10.dp))
                     AnimatedContent(
                         targetState = nowPlayingVideo,
+                        contentKey = { it.path },
                         transitionSpec = { (slideInHorizontally(ReelTransitions.slideSpringSpec) { it / 3 } + fadeIn(ReelTransitions.springSpec) + scaleIn(ReelTransitions.springSpec, initialScale = 0.86f)) togetherWith (slideOutHorizontally(ReelTransitions.slideSettleSpec) { -it / 3 } + fadeOut(ReelTransitions.settleSpec) + scaleOut(ReelTransitions.settleSpec, targetScale = 1.10f)) },
                         label = "miniTrackSlide",
                         modifier = Modifier.weight(1f)

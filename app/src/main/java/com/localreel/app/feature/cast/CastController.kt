@@ -16,6 +16,7 @@ import com.localreel.app.feature.network.NetworkMediaClient
 import com.localreel.app.feature.network.NetworkProtocol
 import com.localreel.app.feature.network.NetworkServerStore
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @Immutable
@@ -53,6 +55,7 @@ class CastController(
     private val httpServer = LocalCastHttpServer()
     private var remotePlayer: RemoteCastPlayer? = null
     private var pollJob: Job? = null
+    private var castJob: Job? = null
 
     private val _state = MutableStateFlow(CastUiState())
     val state: StateFlow<CastUiState> = _state.asStateFlow()
@@ -111,10 +114,12 @@ class CastController(
         val rp = remotePlayer ?: return
         if (!rp.isCastSessionAvailable) return
 
-        scope.launch {
-            _state.update { it.copy(isCastingActive = true, castingTitle = video.displayName, statusMessage = "Preparing Cast stream…") }
+        castJob?.cancel()
+        castJob = scope.launch {
+            _state.update { it.copy(isCastingActive = true, castingPath = video.path, castingTitle = video.displayName, statusMessage = "Preparing Cast stream…") }
             resolveCastMediaItem(video)
                 .onSuccess { mediaItem ->
+                    if (!rp.isCastSessionAvailable) return@onSuccess
                     rp.setMediaItem(mediaItem, startPositionMs.coerceAtLeast(0L))
                     rp.prepare()
                     rp.play()
@@ -155,6 +160,7 @@ class CastController(
     }
 
     fun stopCasting() {
+        castJob?.cancel(); castJob = null
         val rp = remotePlayer
         val lastPos = rp?.currentPosition?.coerceAtLeast(0L) ?: _state.value.positionMs
         runCatching { rp?.stop(); rp?.clearMediaItems() }
@@ -175,6 +181,7 @@ class CastController(
     }
 
     fun release() {
+        castJob?.cancel(); castJob = null
         stopPositionPolling()
         httpServer.stop()
         remotePlayer?.apply {
@@ -185,41 +192,45 @@ class CastController(
         remotePlayer = null
     }
 
-    private suspend fun resolveCastMediaItem(video: VideoItem): Result<MediaItem> = runCatching {
-        val path = video.path
-        require(!path.endsWith(".lrv", ignoreCase = true)) { "Encrypted Vault files cannot be cast over LAN" }
-        require(!path.startsWith("content://")) { "External content:// URIs cannot be cast directly" }
+    private suspend fun resolveCastMediaItem(video: VideoItem): Result<MediaItem> = withContext(Dispatchers.IO) {
+        runCatching {
+            val path = video.path
+            require(!path.endsWith(".lrv", ignoreCase = true)) { "Encrypted Vault files cannot be cast over LAN" }
+            require(!path.startsWith("content://")) { "External content:// URIs cannot be cast directly" }
 
-        val (streamUrl, mimeType) = when {
-            YouTubeStreamEngine.isYouTubePath(path) -> {
-                val resolved = YouTubeStreamEngine.resolvePlayableStream(path).getOrThrow()
-                when {
-                    resolved.isAudioOnly && !resolved.audioUrl.isNullOrBlank() -> resolved.audioUrl to "audio/mp4"
-                    !resolved.hlsManifestUrl.isNullOrBlank() -> resolved.hlsManifestUrl to "application/x-mpegURL"
-                    !resolved.videoUrl.isNullOrBlank() && resolved.audioUrl == null -> resolved.videoUrl to "video/mp4"
-                    else -> error("Split adaptive YouTube stream is not directly supported by Default Cast Receiver")
+            val (streamUrl, mimeType) = when {
+                YouTubeStreamEngine.isYouTubePath(path) -> {
+                    httpServer.clearHostedFile()
+                    val resolved = YouTubeStreamEngine.resolvePlayableStream(path).getOrThrow()
+                    when {
+                        resolved.isAudioOnly && !resolved.audioUrl.isNullOrBlank() -> resolved.audioUrl to "audio/mp4"
+                        !resolved.hlsManifestUrl.isNullOrBlank() -> resolved.hlsManifestUrl to "application/x-mpegURL"
+                        !resolved.videoUrl.isNullOrBlank() && resolved.audioUrl == null -> resolved.videoUrl to "video/mp4"
+                        else -> error("Split adaptive YouTube stream is not directly supported by Default Cast Receiver")
+                    }
+                }
+                NetworkServerStore.isNetworkPath(path) -> {
+                    httpServer.clearHostedFile()
+                    val parsed = NetworkServerStore.parsePath(path) ?: error("Invalid network path")
+                    val server = networkServersProvider().getById(parsed.serverId) ?: error("Saved server not found")
+                    require(server.protocol == NetworkProtocol.WEBDAV) { "SMB shares cannot be cast directly to TV" }
+                    require(server.username.isBlank() && server.password.isBlank()) { "Password-protected WebDAV cannot be cast directly" }
+                    NetworkMediaClient.buildWebDavUrl(server, parsed.relativePath) to LocalCastHttpServer.guessCastMimeType(video.name)
+                }
+                else -> {
+                    val file = File(path)
+                    val hostedUrl = httpServer.hostFile(file)
+                        ?: error("Connect to Wi-Fi on the same LAN as your TV to cast local files")
+                    hostedUrl to LocalCastHttpServer.guessCastMimeType(file.name)
                 }
             }
-            NetworkServerStore.isNetworkPath(path) -> {
-                val parsed = NetworkServerStore.parsePath(path) ?: error("Invalid network path")
-                val server = networkServersProvider().getById(parsed.serverId) ?: error("Saved server not found")
-                require(server.protocol == NetworkProtocol.WEBDAV) { "SMB shares cannot be cast directly to TV" }
-                require(server.username.isBlank() && server.password.isBlank()) { "Password-protected WebDAV cannot be cast directly" }
-                NetworkMediaClient.buildWebDavUrl(server, parsed.relativePath) to LocalCastHttpServer.guessCastMimeType(video.name)
-            }
-            else -> {
-                val file = File(path)
-                val hostedUrl = httpServer.hostFile(file)
-                    ?: error("Connect to Wi-Fi on the same LAN as your TV to cast local files")
-                hostedUrl to LocalCastHttpServer.guessCastMimeType(file.name)
-            }
-        }
 
-        MediaItem.Builder()
-            .setUri(Uri.parse(streamUrl))
-            .setMimeType(mimeType)
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(video.displayName).setArtist(video.parentName).build())
-            .build()
+            MediaItem.Builder()
+                .setUri(Uri.parse(streamUrl))
+                .setMimeType(mimeType)
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(video.displayName).setArtist(video.parentName).build())
+                .build()
+        }
     }
 
     private fun startPositionPolling() {

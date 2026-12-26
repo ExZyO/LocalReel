@@ -67,16 +67,16 @@ object AutoEqDatabase {
             ls(105f, 0.5f, 0.71f), pk(220f, -0.8f, 1.1f, 2), pk(1100f, 0.8f, 1.5f, 5),
             pk(5800f, -1.4f, 3.0f, 7), hs(11000f, 1.0f, 0.71f)),
 
-        EqPreset("SteelSeries Arctis Nova 7 (AutoEQ)", listOf(1.0f, 0.0f, -2.0f, -2.5f, 0.5f, 1.5f, 2.0f, 0.5f, -2.0f, 0.5f), category = "Gaming"),
-        EqPreset("Apple AirPods Max (AutoEQ)", listOf(-0.5f, -1.0f, -1.5f, -0.5f, 0.5f, 1.0f, 2.5f, 3.5f, 1.5f, 1.0f), category = "Over-Ear"),
-        EqPreset("Sennheiser HD 560S (AutoEQ)", listOf(4.0f, 2.5f, 0.5f, -0.5f, 0.0f, 0.0f, -0.5f, -2.0f, -1.0f, 0.5f), category = "Audiophile"),
-        EqPreset("Audio-Technica ATH-M50x (AutoEQ)", listOf(0.5f, -1.5f, -2.5f, -1.0f, 1.0f, 0.5f, 1.5f, -1.0f, -2.0f, 1.0f), category = "Studio"),
-        EqPreset("Beyerdynamic DT 990 Pro (AutoEQ)", listOf(4.0f, 1.5f, -2.0f, -1.5f, 0.5f, 1.0f, 1.5f, -1.0f, -5.5f, -2.0f), category = "Studio"),
-        EqPreset("Truthear Hexa (AutoEQ)", listOf(2.5f, 1.5f, 0.5f, 0.0f, 0.0f, 0.5f, 0.0f, -0.5f, -1.0f, 0.5f), category = "IEM"),
-        EqPreset("Nothing Ear (2024) (AutoEQ)", listOf(-1.0f, -1.5f, -1.5f, -0.5f, 0.5f, 1.0f, 0.5f, -1.0f, -1.5f, 0.5f), category = "TWS"),
-        EqPreset("Google Pixel Buds Pro 2 (AutoEQ)", listOf(0.0f, -0.5f, -1.0f, -0.5f, 0.5f, 1.0f, 1.5f, 0.5f, -1.0f, 1.0f), category = "TWS"),
-        EqPreset("Phone Speaker Clarity", listOf(-4.0f, -2.0f, 1.5f, 2.0f, 1.0f, 1.5f, 2.5f, 2.0f, 1.0f, -1.0f), category = "Speaker"),
-        EqPreset("Phone Speaker Cinema", listOf(-2.0f, 0.5f, 2.5f, 1.5f, 0.0f, 1.0f, 2.0f, 2.5f, 1.5f, 0.0f), stereoExpand = 0.3f, category = "Speaker")
+        EqPreset("SteelSeries Arctis Nova 7 (AutoEQ)", listOf(1.0f, 0.0f, -2.0f, -2.5f, 0.5f, 1.5f, 2.0f, 0.5f, -2.0f, 0.5f), preampDb = -2.0f, category = "Gaming"),
+        EqPreset("Apple AirPods Max (AutoEQ)", listOf(-0.5f, -1.0f, -1.5f, -0.5f, 0.5f, 1.0f, 2.5f, 3.5f, 1.5f, 1.0f), preampDb = -3.5f, category = "Over-Ear"),
+        EqPreset("Sennheiser HD 560S (AutoEQ)", listOf(4.0f, 2.5f, 0.5f, -0.5f, 0.0f, 0.0f, -0.5f, -2.0f, -1.0f, 0.5f), preampDb = -4.0f, category = "Audiophile"),
+        EqPreset("Audio-Technica ATH-M50x (AutoEQ)", listOf(0.5f, -1.5f, -2.5f, -1.0f, 1.0f, 0.5f, 1.5f, -1.0f, -2.0f, 1.0f), preampDb = -1.5f, category = "Studio"),
+        EqPreset("Beyerdynamic DT 990 Pro (AutoEQ)", listOf(4.0f, 1.5f, -2.0f, -1.5f, 0.5f, 1.0f, 1.5f, -1.0f, -5.5f, -2.0f), preampDb = -4.0f, category = "Studio"),
+        EqPreset("Truthear Hexa (AutoEQ)", listOf(2.5f, 1.5f, 0.5f, 0.0f, 0.0f, 0.5f, 0.0f, -0.5f, -1.0f, 0.5f), preampDb = -2.5f, category = "IEM"),
+        EqPreset("Nothing Ear (2024) (AutoEQ)", listOf(-1.0f, -1.5f, -1.5f, -0.5f, 0.5f, 1.0f, 0.5f, -1.0f, -1.5f, 0.5f), preampDb = -1.0f, category = "TWS"),
+        EqPreset("Google Pixel Buds Pro 2 (AutoEQ)", listOf(0.0f, -0.5f, -1.0f, -0.5f, 0.5f, 1.0f, 1.5f, 0.5f, -1.0f, 1.0f), preampDb = -1.5f, category = "TWS"),
+        EqPreset("Phone Speaker Clarity", listOf(-4.0f, -2.0f, 1.5f, 2.0f, 1.0f, 1.5f, 2.5f, 2.0f, 1.0f, -1.0f), preampDb = -2.5f, category = "Speaker"),
+        EqPreset("Phone Speaker Cinema", listOf(-2.0f, 0.5f, 2.5f, 1.5f, 0.0f, 1.0f, 2.0f, 2.5f, 1.5f, 0.0f), preampDb = -2.5f, stereoExpand = 0.3f, category = "Speaker")
     )
 
     fun deviceSlug(deviceName: String): String {
@@ -95,18 +95,43 @@ object AutoEqDatabase {
         var bestScore = 0
         for (p in PROFILES) {
             if (p.category == "Speaker") continue
-            val fullNorm = normalize(p.name)
-            val modelNorm = BRAND_PREFIXES.firstOrNull { fullNorm.startsWith(it) }?.let { fullNorm.removePrefix(it) } ?: fullNorm
-            val modelCompact = modelNorm.replace(" ", "")
-            val fullCompact = fullNorm.replace(" ", "")
-            val matched = devCompact == fullCompact || devCompact == modelCompact ||
-                (modelCompact.length >= 4 && devCompact.contains(modelCompact))
-            if (matched && modelCompact.length > bestScore) {
-                bestScore = modelCompact.length
-                best = p
+            val candidates = candidateKeys(p.name)
+            for (cand in candidates) {
+                val matched = devCompact == cand || (cand.length >= 4 && devCompact.contains(cand))
+                if (matched && cand.length > bestScore) {
+                    bestScore = cand.length
+                    best = p
+                }
             }
         }
         return best
+    }
+
+    private fun candidateKeys(profileName: String): List<String> {
+        val cleaned = profileName.replace("(AutoEQ)", "", ignoreCase = true)
+            .replace(Regex("\\(\\d{4}\\)"), "")
+            .trim()
+        val fullNorm = normalize(cleaned)
+        val modelNorm = BRAND_PREFIXES.firstOrNull { fullNorm.startsWith(it) }?.let { fullNorm.removePrefix(it) } ?: fullNorm
+        val out = LinkedHashSet<String>()
+        out += fullNorm.replace(" ", "")
+        out += modelNorm.replace(" ", "")
+        if ('/' in cleaned) {
+            val parts = cleaned.split('/').map { it.trim() }.filter { it.isNotEmpty() }
+            val firstNorm = normalize(parts.first())
+            val firstModel = BRAND_PREFIXES.firstOrNull { firstNorm.startsWith(it) }?.let { firstNorm.removePrefix(it) } ?: firstNorm
+            out += firstNorm.replace(" ", "")
+            out += firstModel.replace(" ", "")
+            val prefixTokens = firstModel.split(" ").dropLast(1).joinToString(" ")
+            for (extra in parts.drop(1)) {
+                val eNorm = normalize(extra)
+                out += eNorm.replace(" ", "")
+                if (prefixTokens.isNotBlank()) out += normalize("$prefixTokens $extra").replace(" ", "")
+            }
+        }
+        if (modelNorm == "airpods pro 2") out += "airpodspro"
+        if (fullNorm == "nothing ear") out += "nothingear"
+        return out.filter { it.isNotEmpty() }
     }
 
     /** Applies an auto-matched preset with safe negative preamp headroom so positive boosts don't clip. */

@@ -61,6 +61,29 @@ interface VideoDao {
     }
 
     @Transaction
+    suspend fun applyScan(removedPaths: List<String>, upserted: List<VideoEntity>) {
+        if (removedPaths.isNotEmpty()) {
+            removedPaths.chunked(450).forEach { deleteByPaths(it) }
+        }
+        if (upserted.isNotEmpty()) {
+            val latestByPath = getAllSnapshot().associateBy { it.path }
+            val merged = upserted.map { item ->
+                val cur = latestByPath[item.path]
+                if (cur != null) {
+                    item.copy(
+                        customOrder = cur.customOrder,
+                        lastPositionMs = maxOf(item.lastPositionMs, cur.lastPositionMs),
+                        playCount = maxOf(item.playCount, cur.playCount),
+                        lastPlayedAt = maxOf(item.lastPlayedAt, cur.lastPlayedAt),
+                        rating = if (cur.rating > 0) cur.rating else item.rating
+                    )
+                } else item
+            }
+            merged.chunked(450).forEach { upsertAll(it) }
+        }
+    }
+
+    @Transaction
     suspend fun persistCustomOrder(orderedPaths: List<String>) {
         orderedPaths.forEachIndexed { index, path -> updateCustomOrder(path, index) }
     }

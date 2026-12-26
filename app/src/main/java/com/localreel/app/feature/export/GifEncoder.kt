@@ -12,6 +12,8 @@ class GifEncoder(private val out: OutputStream, private val width: Int, private 
     private var started = false
     private val pixelsBuf = IntArray(width * height)
     private val indexBuf = ByteArray(width * height)
+    private val tableKeys = IntArray(HASH_SIZE) { -1 }
+    private val tableVals = IntArray(HASH_SIZE)
 
     fun start() {
         if (started) return
@@ -118,7 +120,7 @@ class GifEncoder(private val out: OutputStream, private val width: Int, private 
             }
         }
 
-        val table = HashMap<Int, Int>(4096)
+        tableKeys.fill(-1)
         var codeSize = minCodeSize + 1
         var nextCode = eoiCode + 1
 
@@ -128,17 +130,28 @@ class GifEncoder(private val out: OutputStream, private val width: Int, private 
         for (i in 1 until indices.size) {
             val k = indices[i].toInt() and 0xFF
             val key = (prefix shl 8) or k
-            val found = table[key]
-            if (found != null) {
+            var slot = ((key * 2654435761L).toInt() ushr 19) and HASH_MASK
+            var found = -1
+            while (true) {
+                val existingKey = tableKeys[slot]
+                if (existingKey == key) {
+                    found = tableVals[slot]
+                    break
+                }
+                if (existingKey == -1) break
+                slot = (slot + 1) and HASH_MASK
+            }
+            if (found != -1) {
                 prefix = found
             } else {
                 emitCode(prefix, codeSize)
                 if (nextCode < maxTableSize) {
-                    table[key] = nextCode++
+                    tableKeys[slot] = key
+                    tableVals[slot] = nextCode++
                     if (nextCode > (1 shl codeSize) && codeSize < 12) codeSize++
                 } else {
                     emitCode(clearCode, codeSize)
-                    table.clear()
+                    tableKeys.fill(-1)
                     codeSize = minCodeSize + 1
                     nextCode = eoiCode + 1
                 }
@@ -160,5 +173,10 @@ class GifEncoder(private val out: OutputStream, private val width: Int, private 
     private fun writeShort(v: Int) {
         out.write(v and 0xFF)
         out.write((v ushr 8) and 0xFF)
+    }
+
+    private companion object {
+        const val HASH_SIZE = 8192
+        const val HASH_MASK = HASH_SIZE - 1
     }
 }

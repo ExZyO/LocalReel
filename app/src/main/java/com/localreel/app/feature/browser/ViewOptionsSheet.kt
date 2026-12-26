@@ -89,7 +89,7 @@ fun ViewOptionsSheet(
 @Composable
 private fun OptionSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = ReelColors.TextPrimary, fontSize = 14.sp)
+        Text(label, color = ReelColors.TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f).padding(end = 12.dp))
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }

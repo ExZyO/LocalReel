@@ -29,4 +29,12 @@ class UpdateManagerTest {
         assertFalse(UpdateManager.isNewerTag("v3.6.2-b25", "4.0.0-b40"))
         assertFalse(UpdateManager.isSameVersion("v3.6.2-b25", "4.0.0-b40"))
     }
+
+    @Test
+    fun cleanReleaseVsBuildTagIsAntisymmetric() {
+        assertTrue(UpdateManager.compareVersions("v4.0.0", "4.0.0-b40") > 0)
+        assertTrue(UpdateManager.compareVersions("v4.0.0-b40", "4.0.0") < 0)
+        assertFalse(UpdateManager.isNewerTag("v4.0.0-b40", "4.0.0"))
+        assertFalse(UpdateManager.isSameVersion("v4.0.0-b40", "4.0.0"))
+    }
 }

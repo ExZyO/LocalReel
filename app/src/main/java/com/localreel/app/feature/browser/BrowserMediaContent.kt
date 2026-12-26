@@ -61,6 +61,7 @@ fun BrowserMediaContent(
     bottomDockHeight: Dp,
     canSwipeBack: Boolean,
     canSwipeEnterPlayer: Boolean,
+    enablePullToRefresh: Boolean = !canSwipeBack,
     onRefresh: () -> Unit,
     onPinchZoomStep: (Boolean) -> Unit,
     onSwipeBackProgress: (Float) -> Unit,
@@ -86,6 +87,7 @@ fun BrowserMediaContent(
     val latestPinch by rememberUpdatedState(onPinchZoomStep)
     val latestCanBack by rememberUpdatedState(canSwipeBack)
     val latestCanEnter by rememberUpdatedState(canSwipeEnterPlayer)
+    val latestPullRefresh by rememberUpdatedState(enablePullToRefresh)
     val latestBackProg by rememberUpdatedState(onSwipeBackProgress)
     val latestBackEnd by rememberUpdatedState(onSwipeBackEnd)
     val latestEnterProg by rememberUpdatedState(onSwipeEnterPlayerProgress)
@@ -114,47 +116,51 @@ fun BrowserMediaContent(
                     // 0=undecided, 1=list scroll, 2=swipe-right exit, 3=swipe-left enter player, 4=pull-down-at-top exit
                     var mode = 0
                     var prog = 0f; var lastVel = 0f
+                    var completed = false
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val pressed = ev.changes.count { it.pressed }
+                            if (pressed == 0) {
+                                if (mode in 2..4 || pinchFired) ev.changes.forEach { it.consume() }
+                                completed = true
+                                break
+                            }
+                            if (pressed >= 2 && mode !in 2..4) {
+                                zoom *= ev.calculateZoom()
+                                livePinchScale = zoom.coerceIn(0.88f, 1.12f)
+                                if (!pinchFired && zoom > 1.20f) { latestPinch(true); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); pinchFired = true }
+                                else if (!pinchFired && zoom < 0.82f) { latestPinch(false); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); pinchFired = true }
+                                ev.changes.forEach { it.consume() }
+                                continue
+                            }
+                            if (pinchFired) { ev.changes.forEach { it.consume() }; continue }
 
-                    while (true) {
-                        val ev = awaitPointerEvent(PointerEventPass.Final)
-                        val pressed = ev.changes.count { it.pressed }
-                        if (pressed == 0) {
-                            if (mode in 2..4 || pinchFired) ev.changes.forEach { it.consume() }
-                            break
-                        }
-                        if (pressed >= 2 && mode !in 2..4) {
-                            zoom *= ev.calculateZoom()
-                            livePinchScale = zoom.coerceIn(0.88f, 1.12f)
-                            if (!pinchFired && zoom > 1.20f) { latestPinch(true); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); pinchFired = true }
-                            else if (!pinchFired && zoom < 0.82f) { latestPinch(false); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); pinchFired = true }
-                            ev.changes.forEach { it.consume() }
-                            continue
-                        }
-                        if (pinchFired) { ev.changes.forEach { it.consume() }; continue }
+                            val ch = ev.changes.first()
+                            if (mode == 0 && ch.isConsumed) continue
+                            val dx = ch.position.x - startX; val dy = ch.position.y - startY
+                            val delta = ch.positionChange()
 
-                        val ch = ev.changes.first()
-                        val dx = ch.position.x - startX; val dy = ch.position.y - startY
-                        val delta = ch.positionChange()
-
-                        if (mode == 0) {
-                            if (dy > slop && dy > abs(dx) * 1.25f && atTopOnDown && latestCanBack) {
-                                mode = 4
-                            } else if (abs(dy) > slop && abs(dy) >= abs(dx) * 0.95f) {
-                                mode = 1
-                            } else if (abs(dx) > slop && abs(dx) > abs(dy) * 1.2f) {
-                                mode = if (dx < 0f && latestCanEnter) 3 else if (dx > 0f && latestCanBack) 2 else 1
+                            if (mode == 0) {
+                                if (dy > slop && dy > abs(dx) * 1.25f && atTopOnDown && latestCanBack && !latestPullRefresh) {
+                                    mode = 4
+                                } else if (abs(dy) > slop && abs(dy) >= abs(dx) * 0.95f) {
+                                    mode = 1
+                                } else if (abs(dx) > slop && abs(dx) > abs(dy) * 1.2f) {
+                                    mode = if (dx < 0f && latestCanEnter) 3 else if (dx > 0f && latestCanBack) 2 else 1
+                                }
+                            }
+                            when (mode) {
+                                2 -> { ch.consume(); lastVel = delta.x; prog = (dx / (size.width * 0.42f).coerceAtLeast(160f)).coerceIn(0f, 1f); latestBackProg(prog) }
+                                3 -> { ch.consume(); lastVel = -delta.x; prog = (abs(dx) / (size.width * 0.42f).coerceAtLeast(160f)).coerceIn(0f, 1f); latestEnterProg(prog) }
+                                4 -> { ch.consume(); lastVel = delta.y; prog = (dy / (size.height * 0.25f).coerceAtLeast(160f)).coerceIn(0f, 1f); latestBackProg(prog) }
                             }
                         }
-                        when (mode) {
-                            2 -> { ch.consume(); lastVel = delta.x; prog = (dx / (size.width * 0.42f).coerceAtLeast(160f)).coerceIn(0f, 1f); latestBackProg(prog) }
-                            3 -> { ch.consume(); lastVel = -delta.x; prog = (abs(dx) / (size.width * 0.42f).coerceAtLeast(160f)).coerceIn(0f, 1f); latestEnterProg(prog) }
-                            4 -> { ch.consume(); lastVel = delta.y; prog = (dy / (size.height * 0.25f).coerceAtLeast(160f)).coerceIn(0f, 1f); latestBackProg(prog) }
-                        }
+                    } finally {
+                        livePinchScale = 1f
+                        if (mode == 2 || mode == 4) latestBackEnd(completed && (prog > 0.25f || lastVel > 15f))
+                        if (mode == 3) latestEnterEnd(completed && (prog > 0.24f || lastVel > 15f))
                     }
-
-                    livePinchScale = 1f
-                    if (mode == 2 || mode == 4) latestBackEnd(prog > 0.25f || lastVel > 15f)
-                    if (mode == 3) latestEnterEnd(prog > 0.24f || lastVel > 15f)
                 }
             }
     ) {
@@ -166,21 +172,23 @@ fun BrowserMediaContent(
             modifier = Modifier.fillMaxSize().graphicsLayer { val sc = animatedScaleState.value; scaleX = sc; scaleY = sc }
         ) { (mode, cols) ->
             if (mode == LayoutMode.GRID) {
+                val safeCols = cols.coerceIn(2, 4)
+                val gridThumbPx = when (safeCols) { 2 -> 420; 3 -> 300; else -> 220 }
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(cols.coerceIn(2, 4)), state = gridState,
+                    columns = GridCells.Fixed(safeCols), state = gridState,
                     contentPadding = PaddingValues(start = 14.dp, end = 28.dp, top = 8.dp, bottom = bottomPad),
                     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     gridItems(state.snapshot.folders, key = { "folder:${it.path}" }, contentType = { "folder" }) { f ->
-                        FolderGridCard(f, { onOpenFolder(f.path) }, { onRuleFolder(f) }, { onRenameFolder(f) }, { onDeleteFolder(f) })
+                        FolderGridCard(f, { onOpenFolder(f.path) }, { onRuleFolder(f) }, { onRenameFolder(f) }, { onDeleteFolder(f) }, thumbSizePx = gridThumbPx)
                     }
                     gridItems(state.snapshot.videos, key = { "video:${it.path}" }, contentType = { "video" }) { v ->
                         VideoGridCard(
                             v, v.path in state.selectedPaths, v.path == nowPlayingPath, state.selectionMode, state.showFileExt, state.showDurationBadge,
                             { onVideoClick(v) }, { onVideoLongClick(v) }, { onRuleVideo(v) }, { onAddVideoToPlaylist(v) },
                             onRemoveVideoFromPlaylist?.let { rem -> { rem(v) } }, { onShareVideo(v) }, { onLockVaultVideo(v) },
-                            { onRenameVideo(v) }, { onDeleteVideo(v) }
+                            { onRenameVideo(v) }, { onDeleteVideo(v) }, thumbSizePx = gridThumbPx
                         )
                     }
                 }
@@ -227,6 +235,6 @@ fun BrowserMediaContent(
         )
     }
     }
-    if (!canSwipeBack) PullToRefreshBox(isRefreshing = state.isScanning, onRefresh = onRefresh, modifier = modifier) { contentBlock() }
+    if (enablePullToRefresh) PullToRefreshBox(isRefreshing = state.isScanning, onRefresh = onRefresh, modifier = modifier) { contentBlock() }
     else Box(modifier = modifier) { contentBlock() }
 }

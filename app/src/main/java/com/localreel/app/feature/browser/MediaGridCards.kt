@@ -44,16 +44,27 @@ import com.localreel.app.core.model.VideoItem
 import com.localreel.app.core.ui.ReelColors
 
 private val CardShape = RoundedCornerShape(8.dp)
+private val CountPillShape = RoundedCornerShape(10.dp)
+private val RowShape = RoundedCornerShape(6.dp)
+private val FolderIconShape = RoundedCornerShape(12.dp)
+private val DurationBadgeShape = RoundedCornerShape(8.dp)
+private val NewBadgeShape = RoundedCornerShape(6.dp)
+private val RowThumbShape = RoundedCornerShape(10.dp)
+private val RowDurationShape = RoundedCornerShape(5.dp)
+private val RowNewShape = RoundedCornerShape(4.dp)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FolderGridCard(item: FolderItem, onClick: () -> Unit, onRule: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
+fun FolderGridCard(item: FolderItem, onClick: () -> Unit, onRule: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier, thumbSizePx: Int = 360) {
     var menuExpanded by remember { mutableStateOf(false) }
+    var thumbLoaded by remember(item.coverThumbKey) { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxWidth().clip(CardShape).combinedClickable(onClick = onClick, onLongClick = { menuExpanded = true }).padding(bottom = 4.dp)) {
         Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(CardShape).background(ReelColors.PlaceholderBg)) {
-            WaveformPlaceholder(Modifier.fillMaxSize())
-            if (item.coverVideoPath != null && item.coverThumbKey != null) VideoThumbImage(item.coverVideoPath, item.coverThumbKey, Modifier.fillMaxSize())
-            Box(modifier = Modifier.align(Alignment.TopStart).padding(8.dp).background(Color(0xB30A0C12), RoundedCornerShape(10.dp)).padding(horizontal = 7.dp, vertical = 3.dp)) {
+            if (!thumbLoaded) WaveformPlaceholder(Modifier.fillMaxSize())
+            if (item.coverVideoPath != null && item.coverThumbKey != null) {
+                VideoThumbImage(item.coverVideoPath, item.coverThumbKey, Modifier.fillMaxSize(), sizePx = thumbSizePx, onLoaded = { thumbLoaded = true })
+            }
+            Box(modifier = Modifier.align(Alignment.TopStart).padding(8.dp).background(Color(0xB30A0C12), CountPillShape).padding(horizontal = 7.dp, vertical = 3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Folder, null, tint = ReelColors.Accent, modifier = Modifier.size(13.dp))
                     Text(" ${item.videoCount}", color = ReelColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
@@ -81,11 +92,11 @@ fun FolderGridCard(item: FolderItem, onClick: () -> Unit, onRule: () -> Unit, on
 fun FolderListRow(item: FolderItem, onClick: () -> Unit, onRule: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
     var menuExpanded by remember { mutableStateOf(false) }
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(ReelColors.Surface)
+        modifier = Modifier.fillMaxWidth().clip(RowShape).background(ReelColors.Surface)
             .combinedClickable(onClick = onClick, onLongClick = { menuExpanded = true }).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(ReelColors.PlaceholderBg), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.size(48.dp).clip(FolderIconShape).background(ReelColors.PlaceholderBg), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.Folder, null, tint = ReelColors.Accent, modifier = Modifier.size(28.dp))
             if (item.newCount > 0) {
                 Text("${item.newCount}", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.TopEnd).background(ReelColors.Danger, CircleShape).padding(horizontal = 5.dp, vertical = 1.dp))
@@ -112,18 +123,19 @@ fun FolderListRow(item: FolderItem, onClick: () -> Unit, onRule: () -> Unit, onR
 fun VideoGridCard(
     item: VideoItem, selected: Boolean, isNowPlaying: Boolean, selectionMode: Boolean, showExt: Boolean, showDuration: Boolean,
     onClick: () -> Unit, onLongClick: () -> Unit, onRule: () -> Unit, onAddToPlaylist: () -> Unit, onRemoveFromPlaylist: (() -> Unit)? = null, onShare: () -> Unit, onLockVault: () -> Unit,
-    onRename: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier
+    onRename: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier, thumbSizePx: Int = 360
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    var thumbLoaded by remember(item.thumbKey) { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxWidth().clip(CardShape).combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(bottom = 4.dp)) {
         Box(
             modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(CardShape).background(ReelColors.PlaceholderBg)
                 .then(if (selected) Modifier.border(2.5.dp, ReelColors.Accent, CardShape) else if (isNowPlaying) Modifier.border(1.8.dp, ReelColors.Accent.copy(alpha = 0.8f), CardShape) else Modifier)
         ) {
-            WaveformPlaceholder(Modifier.fillMaxSize())
-            VideoThumbImage(item.path, item.thumbKey, Modifier.fillMaxSize())
+            if (!thumbLoaded) WaveformPlaceholder(Modifier.fillMaxSize())
+            VideoThumbImage(item.path, item.thumbKey, Modifier.fillMaxSize(), sizePx = thumbSizePx, onLoaded = { thumbLoaded = true })
             if (showDuration && item.durationLabel.isNotEmpty()) {
-                Text(item.durationLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color(0xBF0A0C12), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+                Text(item.durationLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color(0xBF0A0C12), DurationBadgeShape).padding(horizontal = 6.dp, vertical = 2.dp))
             }
             if (selectionMode) {
                 Box(modifier = Modifier.align(Alignment.TopStart).padding(8.dp).size(24.dp).background(if (selected) ReelColors.Accent else Color(0x88000000), CircleShape), contentAlignment = Alignment.Center) {
@@ -131,7 +143,7 @@ fun VideoGridCard(
                 }
             } else {
                 if (item.isNew) {
-                    Text("NEW", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.TopStart).padding(8.dp).background(ReelColors.Danger, RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 2.dp))
+                    Text("NEW", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.TopStart).padding(8.dp).background(ReelColors.Danger, NewBadgeShape).padding(horizontal = 5.dp, vertical = 2.dp))
                 }
                 Box(modifier = Modifier.align(Alignment.TopEnd)) {
                     IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(34.dp)) {
@@ -155,20 +167,21 @@ fun VideoListRow(
     onRename: () -> Unit, onDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    var thumbLoaded by remember(item.thumbKey) { mutableStateOf(false) }
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
-            .background(when { selected -> ReelColors.Accent.copy(alpha = 0.18f); isNowPlaying -> ReelColors.SurfaceElevated; else -> ReelColors.Surface }).then(if (isNowPlaying && !selected) Modifier.border(1.dp, ReelColors.Accent.copy(alpha = 0.45f), RoundedCornerShape(6.dp)) else Modifier)
+        modifier = Modifier.fillMaxWidth().clip(RowShape)
+            .background(when { selected -> ReelColors.Accent.copy(alpha = 0.18f); isNowPlaying -> ReelColors.SurfaceElevated; else -> ReelColors.Surface }).then(if (isNowPlaying && !selected) Modifier.border(1.dp, ReelColors.Accent.copy(alpha = 0.45f), RowShape) else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(modifier = Modifier.width(86.dp).height(56.dp).clip(RoundedCornerShape(10.dp)).background(ReelColors.PlaceholderBg)) {
-            WaveformPlaceholder(Modifier.fillMaxSize())
-            VideoThumbImage(item.path, item.thumbKey, Modifier.fillMaxSize(), sizePx = 220)
+        Box(modifier = Modifier.width(86.dp).height(56.dp).clip(RowThumbShape).background(ReelColors.PlaceholderBg)) {
+            if (!thumbLoaded) WaveformPlaceholder(Modifier.fillMaxSize())
+            VideoThumbImage(item.path, item.thumbKey, Modifier.fillMaxSize(), sizePx = 220, onLoaded = { thumbLoaded = true })
             if (showDuration && item.durationLabel.isNotEmpty()) {
-                Text(item.durationLabel, color = Color.White, fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color(0xC00A0C12), RoundedCornerShape(5.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
+                Text(item.durationLabel, color = Color.White, fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color(0xC00A0C12), RowDurationShape).padding(horizontal = 4.dp, vertical = 1.dp))
             }
             if (item.isNew && !selectionMode) {
-                Text("NEW", color = Color.White, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.TopStart).padding(4.dp).background(ReelColors.Danger, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
+                Text("NEW", color = Color.White, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.TopStart).padding(4.dp).background(ReelColors.Danger, RowNewShape).padding(horizontal = 4.dp, vertical = 1.dp))
             }
         }
         Spacer(Modifier.width(12.dp))

@@ -16,15 +16,23 @@ import java.util.Locale
 object ExternalMediaResolver {
 
     suspend fun buildRequestFromUri(context: Context, uri: Uri): FeedLaunchRequest? = withContext(Dispatchers.IO) {
+        val uriText = Uri.decode(uri.toString())
+        if (StorageAccess.isVaultPath(uriText)) return@withContext null
+
         val resolvedPath = resolveLocalPath(context, uri)
         if (resolvedPath != null) {
-            val targetFile = File(resolvedPath)
+            val targetFile = runCatching { File(resolvedPath).canonicalFile }.getOrNull() ?: File(resolvedPath)
+            if (StorageAccess.isVaultPath(targetFile.absolutePath)) return@withContext null
             if (targetFile.exists() && targetFile.isFile) {
                 val parent = targetFile.parentFile
-                val siblings = parent?.listFiles()
-                    .orEmpty()
-                    .filter { Formatters.isMediaFile(it) }
-                    .sortedBy { it.name.lowercase(Locale.ROOT) }
+                val siblings = if (uri.scheme.equals("file", ignoreCase = true)) {
+                    parent?.listFiles()
+                        .orEmpty()
+                        .filter { Formatters.isMediaFile(it) && !StorageAccess.isVaultPath(it.absolutePath) }
+                        .sortedBy { it.name.lowercase(Locale.ROOT) }
+                } else {
+                    listOf(targetFile)
+                }
                 val list = (if (siblings.any { it.absolutePath == targetFile.absolutePath }) siblings else listOf(targetFile))
                     .mapIndexed { idx, file -> fileToVideoItem(file, idx) }
                 val startIdx = list.indexOfFirst { it.path == targetFile.absolutePath }.coerceAtLeast(0)

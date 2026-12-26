@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,16 +70,20 @@ fun PlaybackStatsHud(
     modifier: Modifier = Modifier
 ) {
     var stats by remember { mutableStateOf<PlaybackStatsSnapshot?>(null) }
+    val latestPreferSw by rememberUpdatedState(preferSwDecoder)
+    val latestRoute by rememberUpdatedState(routeState)
+    val latestDsp by rememberUpdatedState(dsp)
+    val latestLibass by rememberUpdatedState(libassEnabled)
 
-    LaunchedEffect(visible, activePath, preferSwDecoder, routeState, dsp, libassEnabled, poolEpoch) {
+    LaunchedEffect(visible, activePath, poolEpoch) {
         if (!visible || activePath == null) {
             stats = null
             return@LaunchedEffect
         }
         while (isActive) {
             val player = playerPool.getBoundPlayer(activePath)
-            val assActive = libassEnabled && playerPool.getAssHandler(activePath) != null
-            stats = PlaybackStatsEngine.captureSnapshot(player, activePath, preferSwDecoder, routeState, dsp, assActive)
+            val assActive = latestLibass && playerPool.getAssHandler(activePath) != null
+            stats = PlaybackStatsEngine.captureSnapshot(player, activePath, latestPreferSw, latestRoute, latestDsp, assActive)
             delay(500L)
         }
     }

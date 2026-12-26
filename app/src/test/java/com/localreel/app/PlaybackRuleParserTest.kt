@@ -22,6 +22,9 @@ class PlaybackRuleParserTest {
         assertNull(parseTimeInputMs("-5"))
         assertNull(parseTimeInputMs("1:75"))
         assertNull(parseTimeInputMs("abc"))
+        assertNull(parseTimeInputMs("Infinity"))
+        assertNull(parseTimeInputMs("NaN"))
+        assertNull(parseTimeInputMs("1:NaN"))
     }
 
     @Test

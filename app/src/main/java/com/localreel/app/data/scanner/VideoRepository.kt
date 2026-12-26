@@ -111,24 +111,28 @@ class VideoRepository(
             runCatching {
                 val clean = requestedName.trim().replace(Regex("[/\\\\:*?\"<>|]"), "")
                 require(clean.isNotEmpty()) { "Folder name cannot be empty" }
-                val oldDir = File(oldDirPath)
+                val normalizedOld = oldDirPath.trimEnd(File.separatorChar)
+                val oldDir = File(normalizedOld)
                 require(oldDir.exists() && oldDir.isDirectory) { "Folder no longer exists" }
                 val newDir = File(oldDir.parentFile, clean)
                 require(newDir.absolutePath == oldDir.absolutePath || !newDir.exists()) { "A folder named \"$clean\" already exists" }
                 if (newDir.absolutePath != oldDir.absolutePath) check(oldDir.renameTo(newDir)) { "Could not rename folder" }
 
-                val newDirPath = newDir.absolutePath
-                val prefix = "$oldDirPath${File.separator}"
+                val newDirPath = newDir.absolutePath.trimEnd(File.separatorChar)
+                val prefix = "$normalizedOld${File.separator}"
                 val affected = dao.getAllSnapshot().filter { it.path.startsWith(prefix) }
                 if (affected.isNotEmpty()) {
                     val oldPaths = affected.map { it.path }
                     val updated = affected.map { e ->
-                        val nextPath = newDirPath + e.path.removePrefix(oldDirPath)
-                        val nextParent = if (e.parentPath == oldDirPath) newDirPath else newDirPath + e.parentPath.removePrefix(oldDirPath)
-                        val nextRoot = if (e.rootPath == oldDirPath) newDirPath else if (e.rootPath.startsWith(prefix)) newDirPath + e.rootPath.removePrefix(oldDirPath) else e.rootPath
+                        val nextPath = newDirPath + e.path.removePrefix(normalizedOld)
+                        val nextParent = if (e.parentPath == normalizedOld) newDirPath else newDirPath + e.parentPath.removePrefix(normalizedOld)
+                        val nextRoot = if (e.rootPath == normalizedOld) newDirPath else if (e.rootPath.startsWith(prefix)) newDirPath + e.rootPath.removePrefix(normalizedOld) else e.rootPath
                         e.copy(path = nextPath, parentPath = nextParent, rootPath = nextRoot)
                     }
                     dao.replaceBatch(oldPaths, updated)
+                    for (i in affected.indices) {
+                        bookmarkDao.remapVideoPath(affected[i].path, updated[i].path, updated[i].name)
+                    }
                     StorageAccess.syncMediaStore(context, oldPaths + updated.map { it.path })
                 }
                 newDirPath
@@ -137,8 +141,14 @@ class VideoRepository(
 
     suspend fun deleteFolder(dirPath: String): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
-            val dir = File(dirPath)
-            val prefix = "$dirPath${File.separator}"
+            val normalized = dirPath.trimEnd(File.separatorChar)
+            val dir = File(normalized)
+            val canonical = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath).trimEnd(File.separatorChar)
+            val storageRoot = runCatching { File(StorageAccess.rootStoragePath()).canonicalPath }.getOrDefault(StorageAccess.rootStoragePath()).trimEnd(File.separatorChar)
+            require(canonical != storageRoot && canonical.length > storageRoot.length) { "Refusing to delete storage root" }
+            require(!StorageAccess.isVaultPath(canonical) && !canonical.endsWith("/${TrashVaultRepository.TRASH_DIR_NAME}")) { "Refusing to delete protected folder" }
+
+            val prefix = "$normalized${File.separator}"
             val affectedPaths = dao.getAllSnapshot().filter { it.path.startsWith(prefix) }.map { it.path }
             if (dir.exists()) check(dir.deleteRecursively()) { "Could not delete folder completely" }
             if (affectedPaths.isNotEmpty()) {

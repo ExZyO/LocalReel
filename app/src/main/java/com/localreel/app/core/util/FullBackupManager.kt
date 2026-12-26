@@ -45,7 +45,7 @@ object FullBackupManager {
         playlistDao.getPlaylistsSnapshot().forEach { pl ->
             val pathsArr = JSONArray()
             entriesByPl[pl.id].orEmpty().sortedBy { it.position }.forEach { pathsArr.put(it.videoPath) }
-            playlistsArr.put(JSONObject().put("name", pl.name).put("createdAt", pl.createdAt).put("paths", pathsArr))
+            playlistsArr.put(JSONObject().put("id", pl.id).put("name", pl.name).put("createdAt", pl.createdAt).put("paths", pathsArr))
         }
         root.put("playlists", playlistsArr)
         root.toString(2)
@@ -54,45 +54,71 @@ object FullBackupManager {
     suspend fun restoreFullBackupJson(
         raw: String, prefs: AppPrefs, videoDao: VideoDao, bookmarkDao: BookmarkDao, ruleDao: PlaybackRuleDao, playlistDao: PlaylistDao
     ): String = withContext(Dispatchers.IO) {
-        val eqCount = prefs.importLocalReelBackupJson(raw)
+        // Parse and validate JSON before mutating AppPrefs or Room tables.
         val root = JSONObject(raw)
+        require(root.optString("app") == "LocalReel") { "Not a valid LocalReel backup file" }
+
+        val eqCount = prefs.importLocalReelBackupJson(raw)
         var statsCount = 0; val existingByPath = videoDao.getAllSnapshot().associateBy { it.path }
         root.optJSONArray("videoStats")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue; val p = o.optString("path")
-                if (p in existingByPath) { videoDao.applyImportedStats(p, o.optInt("rating", 0), o.optInt("playCount", 0), o.optLong("lastPlayedAt", 0L), o.optLong("lastPositionMs", 0L)); statsCount++ }
+                val cur = existingByPath[p]
+                if (cur != null) {
+                    val r = o.optInt("rating", 0).let { if (it > 0) it else cur.rating }
+                    val plays = maxOf(o.optInt("playCount", 0), cur.playCount)
+                    val playedAt = maxOf(o.optLong("lastPlayedAt", 0L), cur.lastPlayedAt)
+                    val pos = o.optLong("lastPositionMs", 0L).let { if (it > 0L) it else cur.lastPositionMs }
+                    videoDao.applyImportedStats(p, r, plays, playedAt, pos); statsCount++
+                }
             }
         }
         var bmCount = 0
         root.optJSONArray("bookmarks")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue; val p = o.optString("videoPath"); val pos = o.optLong("positionMs", 0L)
-                if (p.isNotBlank() && bookmarkDao.countNearby(p, pos) == 0) {
+                if (p.isNotBlank() && !StorageAccess.isVaultPath(p) && bookmarkDao.countNearby(p, pos) == 0) {
                     bookmarkDao.insert(BookmarkEntity(videoPath = p, videoName = o.optString("videoName"), positionMs = pos, note = o.optString("note"), createdAt = o.optLong("createdAt", System.currentTimeMillis())))
                     bmCount++
                 }
             }
         }
-        var rulesCount = 0
-        root.optJSONArray("playbackRules")?.let { arr ->
-            val rules = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map { o ->
-                PlaybackRuleEntity(o.optString("targetKey"), o.optString("targetType"), o.optInt("startFromBeginning", -1), o.optLong("clipStartMs", -1L), o.optLong("clipEndMs", -1L))
-            }
-            if (rules.isNotEmpty()) { ruleDao.upsertAll(rules); rulesCount = rules.size }
-        }
+        val playlistIdRemap = HashMap<Long, Long>()
         var plCount = 0
         root.optJSONArray("playlists")?.let { arr ->
-            val existingNames = playlistDao.getPlaylistsSnapshot().map { it.name.lowercase() }.toMutableSet()
+            val existingByLower = playlistDao.getPlaylistsSnapshot().associateBy { it.name.lowercase() }.toMutableMap()
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue; val name = o.optString("name").trim()
-                if (name.isEmpty() || name.lowercase() in existingNames) continue
-                existingNames += name.lowercase()
+                if (name.isEmpty()) continue
+                val oldId = o.optLong("id", -1L)
+                val existing = existingByLower[name.lowercase()]
+                if (existing != null) {
+                    if (oldId > 0L) playlistIdRemap[oldId] = existing.id
+                    continue
+                }
                 val plId = playlistDao.insertPlaylist(PlaylistEntity(name = name, createdAt = o.optLong("createdAt", System.currentTimeMillis())))
+                if (oldId > 0L) playlistIdRemap[oldId] = plId
+                existingByLower[name.lowercase()] = PlaylistEntity(plId, name, o.optLong("createdAt", System.currentTimeMillis()))
                 val pathsArr = o.optJSONArray("paths") ?: continue
                 val entries = (0 until pathsArr.length()).map { idx -> PlaylistEntryEntity(plId, pathsArr.optString(idx), idx, System.currentTimeMillis()) }.filter { it.videoPath.isNotBlank() }
                 if (entries.isNotEmpty()) playlistDao.insertEntries(entries)
                 plCount++
             }
+        }
+        var rulesCount = 0
+        root.optJSONArray("playbackRules")?.let { arr ->
+            val rules = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map { o ->
+                var targetKey = o.optString("targetKey")
+                val targetType = o.optString("targetType")
+                if (targetType == PlaybackRuleEntity.TYPE_PLAYLIST && targetKey.startsWith("${PlaybackRuleEntity.TYPE_PLAYLIST}:")) {
+                    val oldId = targetKey.removePrefix("${PlaybackRuleEntity.TYPE_PLAYLIST}:").toLongOrNull()
+                    if (oldId != null && oldId in playlistIdRemap) {
+                        targetKey = PlaybackRuleEntity.playlistKey(playlistIdRemap.getValue(oldId))
+                    }
+                }
+                PlaybackRuleEntity(targetKey, targetType, o.optInt("startFromBeginning", -1), o.optLong("clipStartMs", -1L), o.optLong("clipEndMs", -1L))
+            }
+            if (rules.isNotEmpty()) { ruleDao.upsertAll(rules); rulesCount = rules.size }
         }
         "Restored backup: $eqCount EQ, $statsCount stats, $bmCount bookmarks, $rulesCount rules, $plCount playlists"
     }

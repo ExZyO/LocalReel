@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.localreel.app.feature.media.ExtractedYouTubePlaylist
 import com.localreel.app.feature.media.YouTubeStreamEngine
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -34,24 +35,37 @@ fun YouTubePlaylistDialog(
     var audioOnly by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var loadJob by remember { mutableStateOf<Job?>(null) }
+
+    fun cancelAndDismiss() {
+        loadJob?.cancel()
+        loadJob = null
+        loading = false
+        onDismiss()
+    }
 
     fun triggerLoad(saveToLibrary: Boolean) {
         val raw = urlText.trim()
         if (raw.isEmpty()) return
-        scope.launch {
+        loadJob?.cancel()
+        loadJob = scope.launch {
             loading = true; errorMsg = null
-            YouTubeStreamEngine.extractPlaylistOrVideo(raw, audioOnly)
-                .onSuccess { extracted ->
-                    loading = false
-                    if (saveToLibrary) onSaveAndPlay(extracted) else onPlayNow(extracted)
-                    onDismiss()
-                }
-                .onFailure { err -> loading = false; errorMsg = err.message ?: "Failed to load YouTube link" }
+            try {
+                YouTubeStreamEngine.extractPlaylistOrVideo(raw, audioOnly)
+                    .onSuccess { extracted ->
+                        loading = false
+                        if (saveToLibrary) onSaveAndPlay(extracted) else onPlayNow(extracted)
+                        onDismiss()
+                    }
+                    .onFailure { err -> loading = false; errorMsg = err.message ?: "Failed to load YouTube link" }
+            } finally {
+                loading = false
+            }
         }
     }
 
     AlertDialog(
-        onDismissRequest = { if (!loading) onDismiss() },
+        onDismissRequest = ::cancelAndDismiss,
         containerColor = ReelColors.SurfaceElevated,
         title = {
             Column {
@@ -85,6 +99,6 @@ fun YouTubePlaylistDialog(
                 TextButton(enabled = !loading && urlText.isNotBlank(), onClick = { triggerLoad(true) }) { Text("Save & Play", color = ReelColors.Accent, fontWeight = FontWeight.Bold) }
             }
         },
-        dismissButton = { TextButton(enabled = !loading, onClick = onDismiss) { Text("Cancel", color = ReelColors.TextSecondary) } }
+        dismissButton = { TextButton(onClick = ::cancelAndDismiss) { Text("Cancel", color = ReelColors.TextSecondary) } }
     )
 }

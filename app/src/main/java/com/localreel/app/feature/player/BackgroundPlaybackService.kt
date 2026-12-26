@@ -29,6 +29,7 @@ import com.localreel.app.LocalReelApp
 import com.localreel.app.MainActivity
 import com.localreel.app.R
 import com.localreel.app.core.util.Formatters
+import com.localreel.app.core.util.StorageAccess
 import com.localreel.app.core.util.VaultCrypto
 import com.localreel.app.core.util.VaultMediaDataSource
 import com.localreel.app.feature.media.YouTubeStreamEngine
@@ -79,12 +80,21 @@ class BackgroundPlaybackService : MediaSessionService() {
 
         val callback = object : MediaSession.Callback {
             override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-                val cmds = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
-                    .add(CMD_TOGGLE_LOOP).add(CMD_STOP).build()
-                return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(cmds).build()
+                val trusted = controller.packageName == packageName ||
+                    controller.packageName == "com.android.systemui" ||
+                    controller.uid == android.os.Process.SYSTEM_UID
+                val cmdsBuilder = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                if (trusted) cmdsBuilder.add(CMD_TOGGLE_LOOP).add(CMD_STOP)
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailableSessionCommands(cmdsBuilder.build())
+                    .build()
             }
 
             override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
+                val trusted = controller.packageName == packageName ||
+                    controller.packageName == "com.android.systemui" ||
+                    controller.uid == android.os.Process.SYSTEM_UID
+                if (!trusted) return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_PERMISSION_DENIED))
                 when (customCommand.customAction) {
                     ACTION_TOGGLE_LOOP -> { app.toggleLoopMode(); syncSession() }
                     ACTION_STOP -> { app.stopBackgroundPlayback(); stopSelf() }
@@ -123,6 +133,8 @@ class BackgroundPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         if (activeInstance === this) activeInstance = null
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
         artJob?.cancel(); serviceScope.cancel()
         mediaSession?.release(); mediaSession = null
         idlePlayer?.release(); idlePlayer = null
@@ -139,9 +151,22 @@ class BackgroundPlaybackService : MediaSessionService() {
             val nextForwarder = QueueForwardingPlayer(app, activeExo)
             activeForwarder = nextForwarder
             session.player = nextForwarder
+            // Release fallback idle player as soon as a real pooled player binds.
+            idlePlayer?.let { idle ->
+                if (idle !== activeExo) {
+                    runCatching { idle.release() }
+                    idlePlayer = null
+                }
+            }
         }
         val video = app.currentPlayingVideo.value
-        if (video != null && video.path != cachedArtPath) {
+        val isVault = app.activeSession.value?.fromVault == true || (video != null && StorageAccess.isVaultPath(video.path))
+        if (isVault) {
+            artJob?.cancel()
+            cachedArtPath = video?.path
+            cachedArtBytes = null
+            activeForwarder?.notifySessionChanged()
+        } else if (video != null && video.path != cachedArtPath) {
             cachedArtPath = video.path; cachedArtBytes = null
             activeForwarder?.notifySessionChanged()
             loadArtworkAsync(video.path, video.thumbKey)
@@ -151,8 +176,20 @@ class BackgroundPlaybackService : MediaSessionService() {
         session.setMediaButtonPreferences(buildCustomButtons(app.prefs.loopVideo.value))
     }
 
+    fun detachReleasedPlayers() {
+        val session = mediaSession ?: return
+        val app = application as LocalReelApp
+        val fallback = idlePlayer ?: ExoPlayer.Builder(this).build().also { idlePlayer = it }
+        if (lastBoundExo !== fallback) {
+            lastBoundExo = fallback
+            val nextForwarder = QueueForwardingPlayer(app, fallback)
+            activeForwarder = nextForwarder
+            session.player = nextForwarder
+        }
+    }
+
     private fun resolveActiveExo(app: LocalReelApp): ExoPlayer? =
-        app.currentPlayingVideo.value?.path?.let { app.playerPool.getBoundPlayer(it) }
+        app.currentPlayingVideo.value?.path?.let { app.playerPoolIfCreated?.getBoundPlayer(it) }
 
     private fun buildCustomButtons(loopEnabled: Boolean): List<CommandButton> = listOf(
         CommandButton.Builder(CommandButton.ICON_UNDEFINED)
@@ -168,32 +205,53 @@ class BackgroundPlaybackService : MediaSessionService() {
         artJob?.cancel()
         artJob = serviceScope.launch {
             val bytes = withContext(Dispatchers.IO) {
-                if (thumbKey.startsWith("https://") || thumbKey.startsWith("http://")) {
+                if (StorageAccess.isVaultPath(path)) return@withContext null
+                if (thumbKey.startsWith("https://")) {
                     return@withContext runCatching {
                         val c = (URL(thumbKey).openConnection() as HttpURLConnection).apply { connectTimeout = 6_000; readTimeout = 6_000 }
-                        try { c.inputStream.use { it.readBytes() } } finally { c.disconnect() }
+                        try {
+                            c.inputStream.use { input ->
+                                val out = ByteArrayOutputStream()
+                                val buf = ByteArray(8 * 1024)
+                                var total = 0
+                                while (true) {
+                                    val n = input.read(buf); if (n <= 0) break
+                                    total += n
+                                    if (total > MAX_ARTWORK_BYTES) return@use null
+                                    out.write(buf, 0, n)
+                                }
+                                out.toByteArray()
+                            }
+                        } finally { c.disconnect() }
                     }.getOrNull()
                 }
-                if (YouTubeStreamEngine.isYouTubePath(path)) return@withContext null
+                if (YouTubeStreamEngine.isYouTubePath(path) || path.startsWith("net://")) return@withContext null
                 val r = MediaMetadataRetriever()
-                var vaultDs: VaultMediaDataSource? = null
                 try {
-                    when {
-                        path.endsWith(VaultCrypto.VAULT_EXT, true) -> {
-                            vaultDs = VaultMediaDataSource(this@BackgroundPlaybackService, File(path))
-                            r.setDataSource(vaultDs)
-                        }
-                        path.startsWith("content://") -> r.setDataSource(this@BackgroundPlaybackService, Uri.parse(path))
-                        else -> r.setDataSource(path)
-                    }
+                    if (path.startsWith("content://")) r.setDataSource(this@BackgroundPlaybackService, Uri.parse(path))
+                    else r.setDataSource(path)
                     val embedded = r.embeddedPicture
-                    if (embedded != null && embedded.isNotEmpty()) return@withContext embedded
+                    if (embedded != null && embedded.isNotEmpty()) {
+                        if (embedded.size <= MAX_ARTWORK_BYTES) return@withContext embedded
+                        val decoded = android.graphics.BitmapFactory.decodeByteArray(embedded, 0, embedded.size)
+                        if (decoded != null) {
+                            try {
+                                val scaled = Bitmap.createScaledBitmap(decoded, 256, 256, true)
+                                try {
+                                    return@withContext ByteArrayOutputStream().use { bos -> scaled.compress(Bitmap.CompressFormat.JPEG, 80, bos); bos.toByteArray() }
+                                } finally { if (scaled !== decoded) scaled.recycle() }
+                            } finally { decoded.recycle() }
+                        }
+                    }
                     if (!Formatters.isAudioOnly(path)) {
                         val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) r.getScaledFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 256, 256)
                         else r.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                        bmp?.let { b -> ByteArrayOutputStream().use { bos -> b.compress(Bitmap.CompressFormat.JPEG, 82, bos); bos.toByteArray() } }
+                        bmp?.let { b ->
+                            try { ByteArrayOutputStream().use { bos -> b.compress(Bitmap.CompressFormat.JPEG, 82, bos); bos.toByteArray() } }
+                            finally { b.recycle() }
+                        }
                     } else null
-                } catch (_: Throwable) { null } finally { runCatching { r.release() }; runCatching { vaultDs?.close() } }
+                } catch (_: Throwable) { null } finally { runCatching { r.release() } }
             }
             if (bytes != null && cachedArtPath == path) {
                 cachedArtBytes = bytes
@@ -237,8 +295,14 @@ class BackgroundPlaybackService : MediaSessionService() {
 
         override fun getMediaMetadata(): MediaMetadata {
             val v = app.currentPlayingVideo.value
-            val builder = MediaMetadata.Builder().setTitle(v?.displayName ?: "LocalReel").setArtist(v?.parentName ?: "LocalReel")
-            cachedArtBytes?.let { builder.setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
+            val isVault = app.activeSession.value?.fromVault == true || (v != null && StorageAccess.isVaultPath(v.path))
+            val builder = if (isVault) {
+                MediaMetadata.Builder().setTitle("Private Media").setArtist("LocalReel")
+            } else {
+                MediaMetadata.Builder().setTitle(v?.displayName ?: "LocalReel").setArtist(v?.parentName ?: "LocalReel").also { b ->
+                    cachedArtBytes?.let { b.setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
+                }
+            }
             return builder.build()
         }
 
@@ -256,21 +320,31 @@ class BackgroundPlaybackService : MediaSessionService() {
         const val EXTRA_OPEN_PLAYER = "open_player"
         private const val ACTION_TOGGLE_LOOP = "com.localreel.app.session.TOGGLE_LOOP"
         private const val ACTION_STOP = "com.localreel.app.session.STOP"
+        private const val MAX_ARTWORK_BYTES = 512 * 1024
         private val CMD_TOGGLE_LOOP = SessionCommand(ACTION_TOGGLE_LOOP, Bundle.EMPTY)
         private val CMD_STOP = SessionCommand(ACTION_STOP, Bundle.EMPTY)
 
-        private fun connectedController(): MediaController? =
-            controllerFuture?.takeIf { it.isDone && !it.isCancelled }?.let { runCatching { it.get() }.getOrNull() }
+        private fun connectedController(): MediaController? {
+            val f = controllerFuture ?: return null
+            if (!f.isDone) return null
+            if (f.isCancelled) { controllerFuture = null; return null }
+            return runCatching { f.get() }.onFailure { controllerFuture = null }.getOrNull()
+        }
 
         fun startOrUpdate(context: Context) {
             val appCtx = context.applicationContext
-            if (controllerFuture == null) {
+            val existingFuture = controllerFuture
+            if (existingFuture == null || existingFuture.isCancelled) {
                 val token = SessionToken(appCtx, ComponentName(appCtx, BackgroundPlaybackService::class.java))
                 controllerFuture = MediaController.Builder(appCtx, token).buildAsync()
             }
             val running = activeInstance
             if (running != null) { running.syncSession(); return }
             runCatching { appCtx.startService(Intent(appCtx, BackgroundPlaybackService::class.java)) }
+        }
+
+        fun onPlayerPoolReleased() {
+            activeInstance?.detachReleasedPlayers()
         }
 
         fun dispatchPlayPause(app: LocalReelApp) {

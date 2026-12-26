@@ -89,85 +89,93 @@ suspend fun PointerInputScope.detectFeedGestures(
             onHoldSpeedStart(HOLD_SPEED_STEPS[holdSpeedIndex]); return true
         }
 
-        while (true) {
-            if (!holdSpeedActive && !horizExiting && !pinchExiting && !yieldedToPager && isPagerScrolling()) yieldedToPager = true
-            val canStartHold = !holdSpeedActive && activeEdge == null && !pinchExiting && !horizExiting && !yieldedToPager && inSafeBand
-            val remaining = holdDeadlineMs - SystemClock.uptimeMillis()
-            if (canStartHold && remaining <= 0L) tryStartHold(currentEvent.changes.firstOrNull()?.position?.x ?: startX)
+        var completedNaturally = false
+        try {
+            while (true) {
+                if (!holdSpeedActive && !horizExiting && !pinchExiting && !yieldedToPager && isPagerScrolling()) yieldedToPager = true
+                val canStartHold = !holdSpeedActive && activeEdge == null && !pinchExiting && !horizExiting && !yieldedToPager && inSafeBand
+                val remaining = holdDeadlineMs - SystemClock.uptimeMillis()
+                if (canStartHold && remaining <= 0L) tryStartHold(currentEvent.changes.firstOrNull { it.id == down.id }?.position?.x ?: startX)
 
-            val event = if (canStartHold && remaining > 0L) withTimeoutOrNull(remaining) { awaitPointerEvent(PointerEventPass.Initial) }
-            else awaitPointerEvent(PointerEventPass.Initial)
+                val event = if (canStartHold && remaining > 0L) withTimeoutOrNull(remaining) { awaitPointerEvent(PointerEventPass.Initial) }
+                else awaitPointerEvent(PointerEventPass.Initial)
 
-            if (event == null) {
-                if (currentEvent.changes.count { it.pressed } == 1) {
-                    if (!yieldedToPager) tryStartHold(currentEvent.changes.firstOrNull()?.position?.x ?: startX)
+                if (event == null) {
+                    if (currentEvent.changes.count { it.pressed } == 1) {
+                        if (!yieldedToPager) tryStartHold(currentEvent.changes.firstOrNull { it.id == down.id }?.position?.x ?: startX)
+                        continue
+                    } else break
+                }
+
+                val pressedCount = event.changes.count { it.pressed }
+                if (pressedCount == 0) {
+                    if (holdSpeedActive || activeEdge != null || pinchExiting || horizExiting) event.changes.forEach { it.consume() }
+                    break
+                }
+
+                if (pressedCount >= 2 && activeEdge == null && !holdSpeedActive && !horizExiting) {
+                    pinchExiting = true
+                    zoom = (zoom * event.calculateZoom()).coerceIn(0.45f, 1.15f)
+                    onExitDragProgress(((1f - zoom) / 0.28f).coerceIn(0f, 1f))
+                    event.changes.forEach { it.consume() }
                     continue
-                } else break
-            }
+                }
+                if (pinchExiting) { event.changes.forEach { it.consume() }; continue }
 
-            val pressedCount = event.changes.count { it.pressed }
-            if (pressedCount == 0) {
-                if (holdSpeedActive || activeEdge != null || pinchExiting || horizExiting) event.changes.forEach { it.consume() }
-                break
-            }
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) {
+                    if (holdSpeedActive || activeEdge != null || horizExiting) change.consume()
+                    break
+                }
+                val dispX = change.position.x - startX; val dispY = change.position.y - startY
+                val delta = change.positionChange(); totalTravelPx += hypot(delta.x, delta.y)
 
-            if (pressedCount >= 2 && activeEdge == null && !holdSpeedActive && !horizExiting) {
-                pinchExiting = true
-                zoom = (zoom * event.calculateZoom()).coerceIn(0.45f, 1.15f)
-                onExitDragProgress(((1f - zoom) / 0.28f).coerceIn(0f, 1f))
-                event.changes.forEach { it.consume() }
-                continue
-            }
-            if (pinchExiting) { event.changes.forEach { it.consume() }; continue }
-
-            val change = event.changes.first()
-            val dispX = change.position.x - startX; val dispY = change.position.y - startY
-            val delta = change.positionChange(); totalTravelPx += hypot(delta.x, delta.y)
-
-            if (horizExiting) {
-                change.consume(); lastHorizVel = delta.x
-                horizProgress = (dispX / (size.width * 0.48f).coerceAtLeast(180f)).coerceIn(0f, 1f)
-                onExitDragProgress(horizProgress)
-                continue
-            }
-            if (holdSpeedActive) {
-                change.consume()
-                val nextIdx = (DEFAULT_HOLD_INDEX + ((change.position.x - holdOriginX) / speedStepPx).toInt()).coerceIn(0, HOLD_SPEED_STEPS.lastIndex)
-                if (nextIdx != holdSpeedIndex) { holdSpeedIndex = nextIdx; onHoldSpeedChange(HOLD_SPEED_STEPS[nextIdx]) }
-                continue
-            }
-            if (activeEdge != null) {
-                onEdgeAdjustDelta(activeEdge, -delta.y / (size.height * 0.50f).coerceAtLeast(220f)); change.consume(); continue
-            }
-
-            if (!yieldedToPager) {
-                if (isPagerScrolling()) {
-                    yieldedToPager = true
-                } else if (shouldTriggerHorizontalExit(dispX, dispY, horizExitTriggerPx, inSafeBand)) {
-                    horizExiting = true
+                if (horizExiting) {
+                    change.consume(); lastHorizVel = delta.x
                     horizProgress = (dispX / (size.width * 0.48f).coerceAtLeast(180f)).coerceIn(0f, 1f)
-                    onExitDragProgress(horizProgress); change.consume()
-                } else if (shouldKeepHorizontalExitAlive(dispX, dispY, inSafeBand)) {
-                    // Rightward-dominant: keep the horizontal exit gesture alive.
-                    // Vertical-dominant movement still yields to the pager below.
-                } else if (edgeCandidate != null && abs(dispY) >= edgeTriggerPx) {
-                    val elapsedMs = (change.uptimeMillis - down.uptimeMillis).coerceAtLeast(1L)
-                    val dpPerMs = (abs(dispY) / density) / elapsedMs
-                    if (abs(dispY) > abs(dispX) * minVerticalRatio && (isLandscape || dpPerMs <= PORTRAIT_FLICK_DP_PER_MS)) {
-                        activeEdge = edgeCandidate; onEdgeAdjustStart(edgeCandidate)
-                        onEdgeAdjustDelta(edgeCandidate, -dispY / (size.height * 0.50f).coerceAtLeast(220f)); change.consume()
-                    } else yieldedToPager = true
-                } else if (shouldYieldToPager(dispX, dispY, totalTravelPx, holdMoveLimitPx, holdTravelLimitPx)) {
-                    yieldedToPager = true
-                } else if (inSafeBand && SystemClock.uptimeMillis() >= holdDeadlineMs) {
-                    if (tryStartHold(change.position.x)) change.consume()
+                    onExitDragProgress(horizProgress)
+                    continue
+                }
+                if (holdSpeedActive) {
+                    change.consume()
+                    val nextIdx = (DEFAULT_HOLD_INDEX + ((change.position.x - holdOriginX) / speedStepPx).toInt()).coerceIn(0, HOLD_SPEED_STEPS.lastIndex)
+                    if (nextIdx != holdSpeedIndex) { holdSpeedIndex = nextIdx; onHoldSpeedChange(HOLD_SPEED_STEPS[nextIdx]) }
+                    continue
+                }
+                if (activeEdge != null) {
+                    onEdgeAdjustDelta(activeEdge, -delta.y / (size.height * 0.50f).coerceAtLeast(220f)); change.consume(); continue
+                }
+
+                if (!yieldedToPager) {
+                    if (isPagerScrolling()) {
+                        yieldedToPager = true
+                    } else if (shouldTriggerHorizontalExit(dispX, dispY, horizExitTriggerPx, inSafeBand)) {
+                        horizExiting = true
+                        horizProgress = (dispX / (size.width * 0.48f).coerceAtLeast(180f)).coerceIn(0f, 1f)
+                        onExitDragProgress(horizProgress); change.consume()
+                    } else if (shouldKeepHorizontalExitAlive(dispX, dispY, inSafeBand)) {
+                        // Rightward-dominant: keep the horizontal exit gesture alive.
+                        // Vertical-dominant movement still yields to the pager below.
+                    } else if (edgeCandidate != null && abs(dispY) >= edgeTriggerPx) {
+                        val elapsedMs = (change.uptimeMillis - down.uptimeMillis).coerceAtLeast(1L)
+                        val dpPerMs = (abs(dispY) / density) / elapsedMs
+                        if (abs(dispY) > abs(dispX) * minVerticalRatio && (isLandscape || dpPerMs <= PORTRAIT_FLICK_DP_PER_MS)) {
+                            activeEdge = edgeCandidate; onEdgeAdjustStart(edgeCandidate)
+                            onEdgeAdjustDelta(edgeCandidate, -dispY / (size.height * 0.50f).coerceAtLeast(220f)); change.consume()
+                        } else yieldedToPager = true
+                    } else if (shouldYieldToPager(dispX, dispY, totalTravelPx, holdMoveLimitPx, holdTravelLimitPx)) {
+                        yieldedToPager = true
+                    } else if (inSafeBand && SystemClock.uptimeMillis() >= holdDeadlineMs) {
+                        if (tryStartHold(change.position.x)) change.consume()
+                    }
                 }
             }
+            completedNaturally = true
+        } finally {
+            if (pinchExiting) { onExitDragEnd(completedNaturally && zoom < 0.80f); onGestureConsumedEnd() }
+            if (horizExiting) { onExitDragEnd(completedNaturally && (horizProgress > 0.28f || lastHorizVel > 16f)); onGestureConsumedEnd() }
+            if (holdSpeedActive) { onHoldSpeedEnd(); onGestureConsumedEnd() }
+            if (activeEdge != null) { onEdgeAdjustEnd(); onGestureConsumedEnd() }
         }
-
-        if (pinchExiting) { onExitDragEnd(zoom < 0.80f); onGestureConsumedEnd() }
-        if (horizExiting) { onExitDragEnd(horizProgress > 0.28f || lastHorizVel > 16f); onGestureConsumedEnd() }
-        if (holdSpeedActive) { onHoldSpeedEnd(); onGestureConsumedEnd() }
-        if (activeEdge != null) { onEdgeAdjustEnd(); onGestureConsumedEnd() }
     }
 }

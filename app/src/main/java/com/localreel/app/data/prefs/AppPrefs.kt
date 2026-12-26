@@ -12,15 +12,24 @@ import com.localreel.app.core.model.SortOption
 import com.localreel.app.core.util.PowerampImporter
 import com.localreel.app.feature.dsp.AutoEqDatabase
 import com.localreel.app.feature.dsp.EqPreset
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
 class AppPrefs(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences("localreel_prefs", Context.MODE_PRIVATE)
+    private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var dspPersistJob: Job? = null
+    @Volatile private var pendingDspWrite: Pair<String, DspSettings>? = null
 
     private var activeRouteState: AudioRouteState = AudioRouteState(AudioRouteType.SPEAKER, "Phone Speaker")
 
@@ -96,6 +105,7 @@ class AppPrefs(context: Context) {
     val githubRepo: StateFlow<String> = _githubRepo.asStateFlow()
 
     fun onAudioRouteChanged(state: AudioRouteState) {
+        flushPendingDspWrite()
         activeRouteState = state
         if (_perDeviceProfiles.value) _dspSettings.value = resolveDspForRoute(state)
     }
@@ -103,6 +113,7 @@ class AppPrefs(context: Context) {
     fun onAudioRouteChanged(route: AudioRouteType) = onAudioRouteChanged(AudioRouteState(route, route.name))
 
     fun setPerDeviceProfiles(enabled: Boolean) {
+        flushPendingDspWrite()
         prefs.edit().putBoolean(KEY_PER_DEVICE_DSP, enabled).apply()
         _perDeviceProfiles.value = enabled
         _dspSettings.value = resolveDspForRoute(activeRouteState)
@@ -110,12 +121,32 @@ class AppPrefs(context: Context) {
 
     fun updateDsp(transform: (DspSettings) -> DspSettings) {
         val next = transform(_dspSettings.value)
+        if (next == _dspSettings.value) return
         _dspSettings.value = next
-        writeDspForPrefix(dspPrefix(activeRouteState), next)
+        val prefix = dspPrefix(activeRouteState)
+        pendingDspWrite = prefix to next
+        dspPersistJob?.cancel()
+        dspPersistJob = persistScope.launch {
+            delay(250L)
+            val pair = pendingDspWrite ?: return@launch
+            if (pair.first == prefix && pair.second === next) {
+                pendingDspWrite = null
+                writeDspForPrefix(pair.first, pair.second)
+            }
+        }
+    }
+
+    fun flushPendingDspWrite() {
+        dspPersistJob?.cancel()
+        dspPersistJob = null
+        val pair = pendingDspWrite ?: return
+        pendingDspWrite = null
+        writeDspForPrefix(pair.first, pair.second)
     }
 
     fun saveUserPreset(preset: EqPreset) {
-        val clean = preset.copy(category = "User", isUser = true)
+        val keepCategory = preset.category.takeIf { it.isNotBlank() && it != "Built-in" } ?: "User"
+        val clean = preset.copy(category = keepCategory, isUser = true)
         val next = _userPresets.value.filterNot { it.name.equals(clean.name, ignoreCase = true) } + clean
         _userPresets.value = next
         writeUserPresets(next)
@@ -128,36 +159,98 @@ class AppPrefs(context: Context) {
     }
 
     fun exportLocalReelBackupJson(): String {
+        flushPendingDspWrite()
+        val allDspProfiles = JSONObject()
+        for ((k, v) in prefs.all) {
+            if (k.startsWith("dsp_") && k.endsWith("json_v2") && v is String && v.isNotBlank()) {
+                runCatching { allDspProfiles.put(k, JSONObject(v)) }
+            }
+        }
         val root = JSONObject()
             .put("app", "LocalReel")
-            .put("version", 3)
+            .put("version", 4)
+            .put("rootFolders", JSONArray(_rootFolders.value.toList()))
+            .put("sortOption", _sortOption.value.name)
+            .put("sortDescending", _sortDescending.value)
+            .put("viewMode", _viewMode.value.name)
+            .put("layoutMode", _layoutMode.value.name)
+            .put("aspectMode", _aspectMode.value.name)
+            .put("showFileExt", _showFileExt.value)
+            .put("showDurationBadge", _showDurationBadge.value)
+            .put("showHiddenFiles", _showHiddenFiles.value)
+            .put("respectNomedia", _respectNomedia.value)
             .put("loopVideo", _loopVideo.value)
             .put("startFromBeginning", _startFromBeginning.value)
             .put("edgeGestures", _edgeGestures.value)
-            .put("backgroundPlay", _backgroundPlay.value).put("sponsorBlockEnabled", _sponsorBlockEnabled.value)
+            .put("edgeLandscapeOnly", _edgeLandscapeOnly.value)
+            .put("backgroundPlay", _backgroundPlay.value)
+            .put("sponsorBlockEnabled", _sponsorBlockEnabled.value)
+            .put("libassSubtitles", _libassSubtitles.value)
             .put("preferSoftwareDecoder", _preferSoftwareDecoder.value)
             .put("subtitleSizeSp", _subtitleSizeSp.value)
             .put("subtitleBox", _subtitleBox.value)
             .put("perDeviceProfiles", _perDeviceProfiles.value)
             .put("gridColumns", _gridColumns.value)
             .put("activeDsp", dspToJson(_dspSettings.value))
+            .put("dspProfiles", allDspProfiles)
             .put("userPresets", JSONArray(serializePresetsJson(_userPresets.value)))
         return root.toString(2)
     }
 
     fun importLocalReelBackupJson(raw: String): Int {
         val root = JSONObject(raw)
+        root.optJSONArray("rootFolders")?.let { arr ->
+            val roots = LinkedHashSet<String>()
+            for (i in 0 until arr.length()) {
+                val r = arr.optString(i).trim()
+                if (r.isNotEmpty()) roots += r
+            }
+            if (roots.isNotEmpty()) {
+                prefs.edit().putStringSet(KEY_ROOTS, roots).apply()
+                _rootFolders.value = roots
+            }
+        }
+        root.optString("sortOption").takeIf { it.isNotBlank() }?.let { n ->
+            SortOption.entries.firstOrNull { it.name == n }?.let(::setSortOption)
+        }
+        if (root.has("sortDescending")) setSortDescending(root.getBoolean("sortDescending"))
+        root.optString("viewMode").takeIf { it.isNotBlank() }?.let { n ->
+            BrowserViewMode.entries.firstOrNull { it.name == n }?.let(::setViewMode)
+        }
+        root.optString("layoutMode").takeIf { it.isNotBlank() }?.let { n ->
+            LayoutMode.entries.firstOrNull { it.name == n }?.let(::setLayoutMode)
+        }
+        root.optString("aspectMode").takeIf { it.isNotBlank() }?.let { n ->
+            AspectMode.entries.firstOrNull { it.name == n }?.let(::setAspectMode)
+        }
+        if (root.has("showFileExt")) setShowFileExt(root.getBoolean("showFileExt"))
+        if (root.has("showDurationBadge")) setShowDurationBadge(root.getBoolean("showDurationBadge"))
+        if (root.has("showHiddenFiles")) setShowHiddenFiles(root.getBoolean("showHiddenFiles"))
+        if (root.has("respectNomedia")) setRespectNomedia(root.getBoolean("respectNomedia"))
         if (root.has("loopVideo")) setLoopVideo(root.getBoolean("loopVideo"))
         if (root.has("startFromBeginning")) setStartFromBeginning(root.getBoolean("startFromBeginning"))
         if (root.has("edgeGestures")) setEdgeGestures(root.getBoolean("edgeGestures"))
+        if (root.has("edgeLandscapeOnly")) setEdgeLandscapeOnly(root.getBoolean("edgeLandscapeOnly"))
         if (root.has("backgroundPlay")) setBackgroundPlay(root.getBoolean("backgroundPlay"))
         if (root.has("sponsorBlockEnabled")) setSponsorBlockEnabled(root.getBoolean("sponsorBlockEnabled"))
+        if (root.has("libassSubtitles")) setLibassSubtitles(root.getBoolean("libassSubtitles"))
         if (root.has("preferSoftwareDecoder")) setPreferSoftwareDecoder(root.getBoolean("preferSoftwareDecoder"))
         if (root.has("subtitleSizeSp")) setSubtitleSizeSp(root.getInt("subtitleSizeSp"))
         if (root.has("subtitleBox")) setSubtitleBox(root.getBoolean("subtitleBox"))
         if (root.has("perDeviceProfiles")) setPerDeviceProfiles(root.getBoolean("perDeviceProfiles"))
         if (root.has("gridColumns")) setGridColumns(root.getInt("gridColumns"))
-        root.optJSONObject("activeDsp")?.let { obj -> updateDsp { jsonToDsp(obj) } }
+        root.optJSONObject("dspProfiles")?.let { profs ->
+            val ed = prefs.edit()
+            val keys = profs.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                if (k.startsWith("dsp_") && k.endsWith("json_v2")) {
+                    profs.optJSONObject(k)?.let { ed.putString(k, it.toString()) }
+                }
+            }
+            ed.apply()
+        }
+        root.optJSONObject("activeDsp")?.let { obj -> updateDsp { jsonToDsp(obj) }; flushPendingDspWrite() }
         val presetsArr = root.optJSONArray("userPresets")
         var count = 0
         if (presetsArr != null) {

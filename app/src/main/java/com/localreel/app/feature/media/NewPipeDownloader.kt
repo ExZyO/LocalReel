@@ -69,9 +69,29 @@ object NewPipeDownloader : Downloader() {
             }
             val rawStream = if (code in 200..399) conn.inputStream else conn.errorStream
             val body = if (rawStream != null) {
-                val isGzip = conn.contentEncoding.equals("gzip", ignoreCase = true)
-                val decoded = if (isGzip) GZIPInputStream(rawStream) else rawStream
-                decoded.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val buffered = java.io.BufferedInputStream(rawStream)
+                buffered.mark(2)
+                val b0 = buffered.read()
+                val b1 = buffered.read()
+                buffered.reset()
+                if (b0 == -1) {
+                    ""
+                } else {
+                    val isGzip = conn.contentEncoding.equals("gzip", ignoreCase = true) && b0 == 0x1F && b1 == 0x8B
+                    val decoded = if (isGzip) GZIPInputStream(buffered) else buffered
+                    decoded.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(16 * 1024)
+                        var total = 0
+                        while (true) {
+                            val n = input.read(buf); if (n <= 0) break
+                            total += n
+                            if (total > 8 * 1024 * 1024) break
+                            out.write(buf, 0, n)
+                        }
+                        out.toString(Charsets.UTF_8.name())
+                    }
+                }
             } else ""
 
             // HttpURLConnection includes a null key for the HTTP status line — filter it out.

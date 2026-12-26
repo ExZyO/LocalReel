@@ -22,8 +22,6 @@ android {
         val isTagBuild = System.getenv("GITHUB_REF_TYPE") == "tag"
         versionCode = ciRunNumber?.let { 437 + it } ?: 437
         versionName = if (ciRunNumber != null && !isTagBuild) "$baseVersionName-b$ciRunNumber" else baseVersionName
-
-        vectorDrawables.useSupportLibrary = true
     }
 
     signingConfigs {
@@ -87,8 +85,10 @@ android {
                 "/META-INF/{AL2.0,LGPL2.1}",
                 "/META-INF/DEPENDENCIES",
                 "META-INF/*.version",
+                "META-INF/*.kotlin_module",
                 "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
-                "META-INF/BCKEY.*"
+                "META-INF/BCKEY.*",
+                "DebugProbesKt.bin"
             )
         }
     }
@@ -102,7 +102,6 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.fragment.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
 

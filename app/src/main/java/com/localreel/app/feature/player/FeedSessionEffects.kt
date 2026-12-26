@@ -73,12 +73,13 @@ fun FeedLifecycleSync(
                     app.syncBackgroundRuleMonitor()
                 }
                 Lifecycle.Event.ON_PAUSE -> {
-                    app.isFeedForeground = false; app.syncBackgroundRuleMonitor()
+                    app.isFeedForeground = false
                     app.syncBackgroundRuleMonitor()
+                    app.prefs.flushPendingDspWrite()
                     latestVideo?.let { v ->
-                        if (!v.path.startsWith("content://") && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(v.path)) {
+                        if (!StorageAccess.isVaultPath(v.path) && !v.path.startsWith("content://") && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(v.path)) {
                             val pos = app.playerPool.getBoundPlayer(v.path)?.currentPosition ?: 0L
-                            scope.launch { app.repository.saveProgress(v.path, pos) }
+                            app.saveProgressAsync(v.path, pos)
                         }
                     }
                     if (!latestBg && !inPipNow) app.playerPool.pauseAll()
@@ -130,11 +131,13 @@ fun FeedProgressLoop(
     onSponsorSkipped: (com.localreel.app.feature.media.SponsorSegment) -> Unit = {}
 ) {
     val latestSegments by rememberUpdatedState(sponsorSegments)
+    val latestScrubbing by rememberUpdatedState(isScrubbing)
     val skippedUuids = androidx.compose.runtime.remember(activePath) { HashSet<String>() }
     LaunchedEffect(activePath, baseSpeed, holdSpeedActive, skipSilenceEnabled, loopEnabled, abPointA, abPointB, clipStartMs, clipEndMs, sleepEndAtMs, poolEpoch) {
         val path = activePath ?: return@LaunchedEffect
         var tick = 0
         var lastSkipState = false
+        var autoNextDispatched = false
 
         // Always clear any stale skip-silence badge/speed immediately when inputs change
         if (!skipSilenceEnabled || holdSpeedActive) {
@@ -146,8 +149,9 @@ fun FeedProgressLoop(
             while (isActive) {
                 val player = app.playerPool.getBoundPlayer(path)
                 if (player != null) {
+                    val scrubbingNow = latestScrubbing
                     val pos = player.currentPosition.coerceAtLeast(0L)
-                    if (!isScrubbing) onPosition(pos)
+                    if (!scrubbingNow) onPosition(pos)
                     val dur = player.duration
                     if (dur > 0L) onDuration(dur)
 
@@ -163,24 +167,31 @@ fun FeedProgressLoop(
                         }
                     }
 
-                    if (!isScrubbing && player.playWhenReady && latestSegments.isNotEmpty()) {
+                    if (!scrubbingNow && player.playWhenReady && latestSegments.isNotEmpty()) {
                         val hit = com.localreel.app.feature.media.SponsorBlockClient.findActiveSegment(latestSegments, pos, skippedUuids)
                         if (hit != null) { skippedUuids.add(hit.uuid); player.seekTo(hit.endMs); onSponsorSkipped(hit) }
                     }
-                    val hasAb = abPointA != null && abPointB != null && abPointB > abPointA + 300L
-                    if (abPointA != null && abPointB != null && abPointB > abPointA + 300L) {
-                        if (pos >= abPointB) player.seekTo(abPointA)
+                    val aPoint = abPointA
+                    val bPoint = abPointB
+                    val hasAb = aPoint != null && bPoint != null && bPoint > aPoint + 300L
+                    if (hasAb && !scrubbingNow) {
+                        if (pos >= bPoint) player.seekTo(aPoint)
                     } else if (!hasAb) {
                         val startBound = clipStartMs ?: 0L
-                        if (!isScrubbing && startBound > 0L && pos < startBound - 500L && player.playWhenReady) {
+                        if (!scrubbingNow && startBound > 0L && pos < startBound - 500L && player.playWhenReady) {
                             player.seekTo(startBound)
-                        } else if (!isScrubbing && clipEndMs != null && clipEndMs > startBound + 300L && pos >= clipEndMs) {
-                            if (loopEnabled) player.seekTo(startBound) else onAutoNext()
+                        } else if (!scrubbingNow && clipEndMs != null && clipEndMs > startBound + 300L && pos >= clipEndMs) {
+                            if (loopEnabled) player.seekTo(startBound)
+                            else if (!autoNextDispatched) { autoNextDispatched = true; onAutoNext() }
                         }
                     }
                     if (sleepEndAtMs != null && System.currentTimeMillis() >= sleepEndAtMs) onSleepTriggered()
-                    if (!loopEnabled && player.playbackState == Player.STATE_ENDED) onAutoNext()
-                    if (++tick % 125 == 0 && pos > 1000L && !path.startsWith("content://") && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(path)) app.repository.saveProgress(path, pos)
+                    if (!loopEnabled && player.playbackState == Player.STATE_ENDED) {
+                        if (!autoNextDispatched) { autoNextDispatched = true; onAutoNext() }
+                    } else if (player.playbackState != Player.STATE_ENDED && (clipEndMs == null || pos < clipEndMs)) {
+                        autoNextDispatched = false
+                    }
+                    if (++tick % 125 == 0 && pos > 1000L && !StorageAccess.isVaultPath(path) && !path.startsWith("content://") && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(path)) app.repository.saveProgress(path, pos)
                 }
                 delay(120L)
             }

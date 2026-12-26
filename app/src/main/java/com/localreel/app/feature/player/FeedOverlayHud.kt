@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
@@ -52,6 +53,8 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.runtime.rememberUpdatedState
@@ -108,7 +111,9 @@ fun FeedOverlayHud(
     onOpenLyrics: () -> Unit = {}, onToggleStatsHud: () -> Unit = {}, onToggleFrameTools: () -> Unit = {}, onCaptureScreenshot: () -> Unit = {},
     onScrubStart: (Float) -> Unit, onScrubMove: (Float) -> Unit, onScrubFineModeChanged: (Boolean) -> Unit, onScrubEnd: () -> Unit,
     modifier: Modifier = Modifier,
-    castButton: @Composable () -> Unit = {}
+    castButton: @Composable () -> Unit = {},
+    showStatsHud: Boolean = false,
+    showFrameTools: Boolean = false
 ) {
     var menuOpen by remember { mutableStateOf(false) }
 
@@ -125,17 +130,26 @@ fun FeedOverlayHud(
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .pointerInput(Unit) {
                     var dragY = 0f
+                    var dragEngaged = false
                     detectVerticalDragGestures(
-                        onDragStart = { dragY = 0f },
+                        onDragStart = { dragY = 0f; dragEngaged = false },
                         onVerticalDrag = { change, amount ->
-                            if (dragY + amount > 0f) {
+                            val nextY = (dragY + amount).coerceAtLeast(0f)
+                            if (dragEngaged || nextY > 0f) {
+                                dragEngaged = true
                                 change.consume()
-                                dragY = (dragY + amount).coerceAtLeast(0f)
+                                dragY = nextY
                                 latestDragProgress((dragY / 320f).coerceIn(0f, 1f))
                             }
                         },
-                        onDragEnd = { latestDragEnd(dragY > 130f); dragY = 0f },
-                        onDragCancel = { latestDragEnd(false); dragY = 0f }
+                        onDragEnd = {
+                            if (dragEngaged) latestDragEnd(dragY > 130f)
+                            dragY = 0f; dragEngaged = false
+                        },
+                        onDragCancel = {
+                            if (dragEngaged) latestDragEnd(false)
+                            dragY = 0f; dragEngaged = false
+                        }
                     )
                 }
                 .padding(horizontal = 6.dp, vertical = 4.dp)
@@ -154,23 +168,25 @@ fun FeedOverlayHud(
                     fontSize = 11.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onToggleDecoder).padding(horizontal = 8.dp, vertical = 6.dp)
                 )
-                castButton()
+                if (!fromVault) castButton()
                 IconButton(onClick = onEnterPip) { Icon(Icons.Rounded.PictureInPictureAlt, "PiP", tint = Color.White, modifier = Modifier.size(20.dp)) }
                 IconButton(onClick = onOpenSort) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort", tint = Color.White) }
                 Box {
                     IconButton(onClick = { menuOpen = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = Color.White) }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = ReelColors.SurfaceElevated) {
+                    if (menuOpen) {
+                    DropdownMenu(expanded = true, onDismissRequest = { menuOpen = false }, containerColor = ReelColors.SurfaceElevated) {
                         DropdownMenuItem(text = { Text("Audio & Subtitles", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onOpenTracks() })
                         if (!fromVault) DropdownMenuItem(text = { Text("Start / End & Resume Rule", color = ReelColors.Accent) }, onClick = { menuOpen = false; onOpenRule() })
                         if (!fromVault) DropdownMenuItem(text = { Text("Add to Playlist", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onAddToPlaylist() })
-                        DropdownMenuItem(text = { Text("Trim / GIF / Frame Grab", color = ReelColors.Accent) }, onClick = { menuOpen = false; onOpenTrimExport() })
+                        if (!fromVault) DropdownMenuItem(text = { Text("Trim / GIF / Frame Grab", color = ReelColors.Accent) }, onClick = { menuOpen = false; onOpenTrimExport() })
                         if (!fromVault) DropdownMenuItem(text = { Text("Lock in Private Vault", color = ReelColors.Accent) }, onClick = { menuOpen = false; onLockInVault() })
                         DropdownMenuItem(text = { Text("Media Info", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onOpenInfo() })
-                        DropdownMenuItem(text = { Text("Share", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onShare() })
+                        if (!fromVault) DropdownMenuItem(text = { Text("Share", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onShare() })
                         if (!fromVault) {
                             DropdownMenuItem(text = { Text("Rename", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onRename() })
                             DropdownMenuItem(text = { Text("Move to Trash", color = ReelColors.Danger) }, onClick = { menuOpen = false; onDelete() })
                         }
+                    }
                     }
                 }
             }
@@ -184,13 +200,13 @@ fun FeedOverlayHud(
                 QuickChip(if (loopEnabled) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, if (loopEnabled) "Loop" else "Next", loopEnabled, onToggleLoop)
                 QuickChip(Icons.Rounded.GraphicEq, "Skip Sil.", skipSilence, onToggleSkipSilence)
                 QuickChip(Icons.Rounded.Equalizer, "EQ/DSP", false, onOpenEq)
-                QuickChip(Icons.Rounded.CameraAlt, "Lyrics", false, onOpenLyrics)
-                QuickChip(Icons.Rounded.CameraAlt, "Stats", false, onToggleStatsHud)
-                QuickChip(Icons.Rounded.CameraAlt, "Frame", false, onToggleFrameTools)
-                QuickChip(Icons.Rounded.ContentCut, "Trim/GIF", false, onOpenTrimExport)
+                QuickChip(Icons.Rounded.Subtitles, "Lyrics", false, onOpenLyrics)
+                QuickChip(Icons.Rounded.Info, "Stats", showStatsHud, onToggleStatsHud)
+                QuickChip(Icons.Rounded.Tune, "Frame", showFrameTools, onToggleFrameTools)
+                if (!fromVault) QuickChip(Icons.Rounded.ContentCut, "Trim/GIF", false, onOpenTrimExport)
                 QuickChip(Icons.Rounded.CameraAlt, "Snap", false, onScreenshot)
                 if (chapterCount > 0) QuickChip(Icons.AutoMirrored.Rounded.List, "Ch ($chapterCount)", false, onOpenChapters)
-                QuickChip(Icons.Rounded.Bookmark, "Bookmark", false, onOpenBookmarks)
+                if (!fromVault) QuickChip(Icons.Rounded.Bookmark, "Bookmark", false, onOpenBookmarks)
                 QuickChip(Icons.Rounded.Repeat, abLabel ?: "A-B", abLabel != null, onCycleAbRepeat)
                 QuickChip(Icons.Rounded.Bedtime, sleepMinutesLeft?.let { "${it}m" } ?: "Sleep", sleepMinutesLeft != null, onOpenSleepTimer)
                 QuickChip(Icons.Rounded.Flip, "Mirror", mirrored, onToggleMirror)

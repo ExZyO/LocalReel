@@ -10,7 +10,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import com.localreel.app.core.util.Formatters
 import com.localreel.app.core.util.VaultCrypto
 import com.localreel.app.core.util.VaultMediaDataSource
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -19,28 +22,43 @@ import java.io.File
 class ScrubPreviewEngine(private val context: Context) {
 
     private val mutex = Mutex()
-    private val cache = LruCache<Long, ImageBitmap>(36)
+    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cache = LruCache<Long, ImageBitmap>(24)
     private var retriever: MediaMetadataRetriever? = null
     private var vaultSource: VaultMediaDataSource? = null
     private var loadedPath: String? = null
+    @Volatile private var released: Boolean = false
 
     suspend fun getFrame(path: String, positionMs: Long): ImageBitmap? {
-        if (Formatters.isAudioOnly(path) || YouTubeStreamEngine.isYouTubePath(path) || path.startsWith("http://") || path.startsWith("https://")) return null
+        if (released) return null
+        if (Formatters.isAudioOnly(path) ||
+            YouTubeStreamEngine.isYouTubePath(path) ||
+            path.startsWith("http://") ||
+            path.startsWith("https://") ||
+            path.startsWith("net://") ||
+            path.startsWith("content://")
+        ) return null
         val bucket = (positionMs / 500L).coerceAtLeast(0L)
-        if (loadedPath == path) cache.get(bucket)?.let { return it }
 
         return withContext(Dispatchers.IO) {
             mutex.withLock {
+                if (released) return@withLock null
                 if (loadedPath != path) {
                     releaseLocked(); cache.evictAll()
                     val r = MediaMetadataRetriever()
                     val ok = runCatching {
                         if (path.endsWith(VaultCrypto.VAULT_EXT, ignoreCase = true)) {
+                            if (!VaultCrypto.isVaultUnlocked) error("Vault locked")
                             val ds = VaultMediaDataSource(context.applicationContext, File(path))
                             vaultSource = ds; r.setDataSource(ds)
                         } else r.setDataSource(path)
                     }.isSuccess
-                    if (!ok) { runCatching { r.release() }; runCatching { vaultSource?.close() }; vaultSource = null; return@withLock null }
+                    if (!ok || released) {
+                        runCatching { r.release() }
+                        runCatching { vaultSource?.close() }
+                        vaultSource = null
+                        return@withLock null
+                    }
                     retriever = r; loadedPath = path
                 }
                 cache.get(bucket)?.let { return@withLock it }
@@ -58,11 +76,30 @@ class ScrubPreviewEngine(private val context: Context) {
                     }
                 }.getOrNull() ?: return@withLock null
 
+                if (released) { bmp.recycle(); return@withLock null }
                 bmp.asImageBitmap().also { cache.put(bucket, it) }
             }
         }
     }
 
-    fun release() { releaseLocked(); cache.evictAll() }
-    private fun releaseLocked() { runCatching { retriever?.release() }; runCatching { vaultSource?.close() }; retriever = null; vaultSource = null; loadedPath = null }
+    fun release() {
+        released = true
+        if (mutex.tryLock()) {
+            try {
+                releaseLocked(); cache.evictAll()
+            } finally {
+                mutex.unlock()
+            }
+        } else {
+            cleanupScope.launch {
+                mutex.withLock { releaseLocked(); cache.evictAll() }
+            }
+        }
+    }
+
+    private fun releaseLocked() {
+        runCatching { retriever?.release() }
+        runCatching { vaultSource?.close() }
+        retriever = null; vaultSource = null; loadedPath = null
+    }
 }

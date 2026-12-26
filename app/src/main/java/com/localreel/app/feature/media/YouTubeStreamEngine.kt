@@ -1,5 +1,6 @@
 package com.localreel.app.feature.media
 
+import android.util.LruCache
 import com.localreel.app.core.model.ChapterItem
 import com.localreel.app.core.model.VideoItem
 import com.localreel.app.core.util.Formatters
@@ -10,7 +11,6 @@ import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
-import java.util.concurrent.ConcurrentHashMap
 
 data class ResolvedYouTubeStream(
     val videoUrl: String?,
@@ -48,7 +48,7 @@ object YouTubeStreamEngine {
     private const val MAX_PLAYLIST_ITEMS = 150
     private const val MAX_VIDEO_HEIGHT = 1080
 
-    private val streamCache = ConcurrentHashMap<String, ResolvedYouTubeStream>()
+    private val streamCache = LruCache<String, ResolvedYouTubeStream>(64)
     private val _resolvedPaths = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
     val resolvedPaths: kotlinx.coroutines.flow.SharedFlow<String> = _resolvedPaths
     private val PLAYLIST_ID_REGEX = Regex("[?&]list=([A-Za-z0-9_-]{10,})")
@@ -57,7 +57,8 @@ object YouTubeStreamEngine {
     fun isYouTubePath(path: String): Boolean = path.startsWith(YT_PREFIX) || path.startsWith(YT_AUDIO_PREFIX)
     fun isYouTubeAudioOnlyPath(path: String): Boolean = path.startsWith(YT_AUDIO_PREFIX)
     fun invalidateCache(encodedPath: String) { streamCache.remove(encodedPath) }
-    fun getCachedChapters(encodedPath: String): List<ChapterItem> = streamCache[encodedPath]?.chapters.orEmpty()
+    fun clearCache() { streamCache.evictAll() }
+    fun getCachedChapters(encodedPath: String): List<ChapterItem> = streamCache.get(encodedPath)?.chapters.orEmpty()
 
     fun extractVideoId(raw: String): String? {
         val clean = raw.removePrefix(YT_AUDIO_PREFIX).removePrefix(YT_PREFIX).trim()
@@ -97,7 +98,7 @@ object YouTubeStreamEngine {
 
     suspend fun resolvePlayableStream(encodedPath: String, forceRefresh: Boolean = false): Result<ResolvedYouTubeStream> =
         withContext(Dispatchers.IO) {
-            if (!forceRefresh) streamCache[encodedPath]?.takeIf { it.isFresh() }?.let { return@withContext Result.success(it) }
+            if (!forceRefresh) streamCache.get(encodedPath)?.takeIf { it.isFresh() }?.let { return@withContext Result.success(it) }
             runCatching {
                 NewPipeDownloader.ensureInitialized()
                 val audioOnly = isYouTubeAudioOnlyPath(encodedPath)
@@ -143,7 +144,7 @@ object YouTubeStreamEngine {
                     chapters = chapters
                 ) ?: error("No playable stream found for $videoId")
 
-                streamCache[encodedPath] = resolved
+                streamCache.put(encodedPath, resolved)
                 _resolvedPaths.tryEmit(encodedPath)
                 resolved
             }

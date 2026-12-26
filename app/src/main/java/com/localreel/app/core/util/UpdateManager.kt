@@ -2,12 +2,14 @@ package com.localreel.app.core.util
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.localreel.app.core.model.GitHubReleaseInfo
 import com.localreel.app.core.model.GitHubRunInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -15,17 +17,32 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import kotlin.coroutines.coroutineContext
 
 object UpdateManager {
     @Volatile var suppressPip: Boolean = false
-
+    private val REPO_SLUG_REGEX = Regex("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+    private val ALLOWED_APK_HOSTS = setOf(
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "github-releases.githubusercontent.com"
+    )
+    private const val MAX_API_BYTES = 1024 * 1024
 
     @Volatile
     private var pendingInstallApk: File? = null
 
+    private fun sanitizeRepoSlug(repoSlug: String): String {
+        val clean = repoSlug.trim().removePrefix("https://github.com/").removePrefix("http://github.com/").trim('/')
+        require(REPO_SLUG_REGEX.matches(clean)) { "Invalid GitHub repository format (expected owner/repo)" }
+        return clean
+    }
+
     suspend fun fetchLatestRelease(repoSlug: String): Result<GitHubReleaseInfo> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanRepo = repoSlug.trim().removePrefix("https://github.com/").trim('/')
+            val cleanRepo = sanitizeRepoSlug(repoSlug)
             val releaseObj = runCatching {
                 JSONObject(httpGet("https://api.github.com/repos/$cleanRepo/releases/latest"))
             }.getOrNull()?.takeIf { hasApkAsset(it) } ?: run {
@@ -40,22 +57,27 @@ object UpdateManager {
             }
 
             val assets = releaseObj.optJSONArray("assets")
-            val preferredAbis = Build.SUPPORTED_ABIS.toList()
-            var bestUrl: String? = null; var bestName: String? = null; var bestSize = 0L
-            var uniUrl: String? = null; var uniName: String? = null; var uniSize = 0L
-
+            val releaseApks = ArrayList<Triple<String, String, Long>>()
             if (assets != null) {
                 for (i in 0 until assets.length()) {
-                    val a = assets.getJSONObject(i)
+                    val a = assets.optJSONObject(i) ?: continue
                     val name = a.optString("name")
                     if (!name.endsWith(".apk", ignoreCase = true)) continue
+                    if (name.contains("-debug", ignoreCase = true) || name.contains("_debug", ignoreCase = true)) continue
                     val url = a.optString("browser_download_url")
                     val size = a.optLong("size", 0L)
-                    if (name.contains("universal", ignoreCase = true)) { uniUrl = url; uniName = name; uniSize = size }
-                    if (bestUrl == null && preferredAbis.any { abi -> name.contains(abi, ignoreCase = true) }) {
-                        bestUrl = url; bestName = name; bestSize = size
-                    }
+                    releaseApks += Triple(name, url, size)
                 }
+            }
+
+            var picked: Triple<String, String, Long>? = null
+            for (abi in Build.SUPPORTED_ABIS) {
+                picked = releaseApks.firstOrNull { it.first.contains(abi, ignoreCase = true) }
+                if (picked != null) break
+            }
+            if (picked == null) {
+                picked = releaseApks.firstOrNull { it.first.contains("universal", ignoreCase = true) }
+                    ?: releaseApks.firstOrNull()
             }
 
             GitHubReleaseInfo(
@@ -63,16 +85,16 @@ object UpdateManager {
                 title = releaseObj.optString("name", releaseObj.optString("tag_name", "Release")),
                 body = releaseObj.optString("body", ""),
                 publishedAt = releaseObj.optString("published_at", "").take(16).replace("T", " "),
-                apkUrl = bestUrl ?: uniUrl,
-                apkName = bestName ?: uniName,
-                apkSizeBytes = if (bestUrl != null) bestSize else uniSize
+                apkUrl = picked?.second,
+                apkName = picked?.first,
+                apkSizeBytes = picked?.third ?: 0L
             )
         }
     }
 
     suspend fun fetchRecentBuilds(repoSlug: String): Result<List<GitHubRunInfo>> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanRepo = repoSlug.trim().removePrefix("https://github.com/").trim('/')
+            val cleanRepo = sanitizeRepoSlug(repoSlug)
             val runs = JSONObject(httpGet("https://api.github.com/repos/$cleanRepo/actions/runs?per_page=4"))
                 .optJSONArray("workflow_runs") ?: return@runCatching emptyList()
             buildList {
@@ -118,7 +140,7 @@ object UpdateManager {
         return when {
             rBuild != null && lBuild != null -> rBuild.compareTo(lBuild)
             rBuild == null && lBuild != null -> 1   // clean tag > -bXX build of same base
-            rBuild != null && lBuild == null -> 1   // CI build > local unnumbered build
+            rBuild != null && lBuild == null -> -1  // clean release > -bXX build of same base
             else -> 0
         }
     }
@@ -133,32 +155,107 @@ object UpdateManager {
         onProgress: (Float) -> Unit
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }.canonicalFile
             updatesDir.listFiles()?.forEach { it.delete() }
-            val targetFile = File(updatesDir, apkName.ifBlank { "LocalReel-update.apk" })
+            val safeName = File(apkName).name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "LocalReel-update.apk" }
+            val targetFile = File(updatesDir, safeName).canonicalFile
+            check(targetFile.parentFile == updatesDir) { "Invalid update filename" }
 
-            val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000; readTimeout = 30_000; instanceFollowRedirects = true; useCaches = false
-                setRequestProperty("User-Agent", "LocalReel-Android")
-            }
-            conn.connect()
-            check(conn.responseCode in 200..299) { "Download failed (HTTP ${conn.responseCode})" }
+            var currentUrl = apkUrl.trim()
+            var conn: HttpURLConnection? = null
+            try {
+                for (hop in 0 until 5) {
+                    val parsed = URL(currentUrl)
+                    check(parsed.protocol.equals("https", ignoreCase = true)) { "Update URL must use HTTPS" }
+                    check(isAllowedApkHost(parsed.host)) { "Untrusted update host: ${parsed.host}" }
+                    val c = (parsed.openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 15_000; readTimeout = 30_000; instanceFollowRedirects = false; useCaches = false
+                        setRequestProperty("User-Agent", "LocalReel-Android")
+                    }
+                    c.connect()
+                    val code = c.responseCode
+                    if (code in setOf(301, 302, 303, 307, 308)) {
+                        val next = c.getHeaderField("Location")
+                        c.disconnect()
+                        check(!next.isNullOrBlank()) { "Redirect missing Location" }
+                        currentUrl = URL(parsed, next).toString()
+                        continue
+                    }
+                    conn = c
+                    break
+                }
+                val activeConn = checkNotNull(conn) { "Too many redirects" }
+                check(activeConn.responseCode in 200..299) { "Download failed (HTTP ${activeConn.responseCode})" }
 
-            val total = conn.contentLengthLong.coerceAtLeast(1L)
-            var read = 0L
-            conn.inputStream.use { input ->
-                FileOutputStream(targetFile).use { out ->
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        val n = input.read(buf); if (n <= 0) break
-                        out.write(buf, 0, n); read += n
-                        onProgress((read.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+                val total = activeConn.contentLengthLong
+                var read = 0L
+                var lastReportedPct = -1
+                activeConn.inputStream.use { input ->
+                    FileOutputStream(targetFile).use { out ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val n = input.read(buf); if (n <= 0) break
+                            out.write(buf, 0, n); read += n
+                            if (total > 0L) {
+                                val pct = ((read * 100L) / total).toInt().coerceIn(0, 100)
+                                if (pct != lastReportedPct) {
+                                    lastReportedPct = pct
+                                    withContext(Dispatchers.Main) { onProgress(pct / 100f) }
+                                }
+                            }
+                        }
                     }
                 }
+            } catch (t: Throwable) {
+                runCatching { targetFile.delete() }
+                throw t
+            } finally {
+                conn?.disconnect()
             }
-            conn.disconnect()
+
+            verifyDownloadedApk(context, targetFile)
             withContext(Dispatchers.Main) { launchApkInstaller(context, targetFile) }
         }
+    }
+
+    private fun isAllowedApkHost(host: String?): Boolean {
+        val h = host?.lowercase() ?: return false
+        return h in ALLOWED_APK_HOSTS || h.endsWith(".githubusercontent.com")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun verifyDownloadedApk(context: Context, apkFile: File) {
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+            ?: run { apkFile.delete(); error("Downloaded file is not a valid Android APK") }
+        if (archiveInfo.packageName != context.packageName) {
+            apkFile.delete()
+            error("Update package mismatch (${archiveInfo.packageName})")
+        }
+        val installedInfo = runCatching { pm.getPackageInfo(context.packageName, flags) }.getOrNull() ?: return
+        val archiveDigests = signatureDigests(archiveInfo)
+        val installedDigests = signatureDigests(installedInfo)
+        if (archiveDigests.isNotEmpty() && installedDigests.isNotEmpty() && archiveDigests.intersect(installedDigests).isEmpty()) {
+            apkFile.delete()
+            error("Update signing certificate does not match the installed app")
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signatureDigests(info: android.content.pm.PackageInfo): Set<String> {
+        val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners ?: info.signingInfo?.signingCertificateHistory
+        } else {
+            info.signatures
+        }.orEmpty()
+        val md = MessageDigest.getInstance("SHA-256")
+        return sigs.map { sig -> md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) } }.toSet()
     }
 
     fun resumePendingInstallIfReady(context: Context) {
@@ -173,7 +270,8 @@ object UpdateManager {
     private fun hasApkAsset(obj: JSONObject): Boolean {
         val arr = obj.optJSONArray("assets") ?: return false
         for (i in 0 until arr.length()) {
-            if (arr.optJSONObject(i)?.optString("name")?.endsWith(".apk", ignoreCase = true) == true) return true
+            val name = arr.optJSONObject(i)?.optString("name").orEmpty()
+            if (name.endsWith(".apk", ignoreCase = true) && !name.contains("-debug", ignoreCase = true)) return true
         }
         return false
     }
@@ -184,7 +282,7 @@ object UpdateManager {
             val permIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:${context.packageName}"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             suppressPip = true
-            context.startActivity(permIntent)
+            runCatching { context.startActivity(permIntent) }
             return
         }
         pendingInstallApk = null
@@ -192,13 +290,15 @@ object UpdateManager {
     }
 
     private fun openSystemInstaller(context: Context, apkFile: File) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            suppressPip = true
+            context.startActivity(intent)
         }
-        suppressPip = true
-        context.startActivity(intent)
     }
 
     private fun httpGet(urlStr: String): String {
@@ -210,7 +310,18 @@ object UpdateManager {
         }
         try {
             check(conn.responseCode in 200..299) { "GitHub API returned HTTP ${conn.responseCode}" }
-            return conn.inputStream.bufferedReader().use { it.readText() }
+            return conn.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf); if (n <= 0) break
+                    total += n
+                    check(total <= MAX_API_BYTES) { "GitHub API response too large" }
+                    out.write(buf, 0, n)
+                }
+                out.toString(Charsets.UTF_8.name())
+            }
         } finally { conn.disconnect() }
     }
 }

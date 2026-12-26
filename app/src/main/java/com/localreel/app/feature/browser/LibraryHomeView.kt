@@ -40,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,20 +90,22 @@ fun LibraryHomeView(
     val latestEnterEnd by rememberUpdatedState(onSwipeEnterPlayerEnd)
     val latestRightFolders by rememberUpdatedState(onSwipeRightToFolders)
 
-    val entries = listOf(
-        Triple(LibraryCategory.FOLDERS, Icons.Rounded.Folder, Color(0xFF4F8CFF) to "$folderCount root(s)"),
-        Triple(LibraryCategory.PLAYLISTS, Icons.Rounded.PlaylistPlay, Color(0xFF38BDF8) to "$playlistCount playlist(s)"),
-        Triple(LibraryCategory.ALL_VIDEOS, Icons.Rounded.Movie, Color(0xFF60A5FA) to "$totalCount files"),
-        Triple(LibraryCategory.TOP_RATED, Icons.Rounded.ThumbUp, Color(0xFFFBBF24) to "$topRatedCount rated"),
-        Triple(LibraryCategory.LOW_RATED, Icons.Rounded.ThumbDown, Color(0xFF94A3B8) to "$lowRatedCount rated"),
-        Triple(LibraryCategory.RECENTLY_PLAYED, Icons.Rounded.History, Color(0xFF34D399) to "$recentCount played"),
-        Triple(LibraryCategory.RECENTLY_ADDED, Icons.Rounded.LibraryAdd, Color(0xFF818CF8) to "Newest"),
-        Triple(LibraryCategory.MOST_PLAYED, Icons.Rounded.LocalFireDepartment, Color(0xFFF472B6) to "Top watched"),
-        Triple(LibraryCategory.BOOKMARKS, Icons.Rounded.Bookmark, Color(0xFFFBBF24) to "${bookmarks.size} saved"),
-        Triple(LibraryCategory.LONG_VIDEOS, Icons.Rounded.Timer, Color(0xFFA78BFA) to "$longCount clips"),
-        Triple(LibraryCategory.PRIVATE_VAULT, Icons.Rounded.Lock, Color(0xFF2DD4BF) to "$vaultCount locked"),
-        Triple(LibraryCategory.TRASH_BIN, Icons.Rounded.DeleteOutline, Color(0xFFFF6B6B) to "$trashCount in trash")
-    )
+    val entries = remember(folderCount, playlistCount, totalCount, topRatedCount, lowRatedCount, recentCount, bookmarks.size, longCount, vaultCount, trashCount) {
+        listOf(
+            Triple(LibraryCategory.FOLDERS, Icons.Rounded.Folder, Color(0xFF4F8CFF) to "$folderCount root(s)"),
+            Triple(LibraryCategory.PLAYLISTS, Icons.Rounded.PlaylistPlay, Color(0xFF38BDF8) to "$playlistCount playlist(s)"),
+            Triple(LibraryCategory.ALL_VIDEOS, Icons.Rounded.Movie, Color(0xFF60A5FA) to "$totalCount files"),
+            Triple(LibraryCategory.TOP_RATED, Icons.Rounded.ThumbUp, Color(0xFFFBBF24) to "$topRatedCount rated"),
+            Triple(LibraryCategory.LOW_RATED, Icons.Rounded.ThumbDown, Color(0xFF94A3B8) to "$lowRatedCount rated"),
+            Triple(LibraryCategory.RECENTLY_PLAYED, Icons.Rounded.History, Color(0xFF34D399) to "$recentCount played"),
+            Triple(LibraryCategory.RECENTLY_ADDED, Icons.Rounded.LibraryAdd, Color(0xFF818CF8) to "Newest"),
+            Triple(LibraryCategory.MOST_PLAYED, Icons.Rounded.LocalFireDepartment, Color(0xFFF472B6) to "Top watched"),
+            Triple(LibraryCategory.BOOKMARKS, Icons.Rounded.Bookmark, Color(0xFFFBBF24) to "${bookmarks.size} saved"),
+            Triple(LibraryCategory.LONG_VIDEOS, Icons.Rounded.Timer, Color(0xFFA78BFA) to "$longCount clips"),
+            Triple(LibraryCategory.PRIVATE_VAULT, Icons.Rounded.Lock, Color(0xFF2DD4BF) to "$vaultCount locked"),
+            Triple(LibraryCategory.TRASH_BIN, Icons.Rounded.DeleteOutline, Color(0xFFFF6B6B) to "$trashCount in trash")
+        )
+    }
 
     LazyColumn(
         modifier = modifier
@@ -113,34 +116,42 @@ fun LibraryHomeView(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val sx = down.position.x; val sy = down.position.y
-                    var mode = 0; var prog = 0f; var lastVel = 0f
-                    while (true) {
-                        val ev = awaitPointerEvent(PointerEventPass.Final)
-                        if (ev.changes.none { it.pressed }) { if (mode == 2 || mode == 3) ev.changes.forEach { it.consume() }; break }
-                        val ch = ev.changes.first()
-                        val dx = ch.position.x - sx; val dy = ch.position.y - sy
-                        if (mode == 0) {
-                            if (abs(dy) > slop && abs(dy) >= abs(dx) * 0.95f) mode = 1
-                            else if (dx < -slop && abs(dx) > abs(dy) * 1.2f && latestCanEnter) mode = 2
-                            else if (dx > slop && abs(dx) > abs(dy) * 1.2f) mode = 3
+                    var mode = 0; var prog = 0f; var lastVel = 0f; var completed = false
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            if (ev.changes.none { it.pressed }) {
+                                if (mode == 2 || mode == 3) ev.changes.forEach { it.consume() }
+                                completed = true
+                                break
+                            }
+                            val ch = ev.changes.first()
+                            if (mode == 0 && ch.isConsumed) continue
+                            val dx = ch.position.x - sx; val dy = ch.position.y - sy
+                            if (mode == 0) {
+                                if (abs(dy) > slop && abs(dy) >= abs(dx) * 0.95f) mode = 1
+                                else if (dx < -slop && abs(dx) > abs(dy) * 1.2f && latestCanEnter) mode = 2
+                                else if (dx > slop && abs(dx) > abs(dy) * 1.2f) mode = 3
+                            }
+                            if (mode == 2) {
+                                ch.consume(); lastVel = -ch.positionChange().x
+                                prog = (-dx / (size.width * 0.42f).coerceAtLeast(160f)).coerceIn(0f, 1f)
+                                latestEnterProg(prog)
+                            } else if (mode == 3) {
+                                ch.consume(); lastVel = ch.positionChange().x
+                                prog = (dx / (size.width * 0.42f).coerceAtLeast(160f)).coerceIn(0f, 1f)
+                            }
                         }
-                        if (mode == 2) {
-                            ch.consume(); lastVel = -ch.positionChange().x
-                            prog = (-dx / (size.width * 0.42f).coerceAtLeast(160f)).coerceIn(0f, 1f)
-                            latestEnterProg(prog)
-                        } else if (mode == 3) {
-                            ch.consume(); lastVel = ch.positionChange().x
-                            prog = (dx / (size.width * 0.42f).coerceAtLeast(160f)).coerceIn(0f, 1f)
-                        }
+                    } finally {
+                        if (mode == 2) latestEnterEnd(completed && (prog > 0.24f || lastVel > 15f))
+                        if (mode == 3 && completed && (prog > 0.25f || lastVel > 15f)) latestRightFolders()
                     }
-                    if (mode == 2) latestEnterEnd(prog > 0.24f || lastVel > 15f)
-                    if (mode == 3 && (prog > 0.25f || lastVel > 15f)) latestRightFolders()
                 }
             },
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 156.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        item(key = "yt_stream_entry") {
+        item(key = "yt_stream_entry", contentType = "shortcut") {
             Row(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface)
                     .clickable(onClick = onOpenYouTubeStream).padding(horizontal = 14.dp, vertical = 12.dp),
@@ -157,7 +168,7 @@ fun LibraryHomeView(
             }
         }
 
-        item(key = "net_shares_entry") {
+        item(key = "net_shares_entry", contentType = "shortcut") {
             Row(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface)
                     .clickable(onClick = onOpenNetworkShares).padding(horizontal = 14.dp, vertical = 12.dp),
@@ -174,7 +185,7 @@ fun LibraryHomeView(
             }
         }
 
-        items(entries, key = { it.first.name }) { (cat, icon, style) ->
+        items(entries, key = { it.first.name }, contentType = { "category" }) { (cat, icon, style) ->
             Row(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(ReelColors.Surface)
                     .clickable { onSelectCategory(cat) }.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -196,11 +207,11 @@ fun LibraryHomeView(
         }
 
         if (bookmarks.isNotEmpty()) {
-            item(key = "bm_header") {
+            item(key = "bm_header", contentType = "header") {
                 Spacer(Modifier.height(8.dp))
                 Text("Saved Bookmarks", color = ReelColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
-            items(bookmarks.take(8), key = { "bm_${it.id}" }) { bm ->
+            items(bookmarks.take(8), key = { "bm_${it.id}" }, contentType = { "bookmark" }) { bm ->
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.SurfaceElevated)
                         .clickable { onOpenBookmark(bm) }.padding(horizontal = 12.dp, vertical = 8.dp),

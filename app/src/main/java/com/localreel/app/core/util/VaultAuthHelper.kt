@@ -22,13 +22,13 @@ object VaultAuthHelper {
         onError: (String) -> Unit
     ) {
         val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-        if (keyguard != null && !keyguard.isDeviceSecure) {
-            onSuccess()
+        if (keyguard == null || !keyguard.isDeviceSecure) {
+            onError("Set a device screen lock (PIN, pattern, or biometrics) in Android Settings to use Private Vault")
             return
         }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-            onSuccess()
+            onError("Private Vault lock requires Android 9 or newer")
             return
         }
 
@@ -39,7 +39,7 @@ object VaultAuthHelper {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             builder.setAllowedAuthenticators(
-                BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.BIOMETRIC_STRONG or
                     BiometricManager.Authenticators.DEVICE_CREDENTIAL
             )
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -57,6 +57,7 @@ object VaultAuthHelper {
                 executor,
                 object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
+                        VaultCrypto.isVaultUnlocked = true
                         onSuccess()
                     }
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {

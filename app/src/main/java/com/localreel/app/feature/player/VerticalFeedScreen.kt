@@ -101,14 +101,27 @@ fun VerticalFeedScreen(
         activeVideo?.let { app.playbackRules.resolveEffective(it.path, request.sourceCategory, globalStartBegin, request.sourcePlaylistId) }
     }
     val positionState = remember(activeStableKey) { mutableLongStateOf(0L) }; var positionMs by positionState; var durationMs by remember(activeStableKey) { mutableLongStateOf(activeVideo?.durationMs ?: 0L) }
+    var lastFineSeekUptimeMs by remember { mutableLongStateOf(0L) }
     DisposableEffect(app.castController, activeVideo?.path) {
-        app.castController.ensureInitialized()
-        app.castController.onCastConnected = { playerPool.pauseAll(); activeVideo?.let { v -> app.castController.castVideo(v, positionState.longValue) } }
-        app.castController.onCastStopped = { lastPos -> activeVideo?.let { v -> playerPool.seekPrecision(v.path, lastPos, exactFrame = false); positionMs = lastPos }; vm.update { it.copy(isPaused = false) } }
-        app.castController.onCastTrackEnded = { if (currentIndex + 1 in queue.indices) scope.launch { pagerState.animateScrollToPage(currentIndex + 1) } }
-        onDispose { }
+        if (!request.fromVault) {
+            app.castController.ensureInitialized()
+            app.castController.onCastConnected = { playerPool.pauseAll(); activeVideo?.let { v -> app.castController.castVideo(v, positionState.longValue) } }
+            app.castController.onCastStopped = { lastPos -> activeVideo?.let { v -> playerPool.seekPrecision(v.path, lastPos, exactFrame = false); positionMs = lastPos }; vm.update { it.copy(isPaused = false) } }
+            app.castController.onCastTrackEnded = { if (currentIndex + 1 in queue.indices) scope.launch { pagerState.animateScrollToPage(currentIndex + 1) } }
+        }
+        onDispose {
+            app.castController.onCastConnected = null
+            app.castController.onCastStopped = null
+            app.castController.onCastTrackEnded = null
+        }
     }
-    LaunchedEffect(activeVideo?.path, castState.isCastingActive) { if (castState.isCastingActive) activeVideo?.let { app.castController.castVideo(it, 0L) } }
+    LaunchedEffect(activeVideo?.path, castState.isCastingActive) {
+        if (castState.isCastingActive && !request.fromVault) {
+            activeVideo?.let { v ->
+                if (castState.castingPath != v.path) app.castController.castVideo(v, 0L)
+            }
+        }
+    }
 
     val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val path = activeVideo?.path
@@ -192,14 +205,22 @@ fun VerticalFeedScreen(
 
     val windowPaths = remember(currentIndex, queue.size, activeVideo?.path, ui.poolEpoch) { buildWindowPaths(queue, currentIndex) }
     val modalPaused = ui.deleteTarget != null
-    LaunchedEffect(windowPaths, activeVideo?.path, currentIndex, ui.isPaused, modalPaused, backgroundPlay, loopEnabled, ui.effectiveSpeed, ui.isMuted, effectiveDsp, preferSw, libassEnabled, ui.videoWidth, ui.videoHeight, ui.poolEpoch, waitingExternalSkip) {
+    val shouldPlayPhone = !ui.isPaused && !modalPaused && !castState.isCastingActive
+    LaunchedEffect(backgroundPlay, activeVideo?.path) {
+        if (backgroundPlay) BackgroundPlaybackService.startOrUpdate(context) else BackgroundPlaybackService.stop(context)
+    }
+    LaunchedEffect(shouldPlayPhone, activeVideo?.path, ui.videoWidth, ui.videoHeight) {
+        onUpdatePipState(shouldPlayPhone && activeVideo != null, ui.videoWidth, ui.videoHeight)
+    }
+    LaunchedEffect(windowPaths, activeVideo?.path, currentIndex, shouldPlayPhone, loopEnabled, ui.effectiveSpeed, ui.isMuted, preferSw, libassEnabled, ui.poolEpoch, waitingExternalSkip) {
         if (waitingExternalSkip) return@LaunchedEffect
         app.activePlaybackSpeed = ui.effectiveSpeed
-        app.updateActiveSession(request.copy(videos = queue.toList().toImmutableList(), startIndex = currentIndex), activeVideo, !ui.isPaused)
-        onUpdatePipState(!ui.isPaused && !modalPaused && activeVideo != null, ui.videoWidth, ui.videoHeight)
-        if (backgroundPlay) BackgroundPlaybackService.startOrUpdate(context) else BackgroundPlaybackService.stop(context)
-        if (!ui.isPaused) pendingStepPosMs = null
-        playerPool.syncWindow(windowPaths, activeVideo?.path, !ui.isPaused && !modalPaused, loopEnabled, ui.effectiveSpeed, ui.isMuted, effectiveDsp, preferSw, useLibass = libassEnabled)
+        app.updateActiveSession(request.copy(videos = queue.toList().toImmutableList(), startIndex = currentIndex), activeVideo, shouldPlayPhone)
+        if (shouldPlayPhone) pendingStepPosMs = null
+        playerPool.syncWindow(windowPaths, activeVideo?.path, shouldPlayPhone, loopEnabled, ui.effectiveSpeed, ui.isMuted, effectiveDsp, preferSw, useLibass = libassEnabled)
+    }
+    LaunchedEffect(effectiveDsp) {
+        playerPool.applyActiveDsp(effectiveDsp)
     }
 
     if (queue.isEmpty()) { LaunchedEffect(Unit) { onClose() }; return }
@@ -210,7 +231,18 @@ fun VerticalFeedScreen(
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         VerticalPager(
             state = pagerState, userScrollEnabled = !ui.isTouchLocked && !isInPipMode,
-            beyondViewportPageCount = 1, key = { idx -> queue.getOrNull(idx)?.path?.let { vm.stableKeyFor(it) } ?: idx }, modifier = Modifier.fillMaxSize()
+            beyondViewportPageCount = 1,
+            key = { idx ->
+                val p = queue.getOrNull(idx)?.path
+                if (p == null) idx
+                else {
+                    var occ = 0
+                    for (i in 0 until idx) if (queue[i].path == p) occ++
+                    val baseKey = vm.stableKeyFor(p)
+                    if (occ == 0) baseKey else "$baseKey#$occ"
+                }
+            },
+            modifier = Modifier.fillMaxSize()
         ) { page ->
             val item = queue.getOrNull(page) ?: return@VerticalPager
             Box(modifier = Modifier.fillMaxSize().reelPagerTransform { (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction }) {
@@ -232,14 +264,17 @@ fun VerticalFeedScreen(
                 onHoldSpeedEnd = { vm.update { it.copy(holdSpeed = null) }; playerPool.setSpeedImmediate(item.path, ui.playbackSpeed) },
                 onEdgeStart = { k -> vm.update { it.copy(edgeHudKind = k, edgeHudValue = readEdgeInitialLevel(context, audioManager, k)) } },
                 onEdgeDelta = { k, d ->
-                    val (nb, nbBoost) = applyEdgeLevelWithBoost(context, audioManager, k, ui.edgeHudValue, dspSettings.volumeBoost, d)
+                    val curLevel = vm.state.value.edgeHudValue
+                    val curBoost = prefs.dspSettings.value.volumeBoost
+                    val (nb, nbBoost) = applyEdgeLevelWithBoost(context, audioManager, k, curLevel, curBoost, d)
                     vm.update { it.copy(edgeHudValue = nb) }
-                    if (k == EdgeAdjustKind.VOLUME && nbBoost != dspSettings.volumeBoost) prefs.updateDsp { it.copy(volumeBoost = nbBoost) }
+                    if (k == EdgeAdjustKind.VOLUME && nbBoost != curBoost) prefs.updateDsp { it.copy(volumeBoost = nbBoost) }
                 },
                 onEdgeEnd = { vm.update { it.copy(edgeHudKind = null) } },
                 onSubtitleCue = { cue -> if (page == currentIndex) vm.update { it.copy(subtitleText = cue) } },
                 onVideoDimensions = { w, h -> if (page == currentIndex) vm.update { it.copy(videoWidth = w, videoHeight = h) } },
-                assHandler = playerPool.getAssHandler(item.path), videoWidth = ui.videoWidth, videoHeight = ui.videoHeight
+                assHandler = playerPool.getAssHandler(item.path), videoWidth = ui.videoWidth, videoHeight = ui.videoHeight,
+                isActivePage = (page == currentIndex)
             )
             }
         }
@@ -265,33 +300,44 @@ fun VerticalFeedScreen(
                         onToggleMirror = { vm.update { it.copy(mirrored = !it.mirrored) } }, onCycleAbRepeat = { vm.cycleAbRepeat(positionMs) },
                         onOpenSleepTimer = { vm.update { it.copy(activeModal = FeedModal.SLEEP) } }, onOpenBookmarks = { vm.update { it.copy(activeModal = FeedModal.BOOKMARKS) } },
                         onOpenChapters = { vm.update { it.copy(activeModal = FeedModal.CHAPTERS) } }, onOpenTrimExport = { vm.update { it.copy(activeModal = FeedModal.TRIM) } },
-                        onScreenshot = { scope.launch { MediaExportEngine.captureFramePng(context, current.path, positionMs).onSuccess { snackbarHost.showSnackbar("Saved PNG: ${it.name}") }.onFailure { snackbarHost.showSnackbar(it.message ?: "Capture failed") } } },
+                        onScreenshot = { captureActiveScreenshot() },
                         onToggleDecoder = { prefs.setPreferSoftwareDecoder(!preferSw) },
                         onHideUi = { vm.update { it.copy(uiHidden = true) } }, onLockTouch = { vm.update { it.copy(isTouchLocked = true) } },
                         onRotateScreen = { vm.update { it.copy(orientationMode = if (isLandscapeNow) OrientationMode.PORTRAIT else OrientationMode.LANDSCAPE) } },
                         onToggleLockRotation = { vm.update { it.copy(orientationMode = if (it.orientationMode == OrientationMode.LOCKED) OrientationMode.AUTO else OrientationMode.LOCKED) } },
                         onCycleAspect = { prefs.setAspectMode(AspectMode.entries[(aspectMode.ordinal + 1) % AspectMode.entries.size]) },
                         onTogglePlayPause = { vm.togglePlayPause(); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
-                        onStepFrame = { d -> positionMs = playerPool.stepFrames(current.path, d); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+                        onStepFrame = { d -> stepActiveFrame(d); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                         onPrevNext = { d -> val t = (currentIndex + d).coerceIn(0, queue.lastIndex); if (t != currentIndex) scope.launch { pagerState.animateScrollToPage(t) } },
                         onLockInVault = { scope.launch { playerPool.evict(current.path); if (app.trashVault.lockInVault(listOf(current.path)) > 0) { queue.removeAt(currentIndex); vm.bumpPool(); if (queue.isEmpty()) onClose() else snackbarHost.showSnackbar("Encrypted in Private Vault") } } },
                         onRename = { vm.update { it.copy(renameTarget = current) } }, onDelete = { vm.update { it.copy(deleteTarget = current) } },
                         onOpenRule = { vm.update { it.copy(activeModal = FeedModal.RULE) } }, onAddToPlaylist = { vm.update { it.copy(activeModal = FeedModal.PLAYLIST) } },
                         onOpenTracks = { vm.update { it.copy(activeModal = FeedModal.TRACKS) } },
                         onRateVideo = { stars -> vm.updateRatingInQueue(current.path, stars); scope.launch { repository.setRating(current.path, stars) }; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
-                        onOpenInfo = { vm.update { it.copy(activeModal = FeedModal.INFO) } }, onShare = { StorageAccess.shareFile(context, current.path) },
+                        onOpenInfo = { vm.update { it.copy(activeModal = FeedModal.INFO) } }, onShare = { if (!request.fromVault) StorageAccess.shareFile(context, current.path) },
                         onOpenLyrics = { vm.update { it.copy(activeModal = FeedModal.LYRICS) } }, onToggleStatsHud = { vm.update { it.copy(showStatsHud = !it.showStatsHud) } }, onToggleFrameTools = { vm.update { it.copy(showFrameTools = !it.showFrameTools) } }, onCaptureScreenshot = { captureActiveScreenshot() },
                         onScrubStart = { f -> vm.update { it.copy(scrubbingPosMs = (f * durationMs.coerceAtLeast(1L)).toLong()) } },
-                        onScrubMove = { f -> val p = (f * durationMs.coerceAtLeast(1L)).toLong(); vm.update { it.copy(scrubbingPosMs = p) }; playerPool.seekPrecision(current.path, p, exactFrame = ui.scrubFineMode) },
+                        onScrubMove = { f ->
+                            val p = (f * durationMs.coerceAtLeast(1L)).toLong()
+                            vm.update { it.copy(scrubbingPosMs = p) }
+                            val fine = vm.state.value.scrubFineMode
+                            val now = android.os.SystemClock.uptimeMillis()
+                            if (!fine || now - lastFineSeekUptimeMs >= 75L) {
+                                lastFineSeekUptimeMs = now
+                                playerPool.seekPrecision(current.path, p, exactFrame = fine)
+                            }
+                        },
                         onScrubFineModeChanged = { fine -> vm.update { it.copy(scrubFineMode = fine) }; if (fine) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                         onScrubEnd = { vm.state.value.scrubbingPosMs?.let { t -> playerPool.seekPrecision(current.path, t, true); positionMs = t }; vm.update { it.copy(scrubbingPosMs = null, scrubFineMode = false) } },
                         castButton = {
                             // Hard-unmount AndroidView (MediaRouteButton) immediately on Hide UI / Lock;
                             // AnimatedVisibility would let it linger over the QuickChips row.
-                            if (!ui.uiHidden && !ui.isTouchLocked) {
+                            if (!ui.uiHidden && !ui.isTouchLocked && !request.fromVault) {
                                 com.localreel.app.feature.cast.CastRouteActionButton()
                             }
-                        }
+                        },
+                        showStatsHud = ui.showStatsHud,
+                        showFrameTools = ui.showFrameTools
                     )
                 }
             }

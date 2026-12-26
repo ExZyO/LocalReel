@@ -11,14 +11,28 @@ import android.os.Build
 import android.os.Environment
 import com.localreel.app.core.util.Formatters
 import com.localreel.app.core.util.StorageAccess
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
+import kotlin.coroutines.coroutineContext
 
 object MediaExportEngine {
+
+    private val MP4_SAFE_MIMES = setOf(
+        "video/avc", "video/hevc", "video/mp4v-es", "video/3gpp",
+        "audio/mp4a-latm", "audio/mpeg", "audio/3gpp", "audio/amr-wb", "audio/ac3", "audio/eac3"
+    )
+
+    fun isLocalExportSupported(path: String): Boolean =
+        !StorageAccess.isVaultPath(path) &&
+            !path.startsWith("yt://") && !path.startsWith("yta://") &&
+            !path.startsWith("net://") && !path.startsWith("content://") &&
+            !path.startsWith("http://") && !path.startsWith("https://")
 
     suspend fun captureFramePng(
         context: Context,
@@ -27,15 +41,22 @@ object MediaExportEngine {
         directBitmap: Bitmap? = null
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val bmp = directBitmap ?: extractFrame(videoPath, positionMs, 0, 0)
+            if (directBitmap == null) require(isLocalExportSupported(videoPath)) { "Frame export requires a local unencrypted video" }
+            val bmp = directBitmap ?: extractFrame(videoPath, positionMs, 1920, 1920)
                 ?: error("Could not grab video frame")
             val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "LocalReel").apply { mkdirs() }
             val base = Formatters.stripExtension(File(videoPath).name).take(32)
             val outFile = File(dir, "${base}_${positionMs / 1000}s_${System.currentTimeMillis() % 10000}.png")
-            FileOutputStream(outFile).use { fos ->
-                check(bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)) { "PNG write failed" }
+            try {
+                FileOutputStream(outFile).use { fos ->
+                    check(bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)) { "PNG write failed" }
+                }
+            } catch (t: Throwable) {
+                runCatching { outFile.delete() }
+                throw t
+            } finally {
+                if (directBitmap == null) bmp.recycle()
             }
-            if (directBitmap == null) bmp.recycle()
             StorageAccess.syncMediaStore(context, listOf(outFile.absolutePath))
             outFile
         }
@@ -49,6 +70,7 @@ object MediaExportEngine {
         onProgress: (Float) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            require(isLocalExportSupported(videoPath)) { "Lossless MP4 trimming is only available for local unencrypted videos" }
             require(endMs > startMs + 300L) { "Clip must be at least 0.3s long" }
             val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "LocalReel").apply { mkdirs() }
             val base = Formatters.stripExtension(File(videoPath).name).take(32)
@@ -68,19 +90,20 @@ object MediaExportEngine {
                 if (rotation in setOf(0, 90, 180, 270)) muxer.setOrientationHint(rotation)
 
                 val trackMap = HashMap<Int, Int>()
-                var maxBufSize = 256 * 1024
+                var maxBufSize = 1024 * 1024
                 for (i in 0 until extractor.trackCount) {
                     val fmt = extractor.getTrackFormat(i)
-                    val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
-                    if (mime.startsWith("video/") || mime.startsWith("audio/")) {
+                    val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty().lowercase()
+                    if (mime in MP4_SAFE_MIMES) {
+                        val dstTrack = runCatching { muxer.addTrack(fmt) }.getOrNull() ?: continue
                         extractor.selectTrack(i)
-                        trackMap[i] = muxer.addTrack(fmt)
+                        trackMap[i] = dstTrack
                         if (fmt.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
                             maxBufSize = maxOf(maxBufSize, fmt.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
                         }
                     }
                 }
-                require(trackMap.isNotEmpty()) { "No muxable video/audio tracks found" }
+                require(trackMap.isNotEmpty()) { "This video codec cannot be losslessly trimmed into MP4" }
 
                 muxer.start()
                 val startUs = startMs * 1000L
@@ -88,31 +111,57 @@ object MediaExportEngine {
                 val spanUs = (endUs - startUs).coerceAtLeast(1L)
                 extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
 
-                val buffer = ByteBuffer.allocate(maxBufSize.coerceAtMost(4 * 1024 * 1024))
+                var buffer = ByteBuffer.allocate(maxBufSize.coerceIn(1024 * 1024, 4 * 1024 * 1024))
                 val info = MediaCodec.BufferInfo()
-                var baseTimeUs = -1L
+                val trackBaseUs = HashMap<Int, Long>()
+                val trackLastPtsUs = HashMap<Int, Long>()
+                val finishedTracks = HashSet<Int>()
+                var lastPct = -1
 
-                while (true) {
+                while (finishedTracks.size < trackMap.size) {
+                    coroutineContext.ensureActive()
                     info.offset = 0
-                    info.size = extractor.readSampleData(buffer, 0)
-                    if (info.size < 0) break
-                    val sampleTimeUs = extractor.sampleTime
-                    if (sampleTimeUs < 0L) { extractor.advance(); continue }
-                    if (sampleTimeUs > endUs) break
-                    val srcTrack = extractor.sampleTrackIndex
-                    val dstTrack = trackMap[srcTrack]
-                    if (dstTrack != null) {
-                        if (baseTimeUs < 0L) baseTimeUs = sampleTimeUs
-                        info.presentationTimeUs = (sampleTimeUs - baseTimeUs).coerceAtLeast(0L)
-                        info.flags = if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-                        muxer.writeSampleData(dstTrack, buffer, info)
-                        onProgress(((sampleTimeUs - startUs).toFloat() / spanUs.toFloat()).coerceIn(0f, 1f))
+                    val size = try {
+                        extractor.readSampleData(buffer, 0)
+                    } catch (_: IllegalArgumentException) {
+                        if (buffer.capacity() < 4 * 1024 * 1024) {
+                            buffer = ByteBuffer.allocate(4 * 1024 * 1024)
+                            extractor.readSampleData(buffer, 0)
+                        } else throw IllegalArgumentException("Frame exceeds 4 MB trim buffer")
                     }
-                    extractor.advance()
+                    if (size < 0) break
+                    val sampleTimeUs = extractor.sampleTime
+                    val srcTrack = extractor.sampleTrackIndex
+                    if (sampleTimeUs < 0L || srcTrack !in trackMap) {
+                        if (!extractor.advance()) break
+                        continue
+                    }
+                    if (sampleTimeUs > endUs) {
+                        finishedTracks += srcTrack
+                        if (!extractor.advance()) break
+                        continue
+                    }
+                    val dstTrack = trackMap.getValue(srcTrack)
+                    val baseUs = trackBaseUs.getOrPut(srcTrack) { sampleTimeUs }
+                    val rawPts = (sampleTimeUs - baseUs).coerceAtLeast(0L)
+                    val lastPts = trackLastPtsUs[srcTrack]
+                    val safePts = if (lastPts != null && rawPts < lastPts) lastPts else rawPts
+                    trackLastPtsUs[srcTrack] = safePts
+                    info.size = size
+                    info.presentationTimeUs = safePts
+                    info.flags = if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                    muxer.writeSampleData(dstTrack, buffer, info)
+                    val pct = (((sampleTimeUs - startUs) * 100L) / spanUs).toInt().coerceIn(0, 100)
+                    if (pct != lastPct) {
+                        lastPct = pct
+                        withContext(Dispatchers.Main) { onProgress(pct / 100f) }
+                    }
+                    if (!extractor.advance()) break
                 }
                 muxer.stop()
             } catch (t: Throwable) {
                 runCatching { outFile.delete() }
+                if (t is CancellationException) throw t
                 throw t
             } finally {
                 runCatching { muxer?.release() }
@@ -133,6 +182,7 @@ object MediaExportEngine {
         onProgress: (Float) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            require(isLocalExportSupported(videoPath)) { "GIF export is only available for local unencrypted videos" }
             val clampedEnd = minOf(endMs, startMs + 10_000L) // cap GIF length at 10s
             require(clampedEnd > startMs + 300L) { "GIF clip must be at least 0.3s" }
 
@@ -141,11 +191,13 @@ object MediaExportEngine {
             val base = Formatters.stripExtension(File(videoPath).name).take(28)
             val outFile = File(dir, "${base}_${System.currentTimeMillis() % 100000}.gif")
 
+            var first: Bitmap? = null
             try {
                 retriever.setDataSource(videoPath)
-                val first = getScaledFrame(retriever, startMs * 1000L, 360) ?: error("Unable to decode video frame")
-                val w = first.width
-                val h = first.height
+                val firstBmp = getScaledFrame(retriever, startMs * 1000L, 360) ?: error("Unable to decode video frame")
+                first = firstBmp
+                val w = firstBmp.width
+                val h = firstBmp.height
                 val stepMs = (1000L / fps.coerceIn(5, 15)).coerceAtLeast(66L)
                 val delayCentis = (stepMs / 10L).toInt().coerceAtLeast(6)
                 val totalFrames = (((clampedEnd - startMs) / stepMs).toInt() + 1).coerceAtLeast(1)
@@ -153,28 +205,31 @@ object MediaExportEngine {
                 BufferedOutputStream(FileOutputStream(outFile), 32 * 1024).use { bos ->
                     val encoder = GifEncoder(bos, w, h)
                     encoder.start()
-                    encoder.addFrame(first, delayCentis)
-                    first.recycle()
-                    onProgress(1f / totalFrames)
+                    encoder.addFrame(firstBmp, delayCentis)
+                    firstBmp.recycle(); first = null
+                    withContext(Dispatchers.Main) { onProgress(1f / totalFrames) }
 
                     var frameIdx = 1
                     var t = startMs + stepMs
                     while (t <= clampedEnd) {
+                        coroutineContext.ensureActive()
                         val bmp = getScaledFrame(retriever, t * 1000L, 360)
                         if (bmp != null) {
-                            encoder.addFrame(bmp, delayCentis)
-                            bmp.recycle()
+                            try { encoder.addFrame(bmp, delayCentis) } finally { bmp.recycle() }
                         }
                         frameIdx++
-                        onProgress((frameIdx.toFloat() / totalFrames.toFloat()).coerceIn(0f, 1f))
+                        val p = (frameIdx.toFloat() / totalFrames.toFloat()).coerceIn(0f, 1f)
+                        withContext(Dispatchers.Main) { onProgress(p) }
                         t += stepMs
                     }
                     encoder.finish()
                 }
             } catch (t: Throwable) {
                 runCatching { outFile.delete() }
+                if (t is CancellationException) throw t
                 throw t
             } finally {
+                runCatching { first?.recycle() }
                 runCatching { retriever.release() }
             }
             StorageAccess.syncMediaStore(context, listOf(outFile.absolutePath))

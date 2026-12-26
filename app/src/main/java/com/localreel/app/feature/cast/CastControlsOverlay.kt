@@ -33,6 +33,10 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -89,7 +93,6 @@ fun CastActiveOverlay(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(ReelColors.Surface)
-                .padding(20.dp)
                 .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -119,11 +122,17 @@ fun CastActiveOverlay(
             )
 
             val dur = state.durationMs.coerceAtLeast(1L)
-            val progress = (state.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+            var dragFrac by remember(state.castingPath) { mutableStateOf<Float?>(null) }
+            val progress = dragFrac ?: (state.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+            val displayPosMs = dragFrac?.let { (it * dur).toLong() } ?: state.positionMs
             Column(modifier = Modifier.fillMaxWidth()) {
                 Slider(
                     value = progress,
-                    onValueChange = { frac -> onSeekTo((frac * dur).toLong()) },
+                    onValueChange = { frac -> dragFrac = frac },
+                    onValueChangeFinished = {
+                        dragFrac?.let { onSeekTo((it * dur).toLong()) }
+                        dragFrac = null
+                    },
                     colors = SliderDefaults.colors(
                         thumbColor = ReelColors.Accent,
                         activeTrackColor = ReelColors.Accent,
@@ -131,7 +140,7 @@ fun CastActiveOverlay(
                     )
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(Formatters.formatDuration(state.positionMs).ifEmpty { "0:00" }, color = ReelColors.TextSecondary, fontSize = 11.5.sp)
+                    Text(Formatters.formatDuration(displayPosMs).ifEmpty { "0:00" }, color = ReelColors.TextSecondary, fontSize = 11.5.sp)
                     Text(Formatters.formatDuration(state.durationMs).ifEmpty { "--:--" }, color = ReelColors.TextSecondary, fontSize = 11.5.sp)
                 }
             }

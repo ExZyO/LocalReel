@@ -47,4 +47,18 @@ class PlaylistRepository(private val dao: PlaylistDao) {
 
     suspend fun removeVideo(playlistId: Long, path: String) = withContext(Dispatchers.IO) { dao.removeEntry(playlistId, path) }
     suspend fun remapVideoPath(oldPath: String, newPath: String) = withContext(Dispatchers.IO) { dao.remapVideoPath(oldPath, newPath) }
+    suspend fun remapFolderPrefix(oldDir: String, newDir: String) = withContext(Dispatchers.IO) {
+        val oldBase = oldDir.trimEnd('/')
+        val newBase = newDir.trimEnd('/')
+        val oldPrefix = "$oldBase/"
+        val entries = dao.getEntriesSnapshot()
+        for (entry in entries) {
+            if (entry.videoPath.startsWith(oldPrefix)) {
+                dao.remapVideoPath(entry.videoPath, newBase + entry.videoPath.removePrefix(oldBase))
+            }
+        }
+    }
+    suspend fun deleteByVideoPaths(paths: Collection<String>) = withContext(Dispatchers.IO) {
+        if (paths.isNotEmpty()) paths.chunked(450).forEach { dao.deleteByVideoPaths(it) }
+    }
 }

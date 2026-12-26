@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -28,6 +29,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,6 +71,23 @@ private val GitHubIcon: ImageVector by lazy {
     }.build()
 }
 
+private object SettingsUpdateCache {
+    const val TTL_MS = 5L * 60L * 1000L
+    var repo: String = ""
+    var fetchedAtMs: Long = 0L
+    var release: GitHubReleaseInfo? = null
+    var builds: List<GitHubRunInfo> = emptyList()
+}
+
+private fun normalizeRepoSlug(raw: String): String {
+    val cleaned = raw.trim()
+        .removePrefix("https://github.com/")
+        .removePrefix("http://github.com/")
+        .removePrefix("github.com/")
+        .trim('/')
+    return cleaned.ifBlank { "ExZyO/LocalReel" }
+}
+
 @Composable
 fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onManageFolders: () -> Unit, onRescan: () -> Unit, onImportPoweramp: () -> Unit = {}, onNotify: (String) -> Unit = {}, modifier: Modifier = Modifier, onTrashFiles: suspend (List<String>) -> Int = { 0 }) {
     val context = LocalContext.current
@@ -88,25 +107,49 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
     val respectNomedia by prefs.respectNomedia.collectAsStateWithLifecycle()
     val rootFolders by prefs.rootFolders.collectAsStateWithLifecycle()
     var showStorageInsights by remember { mutableStateOf(false) }
+    var confirmClearRules by remember { mutableStateOf(false) }
+    var exportingBackup by remember { mutableStateOf(false) }
 
     var repoDraft by remember(repoSlug) { mutableStateOf(repoSlug) }
     var checking by remember { mutableStateOf(false) }
-    var releaseInfo by remember { mutableStateOf<GitHubReleaseInfo?>(null) }
-    var builds by remember { mutableStateOf<List<GitHubRunInfo>>(emptyList()) }
+    var releaseInfo by remember { mutableStateOf(SettingsUpdateCache.release) }
+    var builds by remember { mutableStateOf(SettingsUpdateCache.builds) }
     var statusText by remember { mutableStateOf<String?>(null) }
     var downloadProgress by remember { mutableFloatStateOf(-1f) }
 
-    fun refreshGitHub() {
+    fun refreshGitHub(force: Boolean = true) {
         scope.launch {
-            checking = true; statusText = null; prefs.setGithubRepo(repoDraft)
-            val targetRepo = repoDraft.trim().ifBlank { "ExZyO/LocalReel" }
-            UpdateManager.fetchLatestRelease(targetRepo).onSuccess { releaseInfo = it }.onFailure { statusText = "Release check: ${it.message}" }
-            UpdateManager.fetchRecentBuilds(targetRepo).onSuccess { builds = it }.onFailure { if (statusText == null) statusText = "Build check: ${it.message}" }
+            val targetRepo = normalizeRepoSlug(repoDraft)
+            val now = System.currentTimeMillis()
+            if (!force && SettingsUpdateCache.repo == targetRepo &&
+                SettingsUpdateCache.fetchedAtMs > 0L &&
+                now - SettingsUpdateCache.fetchedAtMs < SettingsUpdateCache.TTL_MS
+            ) {
+                releaseInfo = SettingsUpdateCache.release
+                builds = SettingsUpdateCache.builds
+                return@launch
+            }
+            checking = true; statusText = null; prefs.setGithubRepo(targetRepo)
+            var relResult: GitHubReleaseInfo? = releaseInfo
+            var buildsResult: List<GitHubRunInfo> = builds
+            var anySuccess = false
+            UpdateManager.fetchLatestRelease(targetRepo)
+                .onSuccess { relResult = it; releaseInfo = it; anySuccess = true }
+                .onFailure { statusText = "Release check: ${it.message}" }
+            UpdateManager.fetchRecentBuilds(targetRepo)
+                .onSuccess { buildsResult = it; builds = it; anySuccess = true }
+                .onFailure { if (statusText == null) statusText = "Build check: ${it.message}" }
+            if (anySuccess) {
+                SettingsUpdateCache.repo = targetRepo
+                SettingsUpdateCache.fetchedAtMs = System.currentTimeMillis()
+                SettingsUpdateCache.release = relResult
+                SettingsUpdateCache.builds = buildsResult
+            }
             checking = false
         }
     }
 
-    LaunchedEffect(Unit) { refreshGitHub() }
+    LaunchedEffect(Unit) { refreshGitHub(force = false) }
 
     Column(
         modifier = modifier.fillMaxSize().background(ReelColors.Background).verticalScroll(rememberScrollState())
@@ -116,7 +159,7 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
         Text("Settings & GitHub Updater", color = ReelColors.TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text("Installed version: v$installedVersion", color = ReelColors.TextSecondary, fontSize = 13.sp)
         Button(onClick = {
-            val repo = repoDraft.trim().trim('/')
+            val repo = normalizeRepoSlug(repoDraft)
             runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/$repo"))) }
         }, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated), modifier = Modifier.fillMaxWidth()) {
             Icon(GitHubIcon, contentDescription = "GitHub", tint = ReelColors.TextPrimary, modifier = Modifier.size(20.dp))
@@ -149,7 +192,7 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
                     },
                     color = if (hasUpdate) ReelColors.AccentGreen else ReelColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp
                 )
-                if (rel.body.isNotBlank()) ChangelogView(rawMarkdown = rel.body, maxHeight = 200.dp)
+                if (rel.body.isNotBlank()) ChangelogView(rawMarkdown = rel.body, scrollable = false)
                 if (downloadProgress >= 0f) {
                     LinearProgressIndicator(progress = { downloadProgress }, modifier = Modifier.fillMaxWidth(), color = ReelColors.AccentGreen)
                     Text("Downloading APK… ${(downloadProgress * 100).toInt()}%", color = ReelColors.TextSecondary, fontSize = 12.sp)
@@ -201,9 +244,9 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
             SettingSwitch("Always Start Videos from Beginning", "Start videos at 0:00 instead of resuming. Override per video, folder, playlist, or selected items.", startFromBeginning, prefs::setStartFromBeginning)
             if (customRuleCount > 0) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("$customRuleCount custom Start/End/Resume rule(s) active", color = ReelColors.Accent, fontSize = 12.sp)
+                    Text("$customRuleCount custom Start/End/Resume rule(s) active", color = ReelColors.Accent, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(end = 8.dp))
                     Button(
-                        onClick = { scope.launch { playbackRules.clearAll(); onNotify("Cleared all custom playback rules") } },
+                        onClick = { confirmClearRules = true },
                         colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)
                     ) { Text("Clear Rules", color = ReelColors.Danger, fontSize = 12.sp) }
                 }
@@ -234,22 +277,45 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
                     Text("Import File", color = ReelColors.Background, fontWeight = FontWeight.SemiBold)
                 }
                 Button(
+                    enabled = !exportingBackup,
                     onClick = {
                         scope.launch {
-                            val app = context.applicationContext as com.localreel.app.LocalReelApp
-                            val fullJson = com.localreel.app.core.util.FullBackupManager.exportFullBackupJson(prefs, app.database.videoDao(), app.database.bookmarkDao(), app.database.playbackRuleDao(), app.database.playlistDao())
-                            com.localreel.app.core.util.PowerampImporter.saveTextToDownloads(context, "LocalReel-full-backup.json", fullJson)
-                                .onSuccess { onNotify("Saved Downloads/LocalReel/${it.name}") }
-                                .onFailure { onNotify(it.message ?: "Export failed") }
+                            exportingBackup = true
+                            try {
+                                val app = context.applicationContext as com.localreel.app.LocalReelApp
+                                val res = runCatching {
+                                    val fullJson = com.localreel.app.core.util.FullBackupManager.exportFullBackupJson(prefs, app.database.videoDao(), app.database.bookmarkDao(), app.database.playbackRuleDao(), app.database.playlistDao())
+                                    com.localreel.app.core.util.PowerampImporter.saveTextToDownloads(context, "LocalReel-full-backup.json", fullJson).getOrThrow()
+                                }
+                                res.onSuccess { onNotify("Saved Downloads/LocalReel/${it.name}") }
+                                    .onFailure { onNotify(it.message ?: "Export failed") }
+                            } finally {
+                                exportingBackup = false
+                            }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)
-                ) { Text("Export Backup", color = ReelColors.TextPrimary) }
+                ) { Text(if (exportingBackup) "Exporting…" else "Export Backup", color = ReelColors.TextPrimary) }
             }
         }
     }
     if (showStorageInsights) {
         com.localreel.app.feature.browser.StorageInsightsSheet(rootFolders = rootFolders, showHidden = showHidden, respectNomedia = respectNomedia, onTrashPaths = onTrashFiles, onDismiss = { showStorageInsights = false })
+    }
+    if (confirmClearRules) {
+        AlertDialog(
+            onDismissRequest = { confirmClearRules = false },
+            containerColor = ReelColors.SurfaceElevated,
+            title = { Text("Clear all playback rules?", color = ReelColors.TextPrimary) },
+            text = { Text("Remove all $customRuleCount custom Start/End and Resume rules across videos, folders, and playlists?", color = ReelColors.TextSecondary) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClearRules = false
+                    scope.launch { playbackRules.clearAll(); onNotify("Cleared all custom playback rules") }
+                }) { Text("Clear All", color = ReelColors.Danger, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = { TextButton(onClick = { confirmClearRules = false }) { Text("Cancel", color = ReelColors.TextSecondary) } }
+        )
     }
 
 }

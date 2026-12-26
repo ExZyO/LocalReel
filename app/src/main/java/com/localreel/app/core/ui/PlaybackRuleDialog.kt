@@ -2,6 +2,8 @@ package com.localreel.app.core.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
@@ -33,6 +35,7 @@ data class PlaybackRuleTarget(
     val currentPositionMs: Long? = null
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlaybackRuleDialog(
     target: PlaybackRuleTarget,
@@ -43,7 +46,7 @@ fun PlaybackRuleDialog(
     var startMode by remember(target) { mutableIntStateOf(init?.startFromBeginning ?: PlaybackRuleEntity.INHERIT) }
     var startText by remember(target) { mutableStateOf(init?.clipStartMs?.takeIf { it >= 0L }?.let(::formatTimeInput) ?: "") }
     var endText by remember(target) { mutableStateOf(init?.clipEndMs?.takeIf { it > 0L }?.let(::formatTimeInput) ?: "") }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var errorMsg by remember(target) { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -57,10 +60,10 @@ fun PlaybackRuleDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Resume Behavior", color = ReelColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    FlatToggleChip("Inherit", startMode == PlaybackRuleEntity.INHERIT, Modifier.weight(1f)) { startMode = PlaybackRuleEntity.INHERIT }
-                    FlatToggleChip("Beginning", startMode == PlaybackRuleEntity.FROM_BEGINNING, Modifier.weight(1f)) { startMode = PlaybackRuleEntity.FROM_BEGINNING }
-                    FlatToggleChip("Resume", startMode == PlaybackRuleEntity.RESUME, Modifier.weight(1f)) { startMode = PlaybackRuleEntity.RESUME }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    FlatToggleChip("Inherit", startMode == PlaybackRuleEntity.INHERIT) { startMode = PlaybackRuleEntity.INHERIT }
+                    FlatToggleChip("Beginning", startMode == PlaybackRuleEntity.FROM_BEGINNING) { startMode = PlaybackRuleEntity.FROM_BEGINNING }
+                    FlatToggleChip("Resume", startMode == PlaybackRuleEntity.RESUME) { startMode = PlaybackRuleEntity.RESUME }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -143,17 +146,18 @@ fun parseTimeInputMs(raw: String): Long? {
     val clean = raw.trim()
     if (clean.isEmpty()) return null
     val parts = clean.split(":")
+    val maxSeconds = 30.0 * 86_400.0
     return when (parts.size) {
-        1 -> parts[0].toDoubleOrNull()?.takeIf { it >= 0.0 }?.let { (it * 1000.0).toLong() }
+        1 -> parts[0].toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 && it <= maxSeconds }?.let { (it * 1000.0).toLong() }
         2 -> {
-            val m = parts[0].toLongOrNull()?.takeIf { it >= 0L } ?: return null
-            val s = parts[1].toDoubleOrNull()?.takeIf { it >= 0.0 && it < 60.0 } ?: return null
+            val m = parts[0].toLongOrNull()?.takeIf { it in 0L..100_000L } ?: return null
+            val s = parts[1].toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 && it < 60.0 } ?: return null
             ((m * 60.0 + s) * 1000.0).toLong()
         }
         3 -> {
-            val h = parts[0].toLongOrNull()?.takeIf { it >= 0L } ?: return null
+            val h = parts[0].toLongOrNull()?.takeIf { it in 0L..10_000L } ?: return null
             val m = parts[1].toLongOrNull()?.takeIf { it in 0L..59L } ?: return null
-            val s = parts[2].toDoubleOrNull()?.takeIf { it >= 0.0 && it < 60.0 } ?: return null
+            val s = parts[2].toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 && it < 60.0 } ?: return null
             ((h * 3600.0 + m * 60.0 + s) * 1000.0).toLong()
         }
         else -> null

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -58,6 +59,12 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -103,28 +110,29 @@ fun LiquidGlassNavBar(
     var dragVelocityStretch by remember { mutableFloatStateOf(0f) }
 
     val targetPos = if (isDragging) dragFraction else activeIdx.toFloat()
-    val animatedPos by animateFloatAsState(
+    val animatedPosState = animateFloatAsState(
         targetValue = targetPos,
         animationSpec = if (isDragging) spring(dampingRatio = 0.85f, stiffness = 1200f)
         else spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow),
         label = "glassLensPos"
     )
-    val lensScale by animateFloatAsState(
+    val lensScaleState = animateFloatAsState(
         targetValue = if (isDragging) 1.12f else 1.0f,
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "glassLensScale"
     )
-    val liquidStretch by animateFloatAsState(
-        targetValue = if (isDragging) dragVelocityStretch else (abs(animatedPos - targetPos) * 0.22f).coerceAtMost(0.18f),
+    val liquidStretchState = animateFloatAsState(
+        targetValue = if (isDragging) dragVelocityStretch else 0f,
         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
         label = "glassStretch"
     )
 
-    val hoveredIdx = animatedPos.roundToInt().coerceIn(0, NAV_TABS.lastIndex)
-    val glassShape = RoundedCornerShape(30.dp)
-    val lensShape = RoundedCornerShape(24.dp)
+    val hoveredIdx by remember { derivedStateOf { animatedPosState.value.roundToInt().coerceIn(0, NAV_TABS.lastIndex) } }
+    val glassShape = remember { RoundedCornerShape(30.dp) }
+    val lensShape = remember { RoundedCornerShape(24.dp) }
     val outerPadPx = with(density) { 5.dp.toPx() }
     val blurRadiusPx = with(density) { 14.dp.toPx() }
+    val cancelMarginPx = with(density) { 40.dp.toPx() }
     val innerWidthPx = (barWidthPx - outerPadPx * 2f).coerceAtLeast(1f)
     val slotWidthPx = innerWidthPx / NAV_TABS.size
     val slotWidthDp = with(density) { slotWidthPx.toDp() }
@@ -150,34 +158,47 @@ fun LiquidGlassNavBar(
                     var curPos = xToPos(lastX)
                     var lastHapticIdx = curPos.roundToInt().coerceIn(0, NAV_TABS.lastIndex)
                     var moved = false
+                    var cancelled = false
                     dragFraction = curPos
 
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull() ?: break
-                        if (!change.pressed) {
-                            change.consume()
-                            val finalIdx = xToPos(change.position.x).roundToInt().coerceIn(0, NAV_TABS.lastIndex)
-                            isDragging = false; dragVelocityStretch = 0f
-                            latestOnSelect(NAV_TABS[finalIdx].tab)
-                            break
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.isConsumed && !moved) {
+                                cancelled = true
+                                break
+                            }
+                            if (change.position.y < -cancelMarginPx || change.position.y > size.height + cancelMarginPx) {
+                                cancelled = true
+                            }
+                            if (!change.pressed) {
+                                if (!cancelled && !change.isConsumed) {
+                                    change.consume()
+                                    val finalIdx = xToPos(change.position.x).roundToInt().coerceIn(0, NAV_TABS.lastIndex)
+                                    isDragging = false; dragVelocityStretch = 0f
+                                    latestOnSelect(NAV_TABS[finalIdx].tab)
+                                }
+                                break
+                            }
+                            val dx = change.position.x - lastX
+                            if (!moved && !cancelled && abs(change.position.x - down.position.x) > 8f) {
+                                moved = true; isDragging = true
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            if (moved && !cancelled) {
+                                change.consume()
+                                curPos = xToPos(change.position.x)
+                                dragFraction = curPos
+                                dragVelocityStretch = (abs(dx) / 42f).coerceIn(0f, 0.22f)
+                                val idx = curPos.roundToInt().coerceIn(0, NAV_TABS.lastIndex)
+                                if (idx != lastHapticIdx) { lastHapticIdx = idx; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                            }
+                            lastX = change.position.x
                         }
-                        val dx = change.position.x - lastX
-                        if (!moved && abs(change.position.x - down.position.x) > 8f) {
-                            moved = true; isDragging = true
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }
-                        if (moved) {
-                            change.consume()
-                            curPos = xToPos(change.position.x)
-                            dragFraction = curPos
-                            dragVelocityStretch = (abs(dx) / 42f).coerceIn(0f, 0.22f)
-                            val idx = curPos.roundToInt().coerceIn(0, NAV_TABS.lastIndex)
-                            if (idx != lastHapticIdx) { lastHapticIdx = idx; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-                        }
-                        lastX = change.position.x
+                    } finally {
+                        isDragging = false; dragVelocityStretch = 0f
                     }
-                    isDragging = false; dragVelocityStretch = 0f
                 }
             }
     ) {
@@ -195,7 +216,7 @@ fun LiquidGlassNavBar(
             )
         }
 
-        // Specular liquid glass tint + radial caustic glow + rim border
+        // Specular liquid glass tint + radial caustic glow (draw phase) + rim border
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -205,25 +226,30 @@ fun LiquidGlassNavBar(
                         else listOf(Color(0xC21E273E), Color(0xD4101624), Color(0xDE0A0E18))
                     )
                 )
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(Color(if (isDragging) 0x448AB4FF else 0x267B9DFF), Color.Transparent),
-                        center = Offset((animatedPos + 0.5f) * slotWidthPx + outerPadPx, 30f),
-                        radius = (slotWidthPx * 1.35f).coerceAtLeast(120f)
+                .drawBehind {
+                    val glowX = (animatedPosState.value + 0.5f) * slotWidthPx + outerPadPx
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(if (isDragging) 0x448AB4FF else 0x267B9DFF), Color.Transparent),
+                            center = Offset(glowX, size.height / 2f),
+                            radius = (slotWidthPx * 1.35f).coerceAtLeast(120f)
+                        )
                     )
-                )
+                }
                 .border(1.dp, Brush.verticalGradient(listOf(Color(0x5EFFFFFF), Color(0x18FFFFFF), Color(0x2EFFFFFF))), glassShape)
                 .padding(5.dp)
         ) {
             // Sliding Refractive Glass Lens
             Box(
                 modifier = Modifier
-                    .offset { IntOffset((animatedPos * slotWidthPx).roundToInt(), 0) }
+                    .offset { IntOffset((animatedPosState.value * slotWidthPx).roundToInt(), 0) }
                     .width(slotWidthDp)
                     .fillMaxHeight()
                     .graphicsLayer {
-                        scaleX = lensScale * (1f + liquidStretch)
-                        scaleY = lensScale * (1f - liquidStretch * 0.45f)
+                        val ls = lensScaleState.value
+                        val st = liquidStretchState.value
+                        scaleX = ls * (1f + st)
+                        scaleY = ls * (1f - st * 0.45f)
                     }
                     .clip(lensShape)
                     .background(
@@ -248,7 +274,16 @@ fun LiquidGlassNavBar(
                         label = "tabScale_$idx"
                     )
                     Column(
-                        modifier = Modifier.weight(1f).fillMaxHeight().graphicsLayer { scaleX = iconScale; scaleY = iconScale },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .semantics {
+                                role = Role.Tab
+                                selected = spec.tab == activeTab
+                                contentDescription = spec.label
+                                onClick(label = spec.label) { latestOnSelect(spec.tab); true }
+                            }
+                            .graphicsLayer { scaleX = iconScale; scaleY = iconScale },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
                     ) {

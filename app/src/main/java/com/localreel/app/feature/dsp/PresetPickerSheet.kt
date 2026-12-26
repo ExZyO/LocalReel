@@ -27,10 +27,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,26 +80,29 @@ fun PresetPickerSheet(
     var query by remember { mutableStateOf("") }
     var sourceFilter by remember { mutableStateOf<SourceFilter?>(null) }
     var typeFilter by remember { mutableStateOf<TypeFilter?>(null) }
+    var pendingDeleteName by remember { mutableStateOf<String?>(null) }
 
+    val autoEqNames = remember { AutoEqDatabase.PROFILES.map { it.name }.toSet() }
     val allPresets = remember(userPresets) {
-        userPresets + EqPresets.BUILT_IN + AutoEqDatabase.PROFILES.map { it.copy(category = "AutoEQ") }
+        userPresets + EqPresets.BUILT_IN + AutoEqDatabase.PROFILES
     }
 
     val filtered = remember(allPresets, query, sourceFilter, typeFilter) {
         val q = query.trim().lowercase(Locale.ROOT)
         allPresets.filter { p ->
+            val isAutoEq = !p.isUser && p.name in autoEqNames
             val matchSource = when (sourceFilter) {
                 null -> true
                 SourceFilter.USER -> p.isUser
-                SourceFilter.BUILTIN -> !p.isUser && p.category != "AutoEQ"
-                SourceFilter.AUTOEQ -> p.category == "AutoEQ"
+                SourceFilter.BUILTIN -> !p.isUser && !isAutoEq
+                SourceFilter.AUTOEQ -> isAutoEq
             }
             val matchType = when (typeFilter) {
                 null -> true
                 TypeFilter.GRAPHIC -> !p.parametric
                 TypeFilter.PARAM -> p.parametric
             }
-            matchSource && matchType && (q.isEmpty() || p.name.lowercase(Locale.ROOT).contains(q))
+            matchSource && matchType && (q.isEmpty() || p.name.lowercase(Locale.ROOT).contains(q) || p.category.lowercase(Locale.ROOT).contains(q))
         }
     }
 
@@ -105,8 +110,8 @@ fun PresetPickerSheet(
 
     val grouped = remember(filtered) {
         val user = filtered.filter { it.isUser }
-        val builtIn = filtered.filter { !it.isUser && it.category != "AutoEQ" }
-        val autoEq = filtered.filter { !it.isUser && it.category == "AutoEQ" }
+        val builtIn = filtered.filter { !it.isUser && it.name !in autoEqNames }
+        val autoEq = filtered.filter { !it.isUser && it.name in autoEqNames }
         buildList {
             if (user.isNotEmpty()) add("User" to user)
             if (builtIn.isNotEmpty()) add("Built-in" to builtIn)
@@ -215,12 +220,20 @@ fun PresetPickerSheet(
             }
 
             // Grouped preset list with live curve previews
+            if (grouped.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("No presets match your search or filters.", color = Color(0xFF8F9CB5), fontSize = 13.5.sp)
+                }
+            } else {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 grouped.forEach { (sectionTitle, sectionItems) ->
-                    item(key = "hdr_$sectionTitle") {
+                    item(key = "hdr_$sectionTitle", contentType = "header") {
                         Text(
                             text = sectionTitle,
                             color = Color(0xFFB8C4DC),
@@ -229,7 +242,7 @@ fun PresetPickerSheet(
                             modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
                         )
                     }
-                    items(sectionItems, key = { "${it.isUser}_${it.category}_${it.name}" }) { preset ->
+                    items(sectionItems, key = { "${it.isUser}_${it.category}_${it.name}" }, contentType = { "preset" }) { preset ->
                         val curve = remember(preset) { EqCurveMath.evaluatePreset(preset) }
                         val bandCurves = remember(preset) { EqCurveMath.evaluatePresetBandCurves(preset) }
                         val selected = preset.name == activeName
@@ -270,7 +283,7 @@ fun PresetPickerSheet(
                                 }
                                 Text(
                                     text = if (preset.parametric) {
-                                        "Parametric • ${preset.parametricBands.size} bands"
+                                        "Parametric • ${preset.parametricBands.size} bands • ${preset.category}"
                                     } else {
                                         "Graphic • ${preset.category}"
                                     },
@@ -281,8 +294,8 @@ fun PresetPickerSheet(
                                 )
                             }
                             if (preset.isUser) {
-                                IconButton(onClick = { onDeleteUser(preset.name) }, modifier = Modifier.size(30.dp)) {
-                                    Icon(Icons.Rounded.DeleteOutline, "Delete preset", tint = ReelColors.Danger, modifier = Modifier.size(18.dp))
+                                IconButton(onClick = { pendingDeleteName = preset.name }, modifier = Modifier.size(48.dp)) {
+                                    Icon(Icons.Rounded.DeleteOutline, "Delete preset", tint = ReelColors.Danger, modifier = Modifier.size(19.dp))
                                 }
                             }
                             if (selected) {
@@ -292,7 +305,27 @@ fun PresetPickerSheet(
                     }
                 }
             }
+            }
         }
+    }
+
+    pendingDeleteName?.let { nameToDelete ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteName = null },
+            containerColor = SheetBg,
+            title = { Text("Delete Preset?", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = { Text("Delete saved preset \"$nameToDelete\"?", color = Color(0xFFB8C4DC)) },
+            confirmButton = {
+                TextButton(onClick = { onDeleteUser(nameToDelete); pendingDeleteName = null }) {
+                    Text("Delete", color = ReelColors.Danger, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteName = null }) {
+                    Text("Cancel", color = Color(0xFFCBD5E1))
+                }
+            }
+        )
     }
 }
 

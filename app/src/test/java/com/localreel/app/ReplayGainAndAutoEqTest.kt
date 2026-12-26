@@ -95,4 +95,23 @@ class ReplayGainAndAutoEqTest {
         assertTrue(xm5.preampDb < 0f)
         assertNull(AutoEqDatabase.matchForRoute(AudioRouteType.SPEAKER, "Phone Speaker"))
     }
+
+    @Test
+    fun parsesSlopeShelvesBwOctAndMatchesMultiModelBluetoothNames() {
+        val txt = """
+            Preamp: -4.2 dB
+            Filter: ON LSC 6 dB Fc 95 Hz Gain 3.5 dB Q 0.71
+            Filter 2: ON PK Fc 1500 Hz Gain -2.0 dB BW Oct 1.0
+        """.trimIndent()
+        val parsed = requireNotNull(AutoEqParser.parseParametricEqTxt("Oratory_Custom.txt", txt))
+        assertEquals(2, parsed.parametricBands.size)
+        assertEquals(0, parsed.parametricBands[0].type)
+        assertEquals(95f, parsed.parametricBands[0].frequency, 0.1f)
+        assertEquals(1.414f, parsed.parametricBands[1].q, 0.02f)
+
+        assertEquals("Sennheiser HD 650 / 6XX (AutoEQ)", AutoEqDatabase.matchForRoute(AudioRouteType.USB_DAC, "Sennheiser HD 650")?.name)
+        assertEquals("Sennheiser HD 650 / 6XX (AutoEQ)", AutoEqDatabase.matchForRoute(AudioRouteType.USB_DAC, "Massdrop HD 6XX")?.name)
+        assertEquals("Apple AirPods Pro 2 (AutoEQ)", AutoEqDatabase.matchForRoute(AudioRouteType.BLUETOOTH, "Alex's AirPods Pro")?.name)
+        assertEquals("Nothing Ear (2024) (AutoEQ)", AutoEqDatabase.matchForRoute(AudioRouteType.BLUETOOTH, "Nothing Ear")?.name)
+    }
 }

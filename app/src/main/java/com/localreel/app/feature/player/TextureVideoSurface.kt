@@ -4,12 +4,12 @@ import android.view.TextureView
 import android.view.ViewGroup
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -22,7 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlin.math.roundToInt
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
@@ -46,7 +49,8 @@ fun TextureVideoSurface(
     mirrored: Boolean,
     onSubtitleCue: (String) -> Unit,
     onVideoDimensions: (Int, Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isActivePage: Boolean = true
 ) {
     val latestCueCallback by rememberUpdatedState(onSubtitleCue)
     val latestDimCallback by rememberUpdatedState(onVideoDimensions)
@@ -68,20 +72,29 @@ fun TextureVideoSurface(
             pixelRatio = vs.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
             latestDimCallback(vs.width, vs.height)
             if (player.currentPosition > 80L && !isAudioOnly) firstFrameRendered = true
-        } else {
+        } else if (player == null) {
             videoWidth = 0; videoHeight = 0; pixelRatio = 1f; firstFrameRendered = false
         }
     }
 
-    val posterAlpha by animateFloatAsState(
+    // Re-report cached video dimensions whenever a preloaded pager page becomes active.
+    LaunchedEffect(isActivePage, videoWidth, videoHeight) {
+        if (isActivePage && videoWidth > 0 && videoHeight > 0) {
+            latestDimCallback(videoWidth, videoHeight)
+        }
+    }
+
+    val posterAlphaState = animateFloatAsState(
         targetValue = if (firstFrameRendered && !isAudioOnly) 0f else 1f,
         animationSpec = tween(durationMillis = 100),
         label = "posterFade"
     )
+    val showPoster by remember { derivedStateOf { isAudioOnly || !firstFrameRendered || posterAlphaState.value > 0.01f } }
 
-    DisposableEffect(player, textureViewRef) {
+    DisposableEffect(player, textureViewRef, isAudioOnly) {
         val tv = textureViewRef
-        if (player == null || tv == null || isAudioOnly) return@DisposableEffect onDispose {}
+        if (player == null) return@DisposableEffect onDispose {}
+        if (!isAudioOnly && tv == null) return@DisposableEffect onDispose {}
 
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -99,47 +112,67 @@ fun TextureVideoSurface(
             }
         }
         player.addListener(listener)
-        tv.setTransform(null)
-        player.setVideoTextureView(tv)
-        val curSize = player.videoSize
-        if (curSize.width > 0 && curSize.height > 0) {
-            videoWidth = curSize.width
-            videoHeight = curSize.height
-            pixelRatio = curSize.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
-            latestDimCallback(curSize.width, curSize.height)
+        if (!isAudioOnly && tv != null) {
+            tv.setTransform(null)
+            player.setVideoTextureView(tv)
+            val curSize = player.videoSize
+            if (curSize.width > 0 && curSize.height > 0) {
+                videoWidth = curSize.width
+                videoHeight = curSize.height
+                pixelRatio = curSize.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
+                latestDimCallback(curSize.width, curSize.height)
+            }
         }
 
         onDispose {
             player.removeListener(listener)
-            player.clearVideoTextureView(tv)
+            if (!isAudioOnly && tv != null) player.clearVideoTextureView(tv)
         }
     }
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier.clipToBounds(),
         contentAlignment = Alignment.Center
     ) {
-        val boxW = maxWidth
-        val boxH = maxHeight
-        val hasSize = videoWidth > 0 && videoHeight > 0 && boxW.value > 0f && boxH.value > 0f
-        val videoAspect = if (hasSize) (videoWidth.toFloat() * pixelRatio) / videoHeight.toFloat() else 16f / 9f
-        val viewAspect = if (boxH.value > 0f) boxW.value / boxH.value else 1f
-
-        val surfaceModifier = when {
-            !hasSize || aspectMode == AspectMode.STRETCH -> Modifier.fillMaxSize()
-            aspectMode == AspectMode.FILL -> {
-                if (videoAspect > viewAspect) Modifier.size(width = boxH * videoAspect, height = boxH)
-                else Modifier.size(width = boxW, height = boxW / videoAspect)
-            }
-            else -> { // AspectMode.FIT
-                if (videoAspect > viewAspect) Modifier.size(width = boxW, height = boxW / videoAspect)
-                else Modifier.size(width = boxH * videoAspect, height = boxH)
-            }
-        }
-
         if (!isAudioOnly) {
             AndroidView(
-                modifier = surfaceModifier.graphicsLayer { scaleX = if (mirrored) -1f else 1f },
+                modifier = Modifier
+                    .layout { measurable, constraints ->
+                        val maxW = constraints.maxWidth.coerceAtLeast(1)
+                        val maxH = constraints.maxHeight.coerceAtLeast(1)
+                        val hasSize = videoWidth > 0 && videoHeight > 0
+                        val targetW: Int
+                        val targetH: Int
+                        if (!hasSize || aspectMode == AspectMode.STRETCH) {
+                            targetW = maxW
+                            targetH = maxH
+                        } else {
+                            val videoAspect = (videoWidth.toFloat() * pixelRatio) / videoHeight.toFloat()
+                            val viewAspect = maxW.toFloat() / maxH.toFloat()
+                            if (aspectMode == AspectMode.FILL) {
+                                if (videoAspect > viewAspect) {
+                                    targetW = (maxH * videoAspect).roundToInt().coerceAtLeast(1)
+                                    targetH = maxH
+                                } else {
+                                    targetW = maxW
+                                    targetH = (maxW / videoAspect).roundToInt().coerceAtLeast(1)
+                                }
+                            } else {
+                                if (videoAspect > viewAspect) {
+                                    targetW = maxW
+                                    targetH = (maxW / videoAspect).roundToInt().coerceAtLeast(1)
+                                } else {
+                                    targetW = (maxH * videoAspect).roundToInt().coerceAtLeast(1)
+                                    targetH = maxH
+                                }
+                            }
+                        }
+                        val placeable = measurable.measure(Constraints.fixed(targetW, targetH))
+                        layout(maxW, maxH) {
+                            placeable.place((maxW - targetW) / 2, (maxH - targetH) / 2)
+                        }
+                    }
+                    .graphicsLayer { scaleX = if (mirrored) -1f else 1f },
                 factory = { ctx ->
                     TextureView(ctx).apply {
                         layoutParams = ViewGroup.LayoutParams(
@@ -158,14 +191,14 @@ fun TextureVideoSurface(
             )
         }
 
-        if (posterAlpha > 0.01f) {
+        if (showPoster) {
             if (isAudioOnly) WaveformPlaceholder(Modifier.fillMaxSize())
             else VideoThumbImage(
                 posterPath, posterCacheKey,
                 contentScale = if (aspectMode == AspectMode.FILL) ContentScale.Crop else ContentScale.Fit,
                 sizePx = 720, enableCrossfade = false,
                 modifier = Modifier.fillMaxSize().graphicsLayer {
-                    alpha = posterAlpha
+                    alpha = posterAlphaState.value
                     scaleX = if (mirrored) -1f else 1f
                 }
             )

@@ -46,21 +46,26 @@ fun ClipExportSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val safeDur = durationMs.coerceAtLeast(1_000L)
+    val exportSupported = MediaExportEngine.isLocalExportSupported(video.path)
 
-    var startMs by remember(video.path) { mutableLongStateOf(currentPosMs.coerceIn(0L, (safeDur - 1_000L).coerceAtLeast(0L))) }
-    var endMs by remember(video.path) { mutableLongStateOf((currentPosMs + 6_000L).coerceIn(startMs + 500L, safeDur)) }
+    var startMs by remember(video.path, safeDur) { mutableLongStateOf(currentPosMs.coerceIn(0L, (safeDur - 1_000L).coerceAtLeast(0L))) }
+    var endMs by remember(video.path, safeDur) { mutableLongStateOf((currentPosMs + 6_000L).coerceIn((startMs + 500L).coerceAtMost(safeDur), safeDur)) }
     var busyLabel by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
     var exportedFile by remember { mutableStateOf<File?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    ReelSheet(onDismissRequest = { if (busyLabel == null) onDismiss() }, containerColor = ReelColors.Surface) {
+    ReelSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface, dismissible = busyLabel == null) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text("Clip Trimmer, Screenshot & GIF", color = ReelColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text("Selected clip: ${Formatters.formatDuration(startMs).ifEmpty { "0:00" }} → ${Formatters.formatDuration(endMs).ifEmpty { "0:00" }} (${(endMs - startMs) / 1000}s)", color = ReelColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            val clipLenLabel = String.format(java.util.Locale.US, "%.1fs", ((endMs - startMs).coerceAtLeast(0L) / 1000.0))
+            Text("Selected clip: ${Formatters.formatDuration(startMs).ifEmpty { "0:00" }} → ${Formatters.formatDuration(endMs).ifEmpty { "0:00" }} ($clipLenLabel)", color = ReelColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            if (!exportSupported) {
+                Text("Clip trimming and GIF export require a local unencrypted video file.", color = ReelColors.TextSecondary, fontSize = 12.5.sp)
+            }
 
             Text("Start Point", color = ReelColors.TextSecondary, fontSize = 12.sp)
             ReelScrubberBar(
@@ -95,6 +100,7 @@ fun ClipExportSheet(
                                 busyLabel = null
                             }
                         },
+                        enabled = exportSupported,
                         colors = ButtonDefaults.buttonColors(containerColor = ReelColors.Accent),
                         modifier = Modifier.weight(1f)
                     ) { Text("Trim MP4", color = ReelColors.Background, fontWeight = FontWeight.SemiBold) }
@@ -109,6 +115,7 @@ fun ClipExportSheet(
                                 busyLabel = null
                             }
                         },
+                        enabled = exportSupported,
                         colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated),
                         modifier = Modifier.weight(1f)
                     ) { Text("Export GIF", color = ReelColors.TextPrimary, fontWeight = FontWeight.SemiBold) }
@@ -124,6 +131,7 @@ fun ClipExportSheet(
                             busyLabel = null
                         }
                     },
+                    enabled = exportSupported,
                     colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated),
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Grab Full-Res PNG Frame at ${Formatters.formatDuration(currentPosMs).ifEmpty { "0:00" }}", color = ReelColors.Accent) }

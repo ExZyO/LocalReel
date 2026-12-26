@@ -8,6 +8,7 @@ import java.io.InputStreamReader
 import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
@@ -34,17 +35,25 @@ class LocalCastHttpServer {
 
     private val running = AtomicBoolean(false)
     @Volatile private var serverSocket: ServerSocket? = null
+    @Volatile private var boundHostIp: String? = null
     @Volatile private var workerPool: ExecutorService? = null
     @Volatile private var currentTarget: HostedCastTarget? = null
 
     val boundPort: Int get() = serverSocket?.localPort ?: -1
 
     @Synchronized
-    fun start(): Int {
-        if (running.get() && serverSocket != null) return boundPort
-        val ss = ServerSocket(0).apply { reuseAddress = true }
+    fun start(bindIp: String? = null): Int {
+        val desiredIp = bindIp ?: findLanIpv4Address()
+        val existing = serverSocket
+        if (running.get() && existing != null && !existing.isClosed && boundHostIp == desiredIp) {
+            return existing.localPort
+        }
+        if (existing != null) stop()
+        val bindAddr = desiredIp?.let { runCatching { InetAddress.getByName(it) }.getOrNull() }
+        val ss = if (bindAddr != null) ServerSocket(0, 16, bindAddr) else ServerSocket(0)
+        ss.reuseAddress = true
         val pool = Executors.newFixedThreadPool(4) { r -> Thread(r, "LocalReel-CastHttp").apply { isDaemon = true } }
-        serverSocket = ss; workerPool = pool; running.set(true)
+        serverSocket = ss; boundHostIp = desiredIp; workerPool = pool; running.set(true)
         Thread({ acceptLoop(ss, pool) }, "LocalReel-CastAccept").apply { isDaemon = true; start() }
         return ss.localPort
     }
@@ -52,8 +61,8 @@ class LocalCastHttpServer {
     /** Registers a single local file for casting and returns its LAN URL, or null if blocked/unavailable. */
     fun hostFile(file: File, hostIpOverride: String? = null): String? {
         if (!file.exists() || !file.isFile || file.name.endsWith(".lrv", ignoreCase = true)) return null
-        val port = start()
         val ip = hostIpOverride ?: findLanIpv4Address() ?: return null
+        val port = start(ip)
         val token = generateToken()
         currentTarget = HostedCastTarget(token, file, guessCastMimeType(file.name))
         val safeName = URLEncoder.encode(file.name, "UTF-8").replace("+", "%20")
@@ -64,14 +73,19 @@ class LocalCastHttpServer {
 
     @Synchronized
     fun stop() {
-        running.set(false); currentTarget = null
+        running.set(false); currentTarget = null; boundHostIp = null
         runCatching { serverSocket?.close() }; serverSocket = null
         runCatching { workerPool?.shutdownNow() }; workerPool = null
     }
 
     private fun acceptLoop(ss: ServerSocket, pool: ExecutorService) {
         while (running.get() && !ss.isClosed) {
-            val client = runCatching { ss.accept() }.getOrNull() ?: break
+            val client = try {
+                ss.accept()
+            } catch (_: Throwable) {
+                if (!running.get() || ss.isClosed) break
+                continue
+            }
             runCatching { pool.execute { handleClient(client) } }.onFailure { runCatching { client.close() } }
         }
     }
@@ -82,16 +96,19 @@ class LocalCastHttpServer {
             val reader = BufferedReader(InputStreamReader(BufferedInputStream(sock.getInputStream()), Charsets.US_ASCII))
             val out = BufferedOutputStream(sock.getOutputStream(), STREAM_BUF_BYTES)
 
-            val requestLine = reader.readLine() ?: return
+            val requestLine = reader.readLine()?.take(MAX_HEADER_LINE_LEN) ?: return
             val parts = requestLine.trim().split(' ')
             if (parts.size < 2) { writeSimpleResponse(out, 400, "Bad Request"); return }
             val method = parts[0].uppercase(Locale.ROOT)
             val reqPath = parts[1].substringBefore('?')
 
             val headers = HashMap<String, String>()
-            while (true) {
+            var headerCount = 0
+            while (headerCount < MAX_HEADERS) {
                 val line = reader.readLine() ?: break
                 if (line.isEmpty()) break
+                if (line.length > MAX_HEADER_LINE_LEN) { writeSimpleResponse(out, 431, "Headers Too Large"); return }
+                headerCount++
                 val colon = line.indexOf(':')
                 if (colon > 0) headers[line.substring(0, colon).trim().lowercase(Locale.ROOT)] = line.substring(colon + 1).trim()
             }
@@ -172,6 +189,8 @@ class LocalCastHttpServer {
 
     companion object {
         private const val STREAM_BUF_BYTES = 64 * 1024
+        private const val MAX_HEADERS = 64
+        private const val MAX_HEADER_LINE_LEN = 4096
 
         internal fun parseByteRange(rangeHeader: String, totalLength: Long): ByteRange? {
             if (totalLength <= 0L) return null

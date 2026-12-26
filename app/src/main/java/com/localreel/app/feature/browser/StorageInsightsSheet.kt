@@ -30,8 +30,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import com.localreel.app.core.ui.ReelSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -88,12 +88,13 @@ fun StorageInsightsSheet(
         scanning = true
         selectedForTrash = emptySet()
         report = StorageAnalyzer.analyze(rootFolders, showHidden, respectNomedia) { phase, count ->
-            progressLabel = if (count > 0) "$phase ($count files)" else phase
+            val label = if (count > 0) "$phase ($count files)" else phase
+            scope.launch { progressLabel = label }
         }
         scanning = false
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
+    ReelSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface, dismissible = !trashing) {
         Column(
             modifier = Modifier.fillMaxWidth().heightIn(min = 360.dp, max = 640.dp).padding(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -146,7 +147,7 @@ fun StorageInsightsSheet(
 @Composable
 private fun StorageOverviewTab(report: StorageReport, trashing: Boolean, onTrashSingle: (String) -> Unit, modifier: Modifier = Modifier) {
     LazyColumn(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item(key = "summary") {
+        item(key = "summary", contentType = "summary") {
             Row(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.SurfaceElevated).padding(12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -159,8 +160,8 @@ private fun StorageOverviewTab(report: StorageReport, trashing: Boolean, onTrash
         }
 
         if (report.typeStats.isNotEmpty()) {
-            item(key = "types_hdr") { Text("By Format", color = ReelColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
-            items(report.typeStats, key = { "type_${it.label}" }) { stat ->
+            item(key = "types_hdr", contentType = "header") { Text("By Format", color = ReelColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+            items(report.typeStats, key = { "type_${it.label}" }, contentType = { "type_stat" }) { stat ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("${stat.label} (${stat.fileCount})", color = ReelColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -172,8 +173,8 @@ private fun StorageOverviewTab(report: StorageReport, trashing: Boolean, onTrash
         }
 
         if (report.folderStats.isNotEmpty()) {
-            item(key = "folders_hdr") { Text("Top Folders", color = ReelColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
-            items(report.folderStats, key = { "folder_${it.folderPath}" }) { f ->
+            item(key = "folders_hdr", contentType = "header") { Text("Top Folders", color = ReelColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+            items(report.folderStats, key = { "folder_${it.folderPath}" }, contentType = { "folder_stat" }) { f ->
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(ReelColors.SurfaceElevated).padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -190,8 +191,8 @@ private fun StorageOverviewTab(report: StorageReport, trashing: Boolean, onTrash
         }
 
         if (report.largestFiles.isNotEmpty()) {
-            item(key = "largest_hdr") { Text("Largest Files", color = ReelColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
-            items(report.largestFiles, key = { "large_${it.path}" }) { f ->
+            item(key = "largest_hdr", contentType = "header") { Text("Largest Files", color = ReelColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+            items(report.largestFiles, key = { "large_${it.path}" }, contentType = { "large_file" }) { f ->
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(ReelColors.SurfaceElevated).padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -241,7 +242,7 @@ private fun DuplicatesTab(
         }
 
         LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(report.duplicateGroups, key = { it.hashHex }) { group ->
+            items(report.duplicateGroups, key = { it.hashHex }, contentType = { "dup_group" }) { group ->
                 Column(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.SurfaceElevated).padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)

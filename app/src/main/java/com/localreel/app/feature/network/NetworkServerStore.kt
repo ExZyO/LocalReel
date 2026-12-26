@@ -4,9 +4,13 @@ import android.content.Context
 import android.util.Base64
 import androidx.compose.runtime.Immutable
 import com.localreel.app.core.util.VaultCrypto
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLDecoder
@@ -48,10 +52,28 @@ class NetworkServerStore(context: Context) {
 
     private val appCtx = context.applicationContext
     private val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val _servers = MutableStateFlow(loadServers())
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var loaded = false
+    private val _servers = MutableStateFlow<List<NetworkServer>>(emptyList())
     val servers: StateFlow<List<NetworkServer>> = _servers.asStateFlow()
 
-    fun getById(id: String): NetworkServer? = _servers.value.firstOrNull { it.id == id }
+    init {
+        ioScope.launch { ensureLoaded() }
+    }
+
+    private fun ensureLoaded() {
+        if (loaded) return
+        synchronized(this) {
+            if (loaded) return
+            _servers.value = loadServers()
+            loaded = true
+        }
+    }
+
+    fun getById(id: String): NetworkServer? {
+        if (!loaded) ensureLoaded()
+        return _servers.value.firstOrNull { it.id == id }
+    }
 
     fun save(server: NetworkServer) {
         val clean = server.copy(
@@ -64,36 +86,41 @@ class NetworkServerStore(context: Context) {
         )
         val next = _servers.value.filterNot { it.id == clean.id } + clean
         _servers.value = next
-        persistServers(next)
+        ioScope.launch { persistServers(next) }
     }
 
     fun delete(id: String) {
         val next = _servers.value.filterNot { it.id == id }
         _servers.value = next
-        persistServers(next)
+        ioScope.launch { persistServers(next) }
     }
 
     private fun loadServers(): List<NetworkServer> {
         val encB64 = prefs.getString(KEY_DATA, null) ?: return emptyList()
         val ivB64 = prefs.getString(KEY_IV, null) ?: return emptyList()
+        val keyVersion = prefs.getInt(KEY_VER, 1)
         return runCatching {
-            val key = VaultCrypto.getOrCreateMasterKey(appCtx)
+            val key = if (keyVersion >= 2) VaultCrypto.getOrCreateNetworkKey(appCtx) else VaultCrypto.getOrCreateMasterKey(appCtx)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, Base64.decode(ivB64, Base64.NO_WRAP)))
             val raw = String(cipher.doFinal(Base64.decode(encB64, Base64.NO_WRAP)), Charsets.UTF_8)
-            fromJson(raw)
+            val list = fromJson(raw)
+            // Transparently migrate legacy v1 records off the Private Vault key onto the dedicated network key.
+            if (keyVersion < 2) persistServers(list)
+            list
         }.getOrDefault(emptyList())
     }
 
     private fun persistServers(list: List<NetworkServer>) {
         runCatching {
-            val key = VaultCrypto.getOrCreateMasterKey(appCtx)
+            val key = VaultCrypto.getOrCreateNetworkKey(appCtx)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key)
             val enc = cipher.doFinal(toJson(list).toByteArray(Charsets.UTF_8))
             prefs.edit()
                 .putString(KEY_DATA, Base64.encodeToString(enc, Base64.NO_WRAP))
                 .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                .putInt(KEY_VER, 2)
                 .apply()
         }
     }
@@ -103,6 +130,7 @@ class NetworkServerStore(context: Context) {
         private const val PREFS_NAME = "localreel_net_servers"
         private const val KEY_DATA = "servers_enc_v1"
         private const val KEY_IV = "servers_iv_v1"
+        private const val KEY_VER = "servers_key_ver"
 
         fun isNetworkPath(path: String): Boolean = path.startsWith(NET_PREFIX)
 
@@ -123,8 +151,11 @@ class NetworkServerStore(context: Context) {
             val serverId = if (s2 < 0) afterProto else afterProto.substring(0, s2)
             if (serverId.isBlank()) return null
             val rawRel = if (s2 < 0) "" else afterProto.substring(s2 + 1)
-            val decodedRel = rawRel.split('/').filter { it.isNotEmpty() }
-                .joinToString("/") { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
+            val segments = rawRel.split('/').filter { it.isNotEmpty() }.map {
+                runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it)
+            }
+            if (segments.any { it == ".." || it == "." || it.contains('\\') || it.contains('/') }) return null
+            val decodedRel = segments.joinToString("/")
             return ParsedNetworkPath(proto, serverId, decodedRel)
         }
 

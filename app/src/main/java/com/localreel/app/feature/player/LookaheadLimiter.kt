@@ -61,18 +61,21 @@ internal class LookaheadLimiter {
         if (lookaheadFrames <= 0 || ringBuf.size < lookaheadFrames * channelCount) {
             configure(sampleRate, channelCount)
         }
-        val winPeak = pushWindowPeak(framePeak)
+        val safePeak = if (framePeak.isFinite() && framePeak >= 0f) framePeak else 0f
+        val winPeak = pushWindowPeak(safePeak)
         val target = softKneeGain(winPeak)
         gain += (target - gain) * (if (target < gain) attackAlpha else releaseAlpha)
+        if (!gain.isFinite()) gain = 1f
 
         val base = writePos * channelCount
         val g = gain
         for (c in 0 until channelCount) {
             val delayed = ringBuf[base + c]
-            ringBuf[base + c] = frame[c]
+            val incoming = frame[c]
+            ringBuf[base + c] = if (incoming.isFinite()) incoming else 0f
             frame[c] = softCeiling(delayed * g)
         }
-        writePos = (writePos + 1) % lookaheadFrames
+        writePos = if (writePos + 1 >= lookaheadFrames) 0 else writePos + 1
     }
 
     /** Triangular-PDF dither in (-1.0, +1.0) LSB for 16-bit PCM quantization. */
@@ -86,8 +89,10 @@ internal class LookaheadLimiter {
         return r1 - r2
     }
 
-    fun quantize16Bit(sample: Float): Short =
-        (sample * 32767f + nextDitherLsb()).roundToInt().coerceIn(-32768, 32767).toShort()
+    fun quantize16Bit(sample: Float): Short {
+        val safe = if (sample.isFinite()) sample.coerceIn(-1f, 1f) else 0f
+        return (safe * 32767f + nextDitherLsb()).roundToInt().coerceIn(-32768, 32767).toShort()
+    }
 
     private fun pushWindowPeak(peak: Float): Float {
         frameSeq++

@@ -8,6 +8,7 @@ import androidx.media3.common.util.UnstableApi
 import com.localreel.app.core.model.DspSettings
 import com.localreel.app.feature.dsp.EqPresets
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -26,13 +27,18 @@ class ReelAudioProcessor : BaseAudioProcessor() {
     fun setPlaybackSpeed(speed: Float) { playbackSpeed = speed.coerceIn(0.25f, 4f) }
     @Volatile private var slowReverbAmount: Float = 0.45f
     fun setSlowReverbAmount(amount: Float) { slowReverbAmount = amount.coerceIn(0f, 1f) }
-    @Volatile private var coeffsDirty: Boolean = true
+    private val coeffsDirty = AtomicBoolean(true)
     @Volatile private var resetPending: Boolean = false
+    @Volatile private var silenceResetPending: Boolean = false
     @Volatile var isCurrentlySilent: Boolean = false
         private set
 
     private var sampleRate: Int = 48_000; private var channelCount: Int = 2; private var isFloatPcm: Boolean = true
     private var frameScratch = FloatArray(MAX_CH); private var silentFrameCount: Int = 0
+    private var smoothAlpha: Float = 0.0014f; private var coeffSmooth: Float = 0.0035f
+    private var agcAttack: Float = 0.00026f; private var agcRelease: Float = 0.00005f
+    private var compAttack: Float = 0.0026f; private var compRelease: Float = 0.00015f
+    private var bypassStateDirty: Boolean = false
 
     private val tb0 = FloatArray(MAX_FILTERS); private val tb1 = FloatArray(MAX_FILTERS); private val tb2 = FloatArray(MAX_FILTERS)
     private val ta1 = FloatArray(MAX_FILTERS); private val ta2 = FloatArray(MAX_FILTERS)
@@ -53,19 +59,23 @@ class ReelAudioProcessor : BaseAudioProcessor() {
 
     fun updateSettings(next: DspSettings) {
         if (next != settings) {
-            settings = next; coeffsDirty = true
-            if (!next.skipSilence) { silentFrameCount = 0; isCurrentlySilent = false }
+            settings = next
+            coeffsDirty.set(true)
+            if (!next.skipSilence) {
+                isCurrentlySilent = false
+                silenceResetPending = true
+            }
         }
     }
 
     fun resetEnvelope() { isCurrentlySilent = false; resetPending = true }
 
     private fun performResetOnAudioThread() {
-        resetPending = false; coeffsInitialized = false
+        resetPending = false; silenceResetPending = false; coeffsInitialized = false; bypassStateDirty = false
         agcRms = TARGET_RMS; agcGain = 1f; compEnv = 0f; smoothedGain = 1f
         silentFrameCount = 0; isCurrentlySilent = false; z1.fill(0f); z2.fill(0f)
         delayBuf.fill(0f); delayWritePos = 0
-        combBufs.forEach { it.fill(0f) }
+        combBufs.forEach { it.fill(0f) }; combPos.fill(0)
         limiter.reset()
     }
 
@@ -79,15 +89,17 @@ class ReelAudioProcessor : BaseAudioProcessor() {
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         val enc = inputAudioFormat.encoding
         if (enc != C.ENCODING_PCM_FLOAT && enc != C.ENCODING_PCM_16BIT) return AudioProcessor.AudioFormat.NOT_SET
+        if (inputAudioFormat.channelCount !in 1..MAX_CH) return AudioProcessor.AudioFormat.NOT_SET
         sampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8_000)
-        channelCount = inputAudioFormat.channelCount.coerceIn(1, MAX_CH)
+        channelCount = inputAudioFormat.channelCount
         isFloatPcm = enc == C.ENCODING_PCM_FLOAT
         if (frameScratch.size < channelCount) frameScratch = FloatArray(channelCount)
         limiter.configure(sampleRate, channelCount)
-        val combMs = intArrayOf(29, 31, 37, 41)
-        combBufs = Array(channelCount * 4) { FloatArray((sampleRate * combMs[it % 4] / 1000).coerceAtLeast(1)) }
-        combPos = IntArray(channelCount * 4)
-        coeffsDirty = true; performResetOnAudioThread()
+        combBufs = emptyArray(); combPos = IntArray(0)
+        smoothAlpha = coeff(0.015f); coeffSmooth = coeff(0.006f)
+        agcAttack = coeff(0.08f); agcRelease = coeff(0.55f)
+        compAttack = coeff(0.008f); compRelease = coeff(0.14f)
+        coeffsDirty.set(true); performResetOnAudioThread()
         return inputAudioFormat
     }
 
@@ -95,9 +107,15 @@ class ReelAudioProcessor : BaseAudioProcessor() {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
         if (resetPending) performResetOnAudioThread()
+        if (silenceResetPending) {
+            silenceResetPending = false
+            silentFrameCount = 0
+        }
 
+        // Clear dirty flag BEFORE reading settings so concurrent Main-thread updates are never lost.
+        val needsRebuild = coeffsDirty.compareAndSet(true, false)
         val s = settings
-        if (coeffsDirty) rebuildFilters(s)
+        if (needsRebuild) rebuildFilters(s)
 
         val anyFilter = activeFilterCount > 0
         val anyPreamp = s.eqEnabled && abs(s.preampDb) > 0.05f
@@ -112,13 +130,22 @@ class ReelAudioProcessor : BaseAudioProcessor() {
         if (!anyFilter && !anyPreamp && !anySpatial && !anyDyn && !anyRg && !s.skipSilence && delayFrames == 0 && slowWet <= 0.01f) {
             isCurrentlySilent = false
             if (limiterActive) { limiter.reset(); limiterActive = false }
+            if (bypassStateDirty) {
+                z1.fill(0f); z2.fill(0f)
+                if (delayBuf.isNotEmpty()) { delayBuf.fill(0f); delayWritePos = 0 }
+                if (combBufs.isNotEmpty()) { combBufs.forEach { it.fill(0f) }; combPos.fill(0) }
+                agcRms = TARGET_RMS; agcGain = 1f; compEnv = 0f; smoothedGain = 1f
+                bypassStateDirty = false
+            }
             val out = replaceOutputBuffer(remaining); out.put(inputBuffer); out.flip(); return
         }
+        bypassStateDirty = true
 
         val channels = channelCount; val bytesPerSample = if (isFloatPcm) 4 else 2
         val frameBytes = bytesPerSample * channels; val frameCount = remaining / frameBytes
         if (frameCount <= 0) return
         if (delayFrames > 0) ensureDelayBuffer(channels)
+        if (slowWet > 0.01f) ensureCombBuffers(channels)
         if (s.limiterEnabled && !limiterActive) { limiter.reset(); limiterActive = true }
         else if (!s.limiterEnabled && limiterActive) { limiter.reset(); limiterActive = false }
 
@@ -130,10 +157,8 @@ class ReelAudioProcessor : BaseAudioProcessor() {
         val leftBal = (1f - s.balance.coerceAtLeast(0f)).coerceIn(0f, 1f)
         val rightBal = (1f + s.balance.coerceAtMost(0f)).coerceIn(0f, 1f)
         val silenceHoldFrames = (sampleRate * 0.35f).toInt()
-
-        val smoothAlpha = coeff(0.015f); val coeffSmooth = coeff(0.006f)
-        val agcAttack = coeff(0.08f); val agcRelease = coeff(0.55f)
-        val compAttack = coeff(0.008f); val compRelease = coeff(0.14f)
+        val needRms = s.skipSilence || s.autoLevel
+        val needPeak = s.nightMode
         val scratch = frameScratch
 
         for (f in 0 until frameCount) {
@@ -141,6 +166,7 @@ class ReelAudioProcessor : BaseAudioProcessor() {
             var sumSq = 0f; var peak = 0f
             for (c in 0 until channels) {
                 var sample = (if (isFloatPcm) inputBuffer.getFloat() else inputBuffer.getShort() / 32768f) * preampGain
+                if (!sample.isFinite()) sample = 0f
                 if (anyFilter) sample = processFilters(sample, c)
                 scratch[c] = sample
             }
@@ -152,9 +178,15 @@ class ReelAudioProcessor : BaseAudioProcessor() {
                 }
                 scratch[0] *= leftBal; scratch[1] *= rightBal
             }
-            for (c in 0 until channels) { val v = scratch[c]; sumSq += v * v; val av = abs(v); if (av > peak) peak = av }
+            if (needRms || needPeak) {
+                for (c in 0 until channels) {
+                    val v = scratch[c]
+                    if (needRms) sumSq += v * v
+                    if (needPeak) { val av = abs(v); if (av > peak) peak = av }
+                }
+            }
 
-            val frameRms = sqrt(sumSq / channels)
+            val frameRms = if (needRms) sqrt(sumSq / channels) else 0f
             if (s.skipSilence) {
                 if (frameRms < SILENCE_SKIP_RMS) { if (silentFrameCount < silenceHoldFrames) silentFrameCount++ } else silentFrameCount = 0
             }
@@ -177,7 +209,7 @@ class ReelAudioProcessor : BaseAudioProcessor() {
             var framePeakAfterGain = 0f
             for (c in 0 until channels) {
                 val v = scratch[c] * smoothedGain; scratch[c] = v
-                val av = abs(v); if (av > framePeakAfterGain) framePeakAfterGain = av
+                if (s.limiterEnabled) { val av = abs(v); if (av > framePeakAfterGain) framePeakAfterGain = av }
             }
 
             if (slowWet > 0.01f && combBufs.isNotEmpty()) {
@@ -192,14 +224,18 @@ class ReelAudioProcessor : BaseAudioProcessor() {
                         wetSum += delayed
                     }
                     scratch[c] = scratch[c] * (1f - slowWet) + (wetSum * 0.25f) * slowWet
-                    val av = abs(scratch[c]); if (av > framePeakAfterGain) framePeakAfterGain = av
+                    if (s.limiterEnabled) { val av = abs(scratch[c]); if (av > framePeakAfterGain) framePeakAfterGain = av }
                 }
             }
             if (s.limiterEnabled) limiter.processFrame(scratch, channels, framePeakAfterGain)
 
-            val readPos = if (delayFrames > 0) (delayWritePos - delayFrames + delayBufFrames) % delayBufFrames else 0
+            val readPos = if (delayFrames > 0) {
+                val rp = delayWritePos - delayFrames
+                if (rp < 0) rp + delayBufFrames else rp
+            } else 0
             for (c in 0 until channels) {
                 var finalSample = if (s.limiterEnabled) scratch[c] else scratch[c].coerceIn(-1f, 1f)
+                if (!finalSample.isFinite()) finalSample = 0f
                 if (delayFrames > 0) {
                     val delayed = delayBuf[readPos * channels + c]
                     delayBuf[delayWritePos * channels + c] = finalSample
@@ -208,10 +244,18 @@ class ReelAudioProcessor : BaseAudioProcessor() {
                 if (isFloatPcm) out.putFloat(finalSample)
                 else out.putShort(limiter.quantize16Bit(finalSample))
             }
-            if (delayFrames > 0) delayWritePos = (delayWritePos + 1) % delayBufFrames
+            if (delayFrames > 0) delayWritePos = if (delayWritePos + 1 >= delayBufFrames) 0 else delayWritePos + 1
         }
         isCurrentlySilent = s.skipSilence && silentFrameCount >= silenceHoldFrames
         out.flip()
+    }
+
+    private fun ensureCombBuffers(channels: Int) {
+        if (combBufs.size != channels * 4) {
+            val combMs = intArrayOf(29, 31, 37, 41)
+            combBufs = Array(channels * 4) { FloatArray((sampleRate * combMs[it % 4] / 1000).coerceAtLeast(1)) }
+            combPos = IntArray(channels * 4)
+        }
     }
 
     private fun ensureDelayBuffer(channels: Int) {
@@ -236,15 +280,19 @@ class ReelAudioProcessor : BaseAudioProcessor() {
             if (route == 2 && ch != 1) continue
             val idx = i * MAX_CH + ch
             val y = b0[i] * x + z1[idx]
-            z1[idx] = b1[i] * x - a1[i] * y + z2[idx]
-            z2[idx] = b2[i] * x - a2[i] * y
-            x = y
+            val nz1 = b1[i] * x - a1[i] * y + z2[idx]
+            val nz2 = b2[i] * x - a2[i] * y
+            if (y.isFinite() && nz1.isFinite() && nz2.isFinite()) {
+                z1[idx] = nz1; z2[idx] = nz2; x = y
+            } else {
+                z1[idx] = 0f; z2[idx] = 0f; x = 0f
+            }
         }
         return x
     }
 
     private fun rebuildFilters(s: DspSettings) {
-        coeffsDirty = false; var count = 0; val nyquist = sampleRate * 0.47f
+        var count = 0; val nyquist = sampleRate * 0.47f
         if (s.eqEnabled) {
             if (s.parametricMode) {
                 for (band in s.parametricBands) {
@@ -267,6 +315,7 @@ class ReelAudioProcessor : BaseAudioProcessor() {
         val prevCount = activeFilterCount; activeFilterCount = count
         if (!coeffsInitialized || count != prevCount) {
             for (i in 0 until count) { b0[i] = tb0[i]; b1[i] = tb1[i]; b2[i] = tb2[i]; a1[i] = ta1[i]; a2[i] = ta2[i] }
+            if (count != prevCount) { z1.fill(0f); z2.fill(0f) }
             coeffsInitialized = true
         }
     }

@@ -25,8 +25,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import com.localreel.app.core.ui.ReelSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,7 +78,7 @@ fun LyricsSheet(
     }
 
     LaunchedEffect(activeIdx) {
-        if (activeIdx >= 0) {
+        if (activeIdx >= 0 && !listState.isScrollInProgress) {
             runCatching { listState.animateScrollToItem((activeIdx - 2).coerceAtLeast(0)) }
         }
     }
@@ -96,7 +96,7 @@ fun LyricsSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
+    ReelSheet(onDismissRequest = onDismiss, containerColor = ReelColors.Surface) {
         Column(
             modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp, max = 560.dp).padding(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -138,7 +138,7 @@ fun LyricsSheet(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    itemsIndexed(currentDoc.lines, key = { idx, line -> "${idx}_${line.timeMs}" }) { idx, line ->
+                    itemsIndexed(currentDoc.lines, key = { idx, line -> "${idx}_${line.timeMs}" }, contentType = { _, _ -> "lyric_line" }) { idx, line ->
                         val isActive = idx == activeIdx
                         val bg = if (isActive) ReelColors.SurfaceElevated else ReelColors.Surface
                         Text(

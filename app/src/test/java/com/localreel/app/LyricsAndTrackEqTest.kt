@@ -84,5 +84,12 @@ class LyricsAndTrackEqTest {
 
         val map = mapOf("/storage/music/a.flac" to "Deep Bass", "yt://dQw4w9WgXcQ" to "Vocal Clarity")
         assertEquals(map, PerTrackEqStore.fromJson(PerTrackEqStore.toJson(map)))
+
+        val toned = DspSettings(eqEnabled = true, bassBoost = 0.45f, trebleBoost = 0.30f, stereoExpand = 0.25f)
+        val rockPreset = requireNotNull(EqPresets.BUILT_IN.firstOrNull { it.name == "Rock" })
+        val afterRock = EqPresets.applyPreset(toned, rockPreset)
+        assertEquals(0.45f, afterRock.bassBoost, 0.001f)
+        assertEquals(0.30f, afterRock.trebleBoost, 0.001f)
+        assertEquals(0.25f, afterRock.stereoExpand, 0.001f)
     }
 }

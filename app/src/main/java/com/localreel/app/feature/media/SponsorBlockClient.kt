@@ -1,14 +1,15 @@
 package com.localreel.app.feature.media
 
+import android.util.LruCache
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
 
 @Immutable
 data class SponsorSegment(
@@ -38,10 +39,13 @@ object SponsorBlockClient {
 
     private const val API_BASE = "https://sponsor.ajay.app/api/skipSegments"
     private const val CATEGORIES_JSON = """["sponsor","selfpromo","interaction","intro","outro","music_offtopic"]"""
-    private val cache = ConcurrentHashMap<String, List<SponsorSegment>>()
+    private const val MAX_RESPONSE_BYTES = 512 * 1024
+    private val cache = LruCache<String, List<SponsorSegment>>(128)
+
+    fun clearCache() { cache.evictAll() }
 
     suspend fun fetchSegments(videoId: String): List<SponsorSegment> {
-        cache[videoId]?.let { return it }
+        cache.get(videoId)?.let { return it }
         return withContext(Dispatchers.IO) {
             val segments = runCatching {
                 val prefix = sha256Prefix4(videoId)
@@ -55,7 +59,21 @@ object SponsorBlockClient {
                 }
                 try {
                     when (conn.responseCode) {
-                        200 -> parseSkipSegmentsJson(videoId, conn.inputStream.bufferedReader().use { it.readText() })
+                        200 -> {
+                            val body = conn.inputStream.use { input ->
+                                val out = ByteArrayOutputStream()
+                                val buf = ByteArray(8 * 1024)
+                                var total = 0
+                                while (true) {
+                                    val n = input.read(buf); if (n <= 0) break
+                                    total += n
+                                    if (total > MAX_RESPONSE_BYTES) break
+                                    out.write(buf, 0, n)
+                                }
+                                out.toString(Charsets.UTF_8.name())
+                            }
+                            parseSkipSegmentsJson(videoId, body)
+                        }
                         404 -> emptyList()
                         else -> return@withContext emptyList()
                     }
@@ -64,7 +82,7 @@ object SponsorBlockClient {
                 }
             }.getOrNull() ?: return@withContext emptyList()
 
-            cache[videoId] = segments
+            cache.put(videoId, segments)
             segments
         }
     }

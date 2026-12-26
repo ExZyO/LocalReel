@@ -4,31 +4,20 @@ import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Metadata
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
-import androidx.media3.exoplayer.audio.AudioSink
-import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.hls.HlsMediaSource
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.extractor.mp4.Mp4Extractor
 import com.localreel.app.core.model.DspSettings
 import com.localreel.app.core.model.MediaTechInfo
 import com.localreel.app.core.model.TrackChoice
 import com.localreel.app.feature.media.YouTubeStreamEngine
-import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import io.github.peerless2012.ass.media.AssHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -45,15 +34,7 @@ class ReelPlayerPool(private val context: Context, private val networkServersPro
     private val idlePlayers = ArrayDeque<ExoPlayer>(MAX_PLAYERS)
     private val processors = HashMap<ExoPlayer, ReelAudioProcessor>(MAX_PLAYERS)
     private val poolScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val resolveJobs = HashMap<String, Job>(MAX_PLAYERS)
-    private val retriedPaths = HashSet<String>(4)
-    private val audioOnlyPaths = HashSet<String>(4)
-    private val remuxedPaths = HashMap<String, String>(4) // original path -> cached .m4a
-    private val remuxAttemptedPaths = HashSet<String>(4)
-    private val remuxFailedPaths = HashSet<String>(4)
-    private val remuxCacheRetryPaths = HashSet<String>(4)
-    private val terminalErrorPaths = HashSet<String>(4)
-    private val ignoreEditListPaths = HashSet<String>(4)
+    private val pathState = ReelPathState()
     private var activeShouldPlay = false
     private val vaultDataSourceFactory by lazy { val v = VaultAwareDataSourceFactory(context.applicationContext); networkServersProvider?.let { com.localreel.app.feature.network.NetworkAwareDataSourceFactory(it, v) } ?: v }
     private val assHandlers = HashMap<ExoPlayer, AssHandler>(MAX_PLAYERS); private var libassEnabled: Boolean = true
@@ -76,39 +57,20 @@ class ReelPlayerPool(private val context: Context, private val networkServersPro
      * syncWindow error recovery and the in-flight remux guard.
      */
     private fun launchResolve(path: String, block: suspend CoroutineScope.() -> Unit) {
-        resolveJobs.remove(path)?.cancel()
+        pathState.resolveJobs.remove(path)?.cancel()
         lateinit var job: Job
         job = poolScope.launch(start = CoroutineStart.LAZY) {
             try {
                 block()
             } finally {
-                if (resolveJobs[path] === job) resolveJobs.remove(path)
+                if (pathState.resolveJobs[path] === job) pathState.resolveJobs.remove(path)
             }
         }
-        resolveJobs[path] = job
+        pathState.resolveJobs[path] = job
         job.start()
     }
 
-    private fun isOomError(error: Throwable): Boolean {
-        var cur: Throwable? = error
-        repeat(8) {
-            if (cur is OutOfMemoryError) return true
-            cur = cur?.cause ?: return false
-        }
-        return false
-    }
-
-    private fun clearTransientPathState(path: String) {
-        resolveJobs.remove(path)?.cancel()
-        retriedPaths.remove(path)
-        remuxFailedPaths.remove(path)
-        remuxAttemptedPaths.remove(path)
-        remuxCacheRetryPaths.remove(path)
-        terminalErrorPaths.remove(path)
-    }
-
-    private fun isMp4FamilyExtension(path: String): Boolean =
-        path.substringAfterLast('.', "").lowercase() in setOf("mp4", "m4v", "mov", "3gp", "3gpp")
+    private fun clearTransientPathState(path: String) = pathState.clearTransient(path)
 
     private val activePlayerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -126,70 +88,56 @@ class ReelPlayerPool(private val context: Context, private val networkServersPro
             val path = activeBoundPath
             val player = activeListenerPlayer
             if (path != null) {
-                val cached = remuxedPaths[path]
+                val cached = pathState.remuxedPaths[path]
                 if (cached != null) {
-                    // The remuxed .m4a itself source-errored (or vanished).
-                    // Delete it so it cannot poison every future play, and
-                    // allow exactly one fresh remux below.
                     runCatching { File(cached).delete() }
-                    remuxedPaths.remove(path)
-                    if (remuxCacheRetryPaths.add(path)) remuxAttemptedPaths.remove(path)
+                    pathState.remuxedPaths.remove(path)
+                    if (pathState.remuxCacheRetryPaths.add(path)) pathState.remuxAttemptedPaths.remove(path)
                 }
             }
-            if (path != null && player != null && YouTubeStreamEngine.isYouTubePath(path) && retriedPaths.add(path)) {
+            if (path != null && player != null && YouTubeStreamEngine.isYouTubePath(path) && pathState.retriedPaths.add(path)) {
                 YouTubeStreamEngine.invalidateCache(path)
                 preparePlayerForPath(player, path, player.currentPosition.coerceAtLeast(0L), forceRefresh = true)
             } else if (
                 path != null && player != null &&
                 AudioRemuxer.isLocalPath(path) && !AudioRemuxer.isAudioExtension(path) &&
-                isMp4FamilyExtension(path) && path !in remuxedPaths &&
-                ignoreEditListPaths.add(path)
+                ReelPlayerFactory.isMp4FamilyExtension(path) && path !in pathState.remuxedPaths &&
+                pathState.ignoreEditListPaths.add(path)
             ) {
-                // Keep the video: retry once with Mp4Extractor ignoring the
-                // edit list, bypassing a corrupt edts box (COTE S4.mp4 OOMs
-                // in parseEdts) instead of dropping straight to audio-only
-                // remux. Only if this also fails do the branches below run.
                 val wasPlaying = player.playWhenReady
                 preparePlayerForPath(player, path, player.currentPosition.coerceAtLeast(0L))
                 player.playWhenReady = wasPlaying
             } else if (
                 path != null && player != null &&
                 AudioRemuxer.isLocalPath(path) &&
-                (AudioRemuxer.isAudioExtension(path) || path in audioOnlyPaths || isOomError(error)) &&
-                path !in remuxedPaths &&
-                remuxAttemptedPaths.add(path)
+                (AudioRemuxer.isAudioExtension(path) || path in pathState.audioOnlyPaths || ReelPlayerFactory.isOomError(error)) &&
+                path !in pathState.remuxedPaths &&
+                pathState.remuxAttemptedPaths.add(path)
             ) {
-                // Audio extensions and OOM container-parse failures remux
-                // immediately instead of allocating ~2.1GB a second time;
-                // other local video errors reach here after the ignore-edit-
-                // lists and audio-only retries failed: extract just the
-                // audio track instead of source-erroring.
                 val pos = player.currentPosition.coerceAtLeast(0L)
                 launchResolve(path) {
                     val remuxed = AudioRemuxer.remuxAudioTrack(context.cacheDir, path)
                     if (boundPlayers[path] !== player) return@launchResolve
                     if (remuxed != null) {
-                        remuxedPaths[path] = remuxed.absolutePath
-                        terminalErrorPaths.remove(path)
+                        pathState.remuxedPaths[path] = remuxed.absolutePath
+                        pathState.terminalErrorPaths.remove(path)
                         preparePlayerForPath(player, path, pos)
-                        // Remux takes seconds: never start an off-screen or
-                        // since-paused reel when it finishes.
                         player.playWhenReady = (path == activeBoundPath) && activeShouldPlay
                     } else {
-                        terminalErrorPaths.add(path)
+                        pathState.terminalErrorPaths.add(path)
                         if (path == activeBoundPath) {
                             onStreamError?.invoke(error.localizedMessage ?: "Playback failed")
                         } else {
-                            remuxFailedPaths.add(path)
+                            pathState.remuxFailedPaths.add(path)
                         }
                     }
                 }
-            } else if (path != null && player != null && AudioRemuxer.isLocalPath(path) && !AudioRemuxer.isAudioExtension(path) && audioOnlyPaths.add(path)) {
+            } else if (path != null && player != null && AudioRemuxer.isLocalPath(path) && !AudioRemuxer.isAudioExtension(path) && pathState.audioOnlyPaths.add(path)) {
                 val wasPlaying = player.playWhenReady
                 preparePlayerForPath(player, path, player.currentPosition.coerceAtLeast(0L))
                 player.playWhenReady = wasPlaying
             } else {
-                if (path != null) terminalErrorPaths.add(path)
+                if (path != null) pathState.terminalErrorPaths.add(path)
                 onStreamError?.invoke(error.localizedMessage ?: "Playback failed")
             }
         }
@@ -229,19 +177,10 @@ class ReelPlayerPool(private val context: Context, private val networkServersPro
                 val becameActive = activeBoundPath != path
                 activeBoundPath = path; activeMuted = isMuted; activeDsp = dspSettings; activeShouldPlay = shouldPlayActive
                 attachActiveListener(player)
-                if (remuxFailedPaths.remove(path)) onStreamError?.invoke("Could not extract audio from this file")
-                // A neighbour preload can error before the active listener
-                // is attached; ExoPlayer then sits in its error state and
-                // playWhenReady alone never retries. Re-prepare once now
-                // that errors are observed (guarded so a final, already
-                // handled error does not loop on every syncWindow).
-                // Terminal errors (incl. YouTube/network, never added to
-                // remuxAttemptedPaths) must not re-prepare on every
-                // syncWindow; one fresh attempt when the reel becomes
-                // active again is allowed.
-                if (player.playerError != null && resolveJobs[path]?.isActive != true &&
-                    (path !in terminalErrorPaths || becameActive)) {
-                    terminalErrorPaths.remove(path)
+                if (pathState.remuxFailedPaths.remove(path)) onStreamError?.invoke("Could not extract audio from this file")
+                if (player.playerError != null && pathState.resolveJobs[path]?.isActive != true &&
+                    (path !in pathState.terminalErrorPaths || becameActive)) {
+                    pathState.terminalErrorPaths.remove(path)
                     preparePlayerForPath(player, path, player.currentPosition.coerceAtLeast(0L))
                 }
                 player.volume = if (isMuted) 0f else 1f
@@ -302,10 +241,11 @@ class ReelPlayerPool(private val context: Context, private val networkServersPro
     }
 
     fun pauseAll() { activeShouldPlay = false; boundPlayers.values.forEach { it.playWhenReady = false } }
-    fun setVideoTrackEnabled(enabled: Boolean) { boundPlayers.forEach { (path, p) -> p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, !enabled || path in audioOnlyPaths || AudioRemuxer.isAudioExtension(path)).build() } }
+    fun setVideoTrackEnabled(enabled: Boolean) { boundPlayers.forEach { (path, p) -> p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, !enabled || path in pathState.audioOnlyPaths || AudioRemuxer.isAudioExtension(path)).build() } }
     fun trimToActive() { val keep = activeBoundPath; boundPlayers.keys.filter { it != keep }.forEach { k -> clearTransientPathState(k); boundPlayers.remove(k)?.let { recycle(it) } } }
 
-    fun remapPath(oldPath: String, newPath: String): Boolean { if (audioOnlyPaths.remove(oldPath)) audioOnlyPaths.add(newPath); remuxedPaths.remove(oldPath)?.let { remuxedPaths[newPath] = it }; if (remuxAttemptedPaths.remove(oldPath)) remuxAttemptedPaths.add(newPath); if (remuxFailedPaths.remove(oldPath)) remuxFailedPaths.add(newPath); if (remuxCacheRetryPaths.remove(oldPath)) remuxCacheRetryPaths.add(newPath); if (terminalErrorPaths.remove(oldPath)) terminalErrorPaths.add(newPath); if (ignoreEditListPaths.remove(oldPath)) ignoreEditListPaths.add(newPath)
+    fun remapPath(oldPath: String, newPath: String): Boolean {
+        pathState.remap(oldPath, newPath)
         if (oldPath == newPath) return true
         val player = boundPlayers.remove(oldPath) ?: return false
         boundPlayers[newPath] = player
@@ -323,7 +263,8 @@ class ReelPlayerPool(private val context: Context, private val networkServersPro
 
     fun releaseAll() {
         released = true; activeBoundPath = null; activeShouldPlay = false
-        resolveJobs.values.forEach { it.cancel() }; resolveJobs.clear(); retriedPaths.clear(); audioOnlyPaths.clear(); remuxedPaths.clear(); remuxAttemptedPaths.clear(); remuxFailedPaths.clear(); remuxCacheRetryPaths.clear(); terminalErrorPaths.clear() // ignoreEditListPaths kept: avoids re-parsing a known corrupt edts
+        BackgroundPlaybackService.onPlayerPoolReleased()
+        pathState.resetOnRelease()
         attachActiveListener(null)
         boundPlayers.values.forEach { runCatching { it.release() } }; boundPlayers.clear()
         while (idlePlayers.isNotEmpty()) runCatching { idlePlayers.removeFirst().release() }
@@ -337,12 +278,11 @@ class ReelPlayerPool(private val context: Context, private val networkServersPro
 
     fun attachExternalSubtitle(path: String, subUri: Uri, label: String) {
         val player = boundPlayers[path] ?: return
+        if (YouTubeStreamEngine.isYouTubePath(path)) return
         val pos = player.currentPosition.coerceAtLeast(0L); val wasPlaying = player.playWhenReady
-        val mime = when { label.endsWith(".vtt", true) -> MimeTypes.TEXT_VTT; label.endsWith(".ass", true) || label.endsWith(".ssa", true) -> MimeTypes.TEXT_SSA; else -> MimeTypes.APPLICATION_SUBRIP }
-        val subCfg = MediaItem.SubtitleConfiguration.Builder(subUri).setMimeType(mime).setLabel(label).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
-        val uri = if (path.startsWith("content://") || com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(path)) Uri.parse(path) else Uri.fromFile(File(path))
+        val effectivePath = pathState.remuxedPaths[path] ?: path
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
-        prepareMediaItemForPath(player, path, MediaItem.Builder().setUri(uri).setSubtitleConfigurations(listOf(subCfg)).build(), pos)
+        prepareMediaItemForPath(player, path, ReelPlayerFactory.buildExternalSubtitleItem(effectivePath, subUri, label), pos)
         player.playWhenReady = wasPlaying
     }
 
@@ -363,41 +303,15 @@ class ReelPlayerPool(private val context: Context, private val networkServersPro
     @OptIn(UnstableApi::class)
     private fun acquireOrCreatePlayer(): ExoPlayer {
         if (idlePlayers.isNotEmpty()) return idlePlayers.removeFirst()
-        val dspProcessor = ReelAudioProcessor()
-        val extMode = if (preferSoftware) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
-        val renderersFactory: DefaultRenderersFactory = runCatching {
-            object : NextRenderersFactory(context.applicationContext) {
-                override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
-                    DefaultAudioSink.Builder(context).setEnableFloatOutput(false).setEnableAudioOutputPlaybackParameters(false).setAudioProcessors(arrayOf(dspProcessor)).build()
-            }.setExtensionRendererMode(extMode).setEnableDecoderFallback(true).setEnableAudioFloatOutput(false)
-        }.getOrElse {
-            object : DefaultRenderersFactory(context.applicationContext) {
-                override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
-                    DefaultAudioSink.Builder(context).setEnableFloatOutput(false).setEnableAudioOutputPlaybackParameters(false).setAudioProcessors(arrayOf(dspProcessor)).build()
-            }.setEnableDecoderFallback(true)
-        }
-
-        val loadControl = DefaultLoadControl.Builder().setBufferDurationsMs(1_500, 8_000, 250, 500).setPrioritizeTimeOverSizeThresholds(true).build()
-        val audioAttrs = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
-
-        val wiring = AssSubtitleEngine.createWiring(vaultDataSourceFactory, renderersFactory, libassEnabled)
-        return runCatching {
-            ExoPlayer.Builder(context.applicationContext, wiring.renderersFactory)
-                .setMediaSourceFactory(wiring.mediaSourceFactory).setLoadControl(loadControl)
-                .setAudioAttributes(audioAttrs, true).setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL)
-                .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
-                .experimentalSetDynamicSchedulingEnabled(true).build()
-        }.getOrElse {
-            val fallbackFactory = object : DefaultRenderersFactory(context.applicationContext) {
-                override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
-                    DefaultAudioSink.Builder(context).setEnableFloatOutput(false).setEnableAudioOutputPlaybackParameters(false).setAudioProcessors(arrayOf(dspProcessor)).build()
-            }.setEnableDecoderFallback(true)
-            val fbWiring = AssSubtitleEngine.createWiring(vaultDataSourceFactory, fallbackFactory, libassEnabled)
-            ExoPlayer.Builder(context.applicationContext, fbWiring.renderersFactory)
-                .setMediaSourceFactory(fbWiring.mediaSourceFactory).setLoadControl(loadControl)
-                .setAudioAttributes(audioAttrs, true).setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL)
-                .build().also { p -> fbWiring.handler?.let { h -> AssSubtitleEngine.attachToPlayer(h, p); assHandlers[p] = h } }
-        }.also { p -> processors[p] = dspProcessor; if (p !in assHandlers) wiring.handler?.let { h -> AssSubtitleEngine.attachToPlayer(h, p); assHandlers[p] = h } }
+        val created = ReelPlayerFactory.createPlayer(
+            appContext = context.applicationContext,
+            dataSourceFactory = vaultDataSourceFactory,
+            preferSoftware = preferSoftware,
+            libassEnabled = libassEnabled
+        )
+        processors[created.player] = created.processor
+        created.assHandler?.let { assHandlers[created.player] = it }
+        return created.player
     }
 
     /**
@@ -408,7 +322,7 @@ class ReelPlayerPool(private val context: Context, private val networkServersPro
      */
     @OptIn(UnstableApi::class)
     private fun prepareMediaItemForPath(player: ExoPlayer, path: String, item: MediaItem, seekMs: Long) {
-        if (path in ignoreEditListPaths) {
+        if (path in pathState.ignoreEditListPaths) {
             val factory = AssSubtitleEngine.createMediaSourceFactory(
                 vaultDataSourceFactory,
                 assHandlers[player],
@@ -425,79 +339,60 @@ class ReelPlayerPool(private val context: Context, private val networkServersPro
     @OptIn(UnstableApi::class)
     private fun preparePlayerForPath(player: ExoPlayer, path: String, seekMs: Long, forceRefresh: Boolean = false) {
         rgTracker.reset(player); processors[player]?.setReplayGainDb(0f)
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, path in audioOnlyPaths || AudioRemuxer.isAudioExtension(path)).setAudioOffloadPreferences(androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.Builder().setAudioOffloadMode(androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED).build()).build()
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, path in pathState.audioOnlyPaths || AudioRemuxer.isAudioExtension(path)).setAudioOffloadPreferences(androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.Builder().setAudioOffloadMode(androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED).build()).build()
         if (!YouTubeStreamEngine.isYouTubePath(path)) {
-            val cachedRemux = remuxedPaths[path]
+            val cachedRemux = pathState.remuxedPaths[path]
             if (cachedRemux != null) {
                 if (File(cachedRemux).let { it.isFile && it.length() > 0L }) {
-                    prepareMediaItemForPath(player, path, toMediaItem(cachedRemux), seekMs)
+                    prepareMediaItemForPath(player, path, ReelPlayerFactory.toMediaItem(cachedRemux), seekMs)
                     return
                 }
-                remuxedPaths.remove(path); remuxAttemptedPaths.remove(path)
+                pathState.remuxedPaths.remove(path); pathState.remuxAttemptedPaths.remove(path)
             }
-            if (AudioRemuxer.isMisnamedAudioCandidate(path) && path in remuxAttemptedPaths && resolveJobs[path]?.isActive == true) {
-                return // remux already in flight; its job prepares the player
+            if (AudioRemuxer.isMisnamedAudioCandidate(path) && path in pathState.remuxAttemptedPaths && pathState.resolveJobs[path]?.isActive == true) {
+                return
             }
-            if (AudioRemuxer.isMisnamedAudioCandidate(path) && path !in remuxAttemptedPaths) {
+            if (AudioRemuxer.isMisnamedAudioCandidate(path) && path !in pathState.remuxAttemptedPaths) {
                 launchResolve(path) {
                     val needsRemux = AudioRemuxer.shouldRemuxProactivelyAsync(path)
                     if (boundPlayers[path] !== player) return@launchResolve
                     if (!needsRemux) {
-                        prepareMediaItemForPath(player, path, toMediaItem(path), seekMs)
+                        prepareMediaItemForPath(player, path, ReelPlayerFactory.toMediaItem(path), seekMs)
                         return@launchResolve
                     }
-                    remuxAttemptedPaths.add(path)
+                    pathState.remuxAttemptedPaths.add(path)
                     val out = AudioRemuxer.remuxAudioTrack(context.cacheDir, path)
                     if (boundPlayers[path] !== player) return@launchResolve
                     if (out != null) {
-                        remuxedPaths[path] = out.absolutePath; remuxFailedPaths.remove(path); terminalErrorPaths.remove(path)
-                        prepareMediaItemForPath(player, path, toMediaItem(out.absolutePath), seekMs)
+                        pathState.remuxedPaths[path] = out.absolutePath; pathState.remuxFailedPaths.remove(path); pathState.terminalErrorPaths.remove(path)
+                        prepareMediaItemForPath(player, path, ReelPlayerFactory.toMediaItem(out.absolutePath), seekMs)
                     } else if (path == activeBoundPath) {
-                        terminalErrorPaths.add(path)
+                        pathState.terminalErrorPaths.add(path)
                         onStreamError?.invoke("Could not extract audio from this file")
                     } else {
-                        remuxFailedPaths.add(path)
+                        pathState.remuxFailedPaths.add(path)
                     }
                 }
                 return
             }
-            prepareMediaItemForPath(player, path, toMediaItem(path), seekMs)
+            prepareMediaItemForPath(player, path, ReelPlayerFactory.toMediaItem(path), seekMs)
             return
         }
         launchResolve(path) {
             YouTubeStreamEngine.resolvePlayableStream(path, forceRefresh)
                 .onSuccess { stream ->
                     if (boundPlayers[path] !== player) return@onSuccess
-                    val httpFactory = DefaultHttpDataSource.Factory()
-                        .setUserAgent(stream.userAgent)
-                        .setAllowCrossProtocolRedirects(true)
-                        .setConnectTimeoutMs(12_000).setReadTimeoutMs(15_000)
-                    val ytFactory = DefaultMediaSourceFactory(httpFactory)
-                    val vidUrl = stream.videoUrl; val audUrl = stream.audioUrl; val hlsUrl = stream.hlsManifestUrl
-
-                    if (vidUrl != null && audUrl != null) {
-                        val vSrc = ytFactory.createMediaSource(MediaItem.fromUri(Uri.parse(vidUrl)))
-                        val aSrc = ytFactory.createMediaSource(MediaItem.fromUri(Uri.parse(audUrl)))
-                        player.setMediaSource(MergingMediaSource(vSrc, aSrc))
-                    } else if (hlsUrl != null && (vidUrl == null && audUrl == null)) {
-                        val hlsSrc = HlsMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(Uri.parse(hlsUrl)))
-                        player.setMediaSource(hlsSrc)
-                    } else {
-                        val single = vidUrl ?: audUrl ?: return@onSuccess
-                        player.setMediaSource(ytFactory.createMediaSource(MediaItem.fromUri(Uri.parse(single))))
-                    }
-                    player.prepare()
+                    val source = ReelPlayerFactory.buildYouTubeMediaSource(stream) ?: return@onSuccess
+                    player.setMediaSource(source)
                     if (seekMs > 0L) player.seekTo(seekMs)
+                    player.prepare()
                 }
                 .onFailure { err ->
-                    terminalErrorPaths.add(path)
+                    pathState.terminalErrorPaths.add(path)
                     if (path == activeBoundPath) onStreamError?.invoke("YouTube: ${err.message ?: "Stream unavailable"}")
                 }
         }
     }
-
-    private fun toMediaItem(path: String): MediaItem =
-        MediaItem.fromUri(if (path.startsWith("content://") || path.startsWith("http://") || path.startsWith("https://") || com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(path)) Uri.parse(path) else Uri.fromFile(File(path)))
 
     companion object { const val MAX_PLAYERS = 3 }
 }

@@ -28,6 +28,7 @@ class EncryptedVaultDataSource(private val context: Context) : BaseDataSource(fa
     private var scratch = ByteArray(16 * 1024)
 
     override fun open(dataSpec: DataSpec): Long {
+        if (!VaultCrypto.isVaultUnlocked) throw IOException("Private Vault is locked")
         currentUri = dataSpec.uri
         transferInitializing(dataSpec)
         val path = dataSpec.uri.path ?: throw IOException("Missing vault file path")
@@ -36,21 +37,26 @@ class EncryptedVaultDataSource(private val context: Context) : BaseDataSource(fa
 
         val handle = RandomAccessFile(file, "r")
         raf = handle
-        val header = ByteArray(VaultCrypto.HEADER_SIZE)
-        if (handle.read(header) != VaultCrypto.HEADER_SIZE || !header.copyOf(8).contentEquals(VaultCrypto.MAGIC)) {
-            close(); throw IOException("Invalid encrypted vault header")
-        }
-        val iv = header.copyOfRange(8, VaultCrypto.HEADER_SIZE)
-        val plainLength = (file.length() - VaultCrypto.HEADER_SIZE).coerceAtLeast(0L)
-        val startPos = dataSpec.position
-        if (startPos > plainLength) { close(); throw EOFException() }
+        try {
+            val header = ByteArray(VaultCrypto.HEADER_SIZE)
+            if (handle.read(header) != VaultCrypto.HEADER_SIZE || !header.copyOf(8).contentEquals(VaultCrypto.MAGIC)) {
+                throw IOException("Invalid encrypted vault header")
+            }
+            val iv = header.copyOfRange(8, VaultCrypto.HEADER_SIZE)
+            val plainLength = (file.length() - VaultCrypto.HEADER_SIZE).coerceAtLeast(0L)
+            val startPos = dataSpec.position
+            if (startPos > plainLength) throw EOFException()
 
-        handle.seek(VaultCrypto.HEADER_SIZE + startPos)
-        cipher = VaultCrypto.createSeekedDecryptCipher(VaultCrypto.getOrCreateMasterKey(context), iv, startPos)
-        bytesRemaining = if (dataSpec.length != C.LENGTH_UNSET.toLong()) minOf(dataSpec.length, plainLength - startPos) else plainLength - startPos
-        opened = true
-        transferStarted(dataSpec)
-        return bytesRemaining
+            handle.seek(VaultCrypto.HEADER_SIZE + startPos)
+            cipher = VaultCrypto.createSeekedDecryptCipher(VaultCrypto.getOrCreateMasterKey(context), iv, startPos)
+            bytesRemaining = if (dataSpec.length != C.LENGTH_UNSET.toLong()) minOf(dataSpec.length, plainLength - startPos) else plainLength - startPos
+            opened = true
+            transferStarted(dataSpec)
+            return bytesRemaining
+        } catch (t: Throwable) {
+            close()
+            if (t is IOException) throw t else throw IOException("Failed to open encrypted vault file", t)
+        }
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
@@ -58,7 +64,7 @@ class EncryptedVaultDataSource(private val context: Context) : BaseDataSource(fa
         if (bytesRemaining <= 0L) return C.RESULT_END_OF_INPUT
         val handle = raf ?: return C.RESULT_END_OF_INPUT
         val c = cipher ?: return C.RESULT_END_OF_INPUT
-        val toRead = minOf(length.toLong(), bytesRemaining).toInt()
+        val toRead = minOf(length.toLong(), bytesRemaining, 64 * 1024L).toInt()
         if (scratch.size < toRead) scratch = ByteArray(toRead)
         val read = handle.read(scratch, 0, toRead)
         if (read <= 0) return C.RESULT_END_OF_INPUT

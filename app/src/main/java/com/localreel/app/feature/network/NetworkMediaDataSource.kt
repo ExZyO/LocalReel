@@ -76,7 +76,7 @@ private class RoutingNetworkDataSource(
                     NetworkMediaClient.buildBasicAuthHeader(server)?.let { put("Authorization", it) }
                 }
                 val http = DefaultHttpDataSource.Factory()
-                    .setAllowCrossProtocolRedirects(true)
+                    .setAllowCrossProtocolRedirects(false)
                     .setConnectTimeoutMs(15_000)
                     .setReadTimeoutMs(25_000)
                     .createDataSource()
@@ -135,7 +135,9 @@ private class SmbDataSource(
         uri = dataSpec.uri
         transferInitializing(dataSpec)
         try {
-            val smbRel = listOf(server.basePath, relativePath)
+            val safeSegments = relativePath.replace('\\', '/').split('/').filter { it.isNotBlank() }
+            if (safeSegments.any { it == ".." || it == "." }) throw IOException("Invalid SMB path traversal segment")
+            val smbRel = listOf(server.basePath, safeSegments.joinToString("\\"))
                 .filter { it.isNotBlank() }
                 .joinToString("\\")
                 .replace('/', '\\')

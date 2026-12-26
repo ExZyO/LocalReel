@@ -27,48 +27,68 @@ object VaultCrypto {
     const val HEADER_SIZE = 24
     const val VAULT_EXT = ".lrv"
     private const val KEK_ALIAS = "localreel_vault_kek_v1"
+    private const val NET_KEK_ALIAS = "localreel_net_kek_v1"
     private const val PREFS_NAME = "localreel_vault_sec"
+    private const val NET_PREFS_NAME = "localreel_net_sec"
     private const val KEY_WRAPPED = "wrapped_dek"
     private const val KEY_WRAPPED_IV = "wrapped_dek_iv"
 
     @Volatile private var cachedKey: SecretKey? = null
+    @Volatile private var cachedNetKey: SecretKey? = null
+    @Volatile var isVaultUnlocked: Boolean = false
 
     fun clearCachedKey() {
-        synchronized(this) { cachedKey = null }
+        synchronized(this) {
+            cachedKey = null
+            isVaultUnlocked = false
+        }
     }
 
     fun getOrCreateMasterKey(context: Context): SecretKey {
         cachedKey?.let { return it }
         synchronized(this) {
             cachedKey?.let { return it }
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val wrappedB64 = prefs.getString(KEY_WRAPPED, null)
-            val ivB64 = prefs.getString(KEY_WRAPPED_IV, null)
-            val kek = getOrCreateKeyStoreKek()
+            return unwrapOrCreateKey(context, PREFS_NAME, KEK_ALIAS).also { cachedKey = it }
+        }
+    }
 
-            val rawKey = if (wrappedB64 != null && ivB64 != null) {
-                runCatching {
-                    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                    cipher.init(Cipher.DECRYPT_MODE, kek, GCMParameterSpec(128, Base64.decode(ivB64, Base64.NO_WRAP)))
-                    cipher.doFinal(Base64.decode(wrappedB64, Base64.NO_WRAP))
-                }.getOrNull()
-            } else null
+    /** Separate KEK + DEK for NetworkServerStore so network shares never share or unlock Private Vault keys. */
+    fun getOrCreateNetworkKey(context: Context): SecretKey {
+        cachedNetKey?.let { return it }
+        synchronized(this) {
+            cachedNetKey?.let { return it }
+            return unwrapOrCreateKey(context, NET_PREFS_NAME, NET_KEK_ALIAS).also { cachedNetKey = it }
+        }
+    }
 
-            val finalBytes = rawKey ?: ByteArray(32).also { fresh ->
+    private fun unwrapOrCreateKey(context: Context, prefsName: String, kekAlias: String): SecretKey {
+        val prefs = context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        val wrappedB64 = prefs.getString(KEY_WRAPPED, null)
+        val ivB64 = prefs.getString(KEY_WRAPPED_IV, null)
+        val kek = getOrCreateKeyStoreKek(kekAlias)
+
+        val finalBytes = if (wrappedB64 != null && ivB64 != null) {
+            // Fail closed: NEVER overwrite an existing wrapped key on a transient Keystore failure.
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, kek, GCMParameterSpec(128, Base64.decode(ivB64, Base64.NO_WRAP)))
+            cipher.doFinal(Base64.decode(wrappedB64, Base64.NO_WRAP))
+        } else {
+            ByteArray(32).also { fresh ->
                 SecureRandom().nextBytes(fresh)
                 val cipher = Cipher.getInstance("AES/GCM/NoPadding")
                 cipher.init(Cipher.ENCRYPT_MODE, kek)
                 val enc = cipher.doFinal(fresh)
-                prefs.edit()
-                    .putString(KEY_WRAPPED, Base64.encodeToString(enc, Base64.NO_WRAP))
-                    .putString(KEY_WRAPPED_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-                    .apply()
+                check(
+                    prefs.edit()
+                        .putString(KEY_WRAPPED, Base64.encodeToString(enc, Base64.NO_WRAP))
+                        .putString(KEY_WRAPPED_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                        .commit()
+                ) { "Failed to persist wrapped key" }
             }
-            val spec = SecretKeySpec(finalBytes, "AES")
-            finalBytes.fill(0)
-            cachedKey = spec
-            return spec
         }
+        val spec = SecretKeySpec(finalBytes, "AES")
+        finalBytes.fill(0)
+        return spec
     }
 
     fun isEncryptedFile(file: File): Boolean {
@@ -103,8 +123,10 @@ object VaultCrypto {
 
     fun decryptFile(context: Context, src: File, dst: File): Boolean = runCatching {
         if (!isEncryptedFile(src)) return StorageAccess.moveFileSafely(src, dst)
+        val expectedPlainLen = (src.length() - HEADER_SIZE).coerceAtLeast(0L)
         val key = getOrCreateMasterKey(context)
         dst.parentFile?.mkdirs()
+        var written = 0L
         FileInputStream(src).use { input ->
             val header = ByteArray(HEADER_SIZE)
             if (input.read(header) != HEADER_SIZE) return false
@@ -114,11 +136,13 @@ object VaultCrypto {
                 while (true) {
                     val n = input.read(inBuf); if (n <= 0) break
                     val produced = cipher.update(inBuf, 0, n, outBuf, 0)
-                    if (produced > 0) output.write(outBuf, 0, produced)
+                    if (produced > 0) { output.write(outBuf, 0, produced); written += produced }
                 }
-                val fin = cipher.doFinal(); if (fin.isNotEmpty()) output.write(fin)
+                val fin = cipher.doFinal()
+                if (fin.isNotEmpty()) { output.write(fin); written += fin.size }
             }
         }
+        check(written == expectedPlainLen && dst.length() == expectedPlainLen) { "Decrypted size mismatch" }
         true
     }.onFailure { runCatching { dst.delete() } }.getOrDefault(false)
 
@@ -145,12 +169,12 @@ object VaultCrypto {
         return out
     }
 
-    private fun getOrCreateKeyStoreKek(): SecretKey {
+    private fun getOrCreateKeyStoreKek(alias: String): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(KEK_ALIAS, null) as? SecretKey)?.let { return it }
+        (ks.getKey(alias, null) as? SecretKey)?.let { return it }
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         gen.init(
-            KeyGenParameterSpec.Builder(KEK_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256)

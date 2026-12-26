@@ -117,9 +117,32 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
-        // Empty beyond super: Cast init -> CastController (feed open),
+        com.localreel.app.core.util.DebugHealthWatchdog.installIfDebuggable(this)
+        // Empty beyond super + debug-only watchdog: Cast init -> CastController (feed open),
         // audio/DSP -> ensureDeferredSyncStarted() (post-first-frame).
-        // Touching lazy delegates here verifies heavy classes cold (cold426).
+    }
+
+    fun saveProgressAsync(path: String, positionMs: Long) {
+        appScope.launch { repository.saveProgress(path, positionMs) }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            runCatching { prefs.flushPendingDspWrite() }
+        }
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            com.localreel.app.feature.media.SponsorBlockClient.clearCache()
+            com.localreel.app.feature.media.LyricsEngine.clearAllCache()
+            com.localreel.app.feature.media.YouTubeStreamEngine.clearCache()
+            runCatching { SingletonImageLoader.get(this).memoryCache?.clear() }
+            if (!com.localreel.app.core.util.VaultCrypto.isVaultUnlocked) {
+                com.localreel.app.feature.browser.VaultThumbCache.clear()
+            }
+            if (!isFeedForeground && !_isActivePlaying.value) {
+                playerPoolIfCreated?.trimToActive()
+            }
+        }
     }
 
     fun updateActiveSession(request: FeedLaunchRequest, video: VideoItem?, playing: Boolean) {
@@ -141,7 +164,7 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
             playerPool.reopenIfNeeded()
             val idx = req.startIndex.coerceIn(0, (req.videos.size - 1).coerceAtLeast(0))
             val window = req.videos.subList((idx - 1).coerceAtLeast(0), (idx + 2).coerceAtMost(req.videos.size)).map { it.path }.toSet()
-            playerPool.syncWindow(window, path, true, prefs.loopVideo.value, activePlaybackSpeed, false, resolveDspForPath(path), false, useLibass = prefs.libassSubtitles.value)
+            playerPool.syncWindow(window, path, true, prefs.loopVideo.value, activePlaybackSpeed, false, resolveDspForPath(path), prefs.preferSoftwareDecoder.value, useLibass = prefs.libassSubtitles.value)
             player = playerPool.getBoundPlayer(path) ?: return
         }
         if (next && player.playbackState == Player.STATE_ENDED) {
@@ -290,12 +313,17 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
     private fun isYouTubePath(path: String): Boolean = path.startsWith("yt://") || path.startsWith("yta://")
     private fun isNetworkPath(path: String): Boolean = path.startsWith("net://")
 
+    // Shared cache-free OkHttp client so Coil's own diskCache is the single disk cache (no double-caching or per-request client churn).
+    private val coilOkHttpClient: okhttp3.OkHttpClient by lazy {
+        okhttp3.OkHttpClient.Builder().cache(null).build()
+    }
+
     override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
         .components {
-            add(OkHttpNetworkFetcherFactory())
+            add(OkHttpNetworkFetcherFactory(callFactory = { coilOkHttpClient }))
             add(VideoFrameDecoder.Factory())
         }
-        .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.25).build() }
+        .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.20).build() }
         .diskCache { DiskCache.Builder().directory(File(context.cacheDir, "video_thumbs")).maxSizeBytes(250L * 1024L * 1024L).build() }
         .allowHardware(true)
         .maxBitmapSize(Size(1024, 1024))

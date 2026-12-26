@@ -126,4 +126,23 @@ class ReelAudioProcessorTest {
         assertTrue(dsp.eqEnabled)
         assertTrue("Auto preamp should compensate +2.0 dB peak boost", dsp.preampDb <= -2.0f)
     }
+
+    @Test
+    fun handlesNonFiniteInputAndRejectsExcessiveChannelCount() {
+        val proc = ReelAudioProcessor()
+        assertEquals(
+            AudioProcessor.AudioFormat.NOT_SET,
+            proc.configure(AudioProcessor.AudioFormat(48_000, 12, C.ENCODING_PCM_FLOAT))
+        )
+
+        proc.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+        proc.flush(AudioProcessor.StreamMetadata.DEFAULT)
+        proc.updateSettings(DspSettings(eqEnabled = true, preampDb = 3f, limiterEnabled = true))
+
+        val bad = floatArrayOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, 0.25f, 0.25f, 0.25f)
+        proc.queueInput(makeFloatBuffer(bad))
+        val out = drainFloats(proc)
+        assertEquals(bad.size, out.size)
+        for (s in out) assertTrue("Expected finite sample, got $s", s.isFinite())
+    }
 }

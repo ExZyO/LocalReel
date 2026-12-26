@@ -4,15 +4,15 @@ import android.content.Context
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlin.math.roundToInt
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
@@ -142,15 +142,26 @@ fun AssSubtitleOverlay(
 ) {
     if (assHandler == null) return
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val bounds = AssSubtitleEngine.computeOverlayBounds(
-            containerW = maxWidth.value,
-            containerH = maxHeight.value,
-            videoW = videoWidth,
-            videoH = videoHeight,
-            fitInsideContainer = aspectMode == AspectMode.FIT
-        )
-        Box(modifier = Modifier.size(bounds.widthDp.dp, bounds.heightDp.dp)) {
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.layout { measurable, constraints ->
+                val maxW = constraints.maxWidth.coerceAtLeast(1)
+                val maxH = constraints.maxHeight.coerceAtLeast(1)
+                val bounds = AssSubtitleEngine.computeOverlayBounds(
+                    containerW = maxW.toFloat(),
+                    containerH = maxH.toFloat(),
+                    videoW = videoWidth,
+                    videoH = videoHeight,
+                    fitInsideContainer = aspectMode == AspectMode.FIT
+                )
+                val targetW = bounds.widthDp.roundToInt().coerceIn(1, maxW)
+                val targetH = bounds.heightDp.roundToInt().coerceIn(1, maxH)
+                val placeable = measurable.measure(Constraints.fixed(targetW, targetH))
+                layout(maxW, maxH) {
+                    placeable.place((maxW - targetW) / 2, (maxH - targetH) / 2)
+                }
+            }
+        ) {
             key(assHandler) {
                 AndroidView(
                     factory = { ctx: Context ->

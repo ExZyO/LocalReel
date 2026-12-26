@@ -19,6 +19,9 @@ interface TrashDao {
     suspend fun getByPath(trashPath: String): TrashEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: TrashEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<TrashEntity>)
 
     @Query("DELETE FROM trash_items WHERE trashPath IN (:paths)")

@@ -1,5 +1,6 @@
 package com.localreel.app.feature.media
 
+import android.util.LruCache
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Immutable
 import androidx.media3.common.Metadata
@@ -9,11 +10,11 @@ import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 @Immutable
@@ -49,13 +50,15 @@ object LyricsEngine {
     private val NOISE_TOKENS = Regex("""(?i)\b(official\s*(music\s*)?video|lyric\s*video|audio|hd|4k|1080p|720p|remastered|mv|hq)\b""")
     private val BRACKET_NOISE = Regex("""[\[(](official|lyric|audio|video|hd|4k|mv|hq|remastered)[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
 
-    private val cache = ConcurrentHashMap<String, LyricsDocument>()
+    private const val MAX_RESPONSE_BYTES = 1024 * 1024
+    private val cache = LruCache<String, LyricsDocument>(64)
 
-    fun getCached(mediaPath: String): LyricsDocument? = cache[mediaPath]
+    fun getCached(mediaPath: String): LyricsDocument? = cache.get(mediaPath)
     fun clearCache(mediaPath: String) { cache.remove(mediaPath) }
+    fun clearAllCache() { cache.evictAll() }
 
     suspend fun loadLocalSidecar(mediaPath: String): LyricsDocument? {
-        cache[mediaPath]?.let { return it }
+        cache.get(mediaPath)?.let { return it }
         if (mediaPath.startsWith("yt://") || mediaPath.startsWith("yta://") ||
             mediaPath.startsWith("net://") || mediaPath.startsWith("content://") ||
             mediaPath.endsWith(".lrv", ignoreCase = true)
@@ -70,7 +73,7 @@ object LyricsEngine {
                 ?: return@withContext null
 
             val raw = runCatching { candidate.readText(Charsets.UTF_8) }.getOrNull() ?: return@withContext null
-            parseLrc(raw, source = "Local .lrc")?.also { cache[mediaPath] = it }
+            parseLrc(raw, source = "Local .lrc")?.also { cache.put(mediaPath, it) }
         }
     }
 
@@ -111,12 +114,23 @@ object LyricsEngine {
                 }
                 val body = try {
                     check(conn.responseCode in 200..299) { "LRCLIB HTTP ${conn.responseCode}" }
-                    conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    conn.inputStream.use { input ->
+                        val out = ByteArrayOutputStream()
+                        val buf = ByteArray(8 * 1024)
+                        var total = 0
+                        while (true) {
+                            val n = input.read(buf); if (n <= 0) break
+                            total += n
+                            if (total > MAX_RESPONSE_BYTES) break
+                            out.write(buf, 0, n)
+                        }
+                        out.toString(Charsets.UTF_8.name())
+                    }
                 } finally {
                     conn.disconnect()
                 }
                 val doc = selectBestLrcLibMatch(body, durationMs)
-                if (doc != null) cache[mediaPath] = doc
+                if (doc != null) cache.put(mediaPath, doc)
                 doc
             }
         }

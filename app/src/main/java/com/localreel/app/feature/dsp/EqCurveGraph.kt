@@ -1,7 +1,9 @@
 package com.localreel.app.feature.dsp
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -149,8 +151,11 @@ fun EqFrequencyCurveGraph(
     mini: Boolean = false,
     bandCurves: List<ColoredBandCurve> = emptyList(),
     scrollFraction: Float = 0f,
-    viewportFraction: Float = 0f
+    viewportFraction: Float = 0f,
+    scrollState: ScrollState? = null
 ) {
+    val linePath = remember { Path() }
+    val fillPath = remember { Path() }
     Canvas(modifier = modifier) {
         val midY = size.height / 2f
         val maxDb = 15f
@@ -166,32 +171,31 @@ fun EqFrequencyCurveGraph(
 
         if (curveDb.isEmpty()) return@Canvas
 
-        fun buildSmoothPaths(samples: FloatArray): Pair<Path, Path> {
-            val line = Path()
-            val fill = Path()
+        fun buildSmoothPaths(samples: FloatArray) {
+            linePath.reset()
+            fillPath.reset()
             val n = samples.size
             val stepX = size.width / (n - 1).coerceAtLeast(1)
             var prevX = 0f
             var prevY = midY - (samples[0].coerceIn(-maxDb, maxDb) / maxDb) * verticalSpan
-            line.moveTo(prevX, prevY)
-            fill.moveTo(0f, midY)
-            fill.lineTo(prevX, prevY)
+            linePath.moveTo(prevX, prevY)
+            fillPath.moveTo(0f, midY)
+            fillPath.lineTo(prevX, prevY)
 
             for (i in 1 until n) {
                 val x = i * stepX
                 val y = midY - (samples[i].coerceIn(-maxDb, maxDb) / maxDb) * verticalSpan
                 val midX = (prevX + x) * 0.5f
                 val midPointY = (prevY + y) * 0.5f
-                line.quadraticTo(prevX, prevY, midX, midPointY)
-                fill.quadraticTo(prevX, prevY, midX, midPointY)
+                linePath.quadraticTo(prevX, prevY, midX, midPointY)
+                fillPath.quadraticTo(prevX, prevY, midX, midPointY)
                 prevX = x
                 prevY = y
             }
-            line.lineTo(prevX, prevY)
-            fill.lineTo(prevX, prevY)
-            fill.lineTo(size.width, midY)
-            fill.close()
-            return line to fill
+            linePath.lineTo(prevX, prevY)
+            fillPath.lineTo(prevX, prevY)
+            fillPath.lineTo(size.width, midY)
+            fillPath.close()
         }
 
         val hasPerBand = bandCurves.isNotEmpty()
@@ -205,20 +209,20 @@ fun EqFrequencyCurveGraph(
             val strokeAlpha = if (enabled) 0.92f else 0.35f
             for (bc in bandCurves) {
                 if (bc.db.isEmpty()) continue
-                val (bLine, bFill) = buildSmoothPaths(bc.db)
-                drawPath(bFill, color = bc.color.copy(alpha = fillAlpha))
+                buildSmoothPaths(bc.db)
+                drawPath(fillPath, color = bc.color.copy(alpha = fillAlpha))
                 drawPath(
-                    path = bLine,
+                    path = linePath,
                     color = bc.color.copy(alpha = strokeAlpha),
                     style = Stroke(width = bandStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
             }
         }
 
-        val (sumLine, sumFill) = buildSmoothPaths(curveDb)
+        buildSmoothPaths(curveDb)
         if (!hasPerBand && enabled) {
             drawPath(
-                path = sumFill,
+                path = fillPath,
                 brush = Brush.verticalGradient(
                     colors = listOf(
                         GraphicNeon.copy(alpha = if (mini) 0.20f else 0.24f),
@@ -241,15 +245,26 @@ fun EqFrequencyCurveGraph(
             else -> GraphicNeon
         }
         drawPath(
-            path = sumLine,
+            path = linePath,
             color = mainColor,
             style = Stroke(width = mainStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
 
-        // Poweramp sliding viewport thumb over the curve.
-        if (!mini && viewportFraction > 0f) {
-            val thumbW = (size.width * viewportFraction).coerceIn(size.width * 0.14f, size.width * 0.36f)
-            val left = (size.width - thumbW) * scrollFraction.coerceIn(0f, 1f)
+        // Poweramp sliding viewport thumb over the curve (read in draw phase so scrolling causes 0 recompositions).
+        val liveVpFrac: Float
+        val liveScrollFrac: Float
+        if (scrollState != null) {
+            val max = scrollState.maxValue
+            val vp = scrollState.viewportSize
+            liveScrollFrac = if (max > 0) (scrollState.value.toFloat() / max.toFloat()).coerceIn(0f, 1f) else 0f
+            liveVpFrac = if (max > 0 && vp > 0) (vp.toFloat() / (vp + max).toFloat()).coerceIn(0.14f, 0.36f) else 0f
+        } else {
+            liveScrollFrac = scrollFraction
+            liveVpFrac = viewportFraction
+        }
+        if (!mini && liveVpFrac > 0f) {
+            val thumbW = (size.width * liveVpFrac).coerceIn(size.width * 0.14f, size.width * 0.36f)
+            val left = (size.width - thumbW) * liveScrollFrac.coerceIn(0f, 1f)
             drawRoundRect(
                 color = Color(0x28FFFFFF),
                 topLeft = Offset(left, 2.dp.toPx()),

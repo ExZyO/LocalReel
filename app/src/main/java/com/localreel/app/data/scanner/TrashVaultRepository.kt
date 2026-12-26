@@ -80,7 +80,7 @@ class TrashVaultRepository(
             }
             val dst = File(trashDir, "${UUID.randomUUID().toString().take(8)}_${src.name}")
             if (StorageAccess.moveFileSafely(src, dst)) {
-                movedEntities += TrashEntity(
+                val entry = TrashEntity(
                     trashPath = dst.absolutePath,
                     originalPath = path,
                     originalName = src.name,
@@ -89,13 +89,20 @@ class TrashVaultRepository(
                     lastModified = existing?.lastModified ?: dst.lastModified(),
                     sizeBytes = existing?.sizeBytes ?: dst.length(),
                     durationMs = existing?.durationMs ?: 0L,
-                    deletedAt = now
+                    deletedAt = now,
+                    customOrder = existing?.customOrder ?: 0,
+                    lastPositionMs = existing?.lastPositionMs ?: 0L,
+                    playCount = existing?.playCount ?: 0,
+                    lastPlayedAt = existing?.lastPlayedAt ?: 0L,
+                    rating = existing?.rating ?: 0
                 )
+                // Persist per-item immediately so a mid-batch kill never orphans trashed files.
+                trashDao.upsert(entry)
+                movedEntities += entry
                 removedOrigPaths += path
             }
         }
 
-        if (movedEntities.isNotEmpty()) trashDao.upsertAll(movedEntities)
         if (removedOrigPaths.isNotEmpty()) {
             removedOrigPaths.chunked(450).forEach { videoDao.deleteByPaths(it) }
             StorageAccess.syncMediaStore(context, removedOrigPaths)
@@ -125,8 +132,15 @@ class TrashVaultRepository(
                     lastModified = entity.lastModified,
                     sizeBytes = target.length(),
                     durationMs = entity.durationMs,
-                    customOrder = 0
+                    customOrder = entity.customOrder,
+                    lastPositionMs = entity.lastPositionMs,
+                    playCount = entity.playCount,
+                    lastPlayedAt = entity.lastPlayedAt,
+                    rating = entity.rating
                 )
+                if (target.absolutePath != entity.originalPath) {
+                    bookmarkDao.remapVideoPath(entity.originalPath, target.absolutePath, target.name)
+                }
                 mediaSync += target.absolutePath
                 restored++
             }
@@ -178,23 +192,34 @@ class TrashVaultRepository(
             if (!src.exists()) continue
             val existing = videoDao.getByPath(path)
             val dst = File(vaultDir, "${UUID.randomUUID().toString().take(12)}${VaultCrypto.VAULT_EXT}")
-            if (VaultCrypto.encryptFile(context, src, dst) && src.delete()) {
-                locked += VaultEntity(
-                    vaultPath = dst.absolutePath,
-                    originalPath = path,
-                    originalName = src.name,
-                    parentPath = existing?.parentPath ?: src.parent.orEmpty(),
-                    rootPath = existing?.rootPath ?: src.parent.orEmpty(),
-                    lastModified = existing?.lastModified ?: dst.lastModified(),
-                    sizeBytes = existing?.sizeBytes ?: dst.length(),
-                    durationMs = existing?.durationMs ?: 0L,
-                    lockedAt = now
-                )
-                removedOrig += path
+            if (VaultCrypto.encryptFile(context, src, dst)) {
+                if (src.delete()) {
+                    val entry = VaultEntity(
+                        vaultPath = dst.absolutePath,
+                        originalPath = path,
+                        originalName = src.name,
+                        parentPath = existing?.parentPath ?: src.parent.orEmpty(),
+                        rootPath = existing?.rootPath ?: src.parent.orEmpty(),
+                        lastModified = existing?.lastModified ?: dst.lastModified(),
+                        sizeBytes = existing?.sizeBytes ?: dst.length(),
+                        durationMs = existing?.durationMs ?: 0L,
+                        lockedAt = now,
+                        customOrder = existing?.customOrder ?: 0,
+                        lastPositionMs = existing?.lastPositionMs ?: 0L,
+                        playCount = existing?.playCount ?: 0,
+                        lastPlayedAt = existing?.lastPlayedAt ?: 0L,
+                        rating = existing?.rating ?: 0
+                    )
+                    vaultDao.upsert(entry)
+                    locked += entry
+                    removedOrig += path
+                } else {
+                    // Clean up orphaned ciphertext if the original could not be deleted.
+                    runCatching { dst.delete() }
+                }
             }
         }
 
-        if (locked.isNotEmpty()) vaultDao.upsertAll(locked)
         if (removedOrig.isNotEmpty()) {
             removedOrig.chunked(450).forEach { videoDao.deleteByPaths(it) }
             StorageAccess.syncMediaStore(context, removedOrig)
@@ -221,9 +246,16 @@ class TrashVaultRepository(
                 lastModified = entity.lastModified,
                 sizeBytes = target.length(),
                 durationMs = entity.durationMs,
-                customOrder = 0
+                customOrder = entity.customOrder,
+                lastPositionMs = entity.lastPositionMs,
+                playCount = entity.playCount,
+                lastPlayedAt = entity.lastPlayedAt,
+                rating = entity.rating
             )
         )
+        if (target.absolutePath != entity.originalPath) {
+            bookmarkDao.remapVideoPath(entity.originalPath, target.absolutePath, target.name)
+        }
         StorageAccess.syncMediaStore(context, listOf(target.absolutePath))
         true
     }

@@ -30,6 +30,29 @@ object StorageAccess {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 
+    fun openManageAllFilesSettings(context: Context) {
+        val primary = buildManageAllFilesIntent(context)
+        if (runCatching { context.startActivity(primary) }.isSuccess) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val fallback = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { context.startActivity(fallback) }.isSuccess) return
+        }
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
+    fun isVaultPath(path: String): Boolean {
+        val norm = path.replace('\\', '/')
+        return norm.endsWith(VaultCrypto.VAULT_EXT, ignoreCase = true) ||
+            norm.contains("/.localreel_vault/", ignoreCase = true) ||
+            norm.endsWith("/.localreel_vault", ignoreCase = true)
+    }
+
     fun rootStoragePath(): String = Environment.getExternalStorageDirectory().absolutePath
 
     fun syncMediaStore(context: Context, paths: List<String>) {
@@ -38,9 +61,14 @@ object StorageAccess {
     }
 
     fun shareFile(context: Context, path: String, mimeOverride: String? = null) {
+        if (isVaultPath(path)) return
         val file = File(path)
         if (!file.exists()) return
         runCatching {
+            val canonical = file.canonicalPath
+            val privateData = context.applicationInfo.dataDir
+            if (privateData != null && canonical.startsWith(File(privateData).canonicalPath)) return
+            if (isVaultPath(canonical)) return
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             val mime = mimeOverride ?: when {
                 path.endsWith(".png", true) -> "image/png"
@@ -62,9 +90,17 @@ object StorageAccess {
         if (src.renameTo(dst)) return true
         return runCatching {
             src.copyTo(dst, overwrite = true)
-            src.delete()
-            dst.exists()
-        }.getOrDefault(false)
+            if (dst.exists() && dst.length() == src.length()) {
+                if (!src.delete()) {
+                    runCatching { dst.delete() }
+                    return false
+                }
+                true
+            } else {
+                runCatching { dst.delete() }
+                false
+            }
+        }.onFailure { runCatching { dst.delete() } }.getOrDefault(false)
     }
 
     fun getInstalledVersion(context: Context): String = runCatching {

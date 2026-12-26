@@ -106,7 +106,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         val filter = IntentFilter().apply { addAction(PIP_ACTION_PREV); addAction(PIP_ACTION_TOGGLE); addAction(PIP_ACTION_NEXT) }
         ContextCompat.registerReceiver(this, pipReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
 
@@ -131,6 +135,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() { runCatching { unregisterReceiver(pipReceiver) }; super.onDestroy() }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         if (intent.getBooleanExtra(BackgroundPlaybackService.EXTRA_OPEN_PLAYER, false)) openPlayerSignal++
         extractViewUri(intent)?.let { externalMediaUri = it }
     }
@@ -233,44 +238,70 @@ private fun LocalReelRoot(
         }
     }
 
-    LaunchedEffect(openPlayerSignal) { if (openPlayerSignal > 0) savedSession?.let { openFeedAnimated(it) } }
-    LaunchedEffect(externalMediaUri) {
+    LaunchedEffect(openPlayerSignal) {
+        if (openPlayerSignal > 0) {
+            savedSession?.takeIf { !it.fromVault || com.localreel.app.core.util.VaultCrypto.isVaultUnlocked }
+                ?.let { openFeedAnimated(it) }
+        }
+    }
+    LaunchedEffect(externalMediaUri, hasAccess) {
+        if (!hasAccess) return@LaunchedEffect
         val uri = externalMediaUri ?: return@LaunchedEffect
         ExternalMediaResolver.buildRequestFromUri(context, uri)?.let { openFeedAnimated(it) }
         onConsumeExternalUri()
     }
 
     DisposableEffect(lifecycleOwner) {
-        val obs = LifecycleEventObserver { _, ev -> if (ev == Lifecycle.Event.ON_RESUME) { hasAccess = StorageAccess.hasAllFilesAccess(context); UpdateManager.resumePendingInstallIfReady(context) } }
+        val obs = LifecycleEventObserver { _, ev ->
+            when (ev) {
+                Lifecycle.Event.ON_RESUME -> {
+                    hasAccess = StorageAccess.hasAllFilesAccess(context)
+                    UpdateManager.resumePendingInstallIfReady(context)
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    if (activeFeed?.fromVault == true || app.activeSession.value?.fromVault == true) {
+                        onFeedOpenChanged(false)
+                        onUpdatePipState(false, 16, 9)
+                        activeFeed = null
+                        app.stopBackgroundPlayback()
+                        app.clearActiveSession()
+                        com.localreel.app.core.util.VaultCrypto.clearCachedKey()
+                        com.localreel.app.feature.browser.VaultThumbCache.clear()
+                    }
+                }
+                else -> Unit
+            }
+        }
         lifecycleOwner.lifecycle.addObserver(obs); onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
-    if (!hasAccess) { PermissionGateScreen { context.startActivity(StorageAccess.buildManageAllFilesIntent(context)) }; return }
+    if (!hasAccess) { PermissionGateScreen { StorageAccess.openManageAllFilesSettings(context) }; return }
 
-    val browserVm: BrowserViewModel = viewModel(factory = remember(app) { BrowserViewModel.Factory(app.repository, app.trashVault, app.playbackRules, app.playlists, app.prefs) { app.networkServers } })
+    val browserVm: BrowserViewModel = viewModel(factory = remember(app) { BrowserViewModel.Factory(app.repository, app.trashVault, app.playbackRules, app.playlists, app.prefs, app.trackEq) { app.networkServers } })
     LaunchedEffect(Unit) { if (app.prefs.rootFolders.value.isNotEmpty()) browserVm.triggerRescan(silent = true); app.checkForUpdateSilently() }
     // Audio-route/DSP sync starts only after first frames are presented.
     LaunchedEffect(Unit) { withFrameNanos { }; withFrameNanos { }; app.ensureDeferredSyncStarted() }
 
-    // Dual-layer Poweramp live stack: Browser stays mounted underneath during interactive 1:1 transitions!
-    val reveal = playerReveal.value.coerceIn(0f, 1f)
+    // Dual-layer Poweramp live stack: read playerReveal only in draw phase (graphicsLayer) for zero per-frame recomposition.
     Box(modifier = Modifier.fillMaxSize().background(ReelColors.Background)) {
         if (!isInPipMode) {
             Box(
                 modifier = Modifier.fillMaxSize().graphicsLayer {
-                    // Exact Poweramp Z-Axis Fly-Through: parent expands forward (1.0 -> 1.22) as player opens
-                    val r = reveal.coerceIn(0f, 1f)
+                    val r = playerReveal.value.coerceIn(0f, 1f)
                     val s = 1f + r * 0.22f
                     scaleX = s; scaleY = s
-                    alpha = (1f - r * 0.88f).coerceIn(0.12f, 1f)
+                    alpha = if (r >= 0.999f) 0f else (1f - r).coerceIn(0f, 1f)
                 }
             ) {
                 BrowserScreen(
                     app = app, viewModel = browserVm, routeState = routeState, hasUpdateBadge = availableUpdate != null,
                     nowPlayingVideo = nowPlayingVideo, isPlayingNow = isPlayingNow,
-                    onMiniPlayerClick = { savedSession?.let { openFeedAnimated(it) } },
+                    onMiniPlayerClick = {
+                        savedSession?.takeIf { !it.fromVault || com.localreel.app.core.util.VaultCrypto.isVaultUnlocked }
+                            ?.let { openFeedAnimated(it) }
+                    },
                     onInteractiveEnterProgress = { p ->
-                        val s = savedSession ?: return@BrowserScreen
+                        val s = savedSession?.takeIf { !it.fromVault || com.localreel.app.core.util.VaultCrypto.isVaultUnlocked } ?: return@BrowserScreen
                         interactiveOpening = true
                         if (activeFeed == null) { onFeedOpenChanged(true); activeFeed = s }
                         scope.launch { playerReveal.snapTo(p.coerceIn(0f, 1f)) }
@@ -292,13 +323,19 @@ private fun LocalReelRoot(
         if (feedRequest != null) {
             Box(
                 modifier = Modifier.fillMaxSize().graphicsLayer {
-                    val r = if (isInPipMode) 1f else reveal.coerceIn(0f, 1f)
+                    val r = if (isInPipMode) 1f else playerReveal.value.coerceIn(0f, 1f)
                     val s = 0.72f + r * 0.28f
                     scaleX = s; scaleY = s
                     translationX = (1f - r) * 180f
                     translationY = (1f - r) * 90f
                     alpha = (0.15f + r * 0.85f).coerceIn(0f, 1f)
-                }.clip(RoundedCornerShape(if (isInPipMode) 0.dp else ((1f - reveal.coerceIn(0f, 1f)) * 32f).dp))
+                    if (r < 0.999f) {
+                        clip = true
+                        shape = RoundedCornerShape(((1f - r) * 32f).dp)
+                    } else {
+                        clip = false
+                    }
+                }
             ) {
                 VerticalFeedScreen(
                     app = app, request = feedRequest, isInPipMode = isInPipMode,

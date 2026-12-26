@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="localreel_vault_sec.xml" />
+        <exclude domain="sharedpref" path="localreel_net_sec.xml" />
+        <exclude domain="sharedpref" path="localreel_net_servers.xml" />
+        <exclude domain="database" path="localreel.db" />
+        <exclude domain="database" path="localreel.db-wal" />
+        <exclude domain="database" path="localreel.db-shm" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="localreel_vault_sec.xml" />
+        <exclude domain="sharedpref" path="localreel_net_sec.xml" />
+        <exclude domain="sharedpref" path="localreel_net_servers.xml" />
+        <exclude domain="database" path="localreel.db" />
+        <exclude domain="database" path="localreel.db-wal" />
+        <exclude domain="database" path="localreel.db-shm" />
+    </device-transfer>
+</data-extraction-rules>

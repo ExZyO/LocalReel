@@ -74,10 +74,19 @@ object NetworkMediaClient {
 
     fun buildWebDavUrl(server: NetworkServer, relativePath: String): String {
         val rawBase = server.host.trim().trimEnd('/')
-        val base = if (rawBase.startsWith("http://", true) || rawBase.startsWith("https://", true)) rawBase else "https://$rawBase"
+        var base = if (rawBase.startsWith("http://", true) || rawBase.startsWith("https://", true)) rawBase else "https://$rawBase"
+        if (server.port > 0) {
+            runCatching {
+                val parsed = URI(base)
+                if (parsed.port <= 0 && !parsed.host.isNullOrBlank()) {
+                    base = URI(parsed.scheme, parsed.userInfo, parsed.host, server.port, parsed.path, parsed.query, parsed.fragment)
+                        .toString().trimEnd('/')
+                }
+            }
+        }
         val fullRel = listOf(server.basePath, relativePath)
             .flatMap { it.replace('\\', '/').split('/') }
-            .filter { it.isNotBlank() }
+            .filter { it.isNotBlank() && it != "." && it != ".." }
             .joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
         return if (fullRel.isEmpty()) "$base/" else "$base/$fullRel"
     }
@@ -147,7 +156,21 @@ object NetworkMediaClient {
 
         httpClient.newCall(reqBuilder.build()).execute().use { resp ->
             check(resp.code in 200..299 || resp.code == 207) { "WebDAV HTTP ${resp.code}: ${resp.message}" }
-            val xml = resp.body?.string().orEmpty()
+            val body = resp.body
+            val xml = if (body != null) {
+                body.byteStream().use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val n = input.read(buf); if (n <= 0) break
+                        total += n
+                        check(total <= 4 * 1024 * 1024) { "WebDAV directory listing too large" }
+                        out.write(buf, 0, n)
+                    }
+                    out.toString(Charsets.UTF_8.name())
+                }
+            } else ""
             return parseWebDavPropfind(server, cleanRel, url, xml)
         }
     }
@@ -160,6 +183,7 @@ object NetworkMediaClient {
     ): NetworkDirectoryListing {
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = true
+            isExpandEntityReferences = false
             runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
             runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
             runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }

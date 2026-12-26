@@ -62,15 +62,19 @@ object EqPresets {
         EqPreset("Late Night", listOf(-3.0f, -2.0f, 0.0f, 2.0f, 3.5f, 3.5f, 2.5f, 1.0f, -1.0f, -2.0f))
     )
 
-    fun applyPreset(current: DspSettings, preset: EqPreset): DspSettings = current.copy(
-        eqEnabled = preset.name != "Flat" || current.eqEnabled,
-        parametricMode = preset.parametric,
-        preampDb = preset.preampDb,
-        presetName = preset.name,
-        bandsDb = if (preset.parametric) current.bandsDb else preset.bandsDb,
-        parametricBands = if (preset.parametric) preset.parametricBands else current.parametricBands,
-        bassBoost = preset.bassBoost,
-        trebleBoost = preset.trebleBoost,
-        stereoExpand = preset.stereoExpand
-    )
+    fun applyPreset(current: DspSettings, preset: EqPreset): DspSettings {
+        val applyExtras = preset.isUser || preset.name == "Flat" ||
+            preset.bassBoost > 0f || preset.trebleBoost > 0f || preset.stereoExpand > 0f
+        return current.copy(
+            eqEnabled = preset.name != "Flat" || current.eqEnabled,
+            parametricMode = preset.parametric,
+            preampDb = preset.preampDb,
+            presetName = preset.name,
+            bandsDb = if (preset.parametric) current.bandsDb else preset.bandsDb,
+            parametricBands = if (preset.parametric) preset.parametricBands else current.parametricBands,
+            bassBoost = if (applyExtras) preset.bassBoost else current.bassBoost,
+            trebleBoost = if (applyExtras) preset.trebleBoost else current.trebleBoost,
+            stereoExpand = if (applyExtras) preset.stereoExpand else current.stereoExpand
+        )
+    }
 }

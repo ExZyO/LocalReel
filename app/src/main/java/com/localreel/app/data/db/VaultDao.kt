@@ -16,6 +16,9 @@ interface VaultDao {
     suspend fun getByPath(vaultPath: String): VaultEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: VaultEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<VaultEntity>)
 
     @Query("DELETE FROM vault_items WHERE vaultPath = :vaultPath")

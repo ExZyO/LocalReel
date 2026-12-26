@@ -27,10 +27,12 @@ class VideoScanner(private val dao: VideoDao) {
             var nextOrder = (existing.values.maxOfOrNull { it.customOrder } ?: -1) + 1
             val discoveredPaths = HashSet<String>(existing.size.coerceAtLeast(64))
             val candidates = ArrayList<CandidateFile>(128)
+            val scannedRoots = HashSet<String>(rootPaths.size)
 
             for (rootPath in rootPaths.sortedByDescending { it.length }) {
                 val rootFile = File(rootPath)
                 if (!rootFile.exists() || !rootFile.isDirectory) continue
+                scannedRoots += rootPath
                 rootFile.walkTopDown()
                     .onEnter { dir ->
                         val n = dir.name
@@ -60,8 +62,12 @@ class VideoScanner(private val dao: VideoDao) {
                 }.awaitAll()
             }
 
-            existing.keys.filterNot { it in discoveredPaths }.chunked(BATCH_SIZE).forEach { dao.deleteByPaths(it) }
-            toUpsert.chunked(BATCH_SIZE).forEach { dao.upsertAll(it) }
+            // Preserve metadata for unmounted/temporarily unreachable roots; only prune removed roots or scanned roots.
+            val toRemove = existing.values.filter { entity ->
+                entity.path !in discoveredPaths && (entity.rootPath !in rootPaths || entity.rootPath in scannedRoots)
+            }.map { it.path }
+
+            dao.applyScan(toRemove, toUpsert)
             discoveredPaths.size
         }
     }

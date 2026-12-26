@@ -86,7 +86,13 @@ fun StorageFolderPickerDialog(repository: VideoRepository, onSelectFolder: (Stri
     val storageRoot = remember { StorageAccess.rootStoragePath() }
     var browsingDir by remember { mutableStateOf(storageRoot) }
     var subDirs by remember { mutableStateOf<List<StorageDirItem>>(emptyList()) }
-    LaunchedEffect(browsingDir) { subDirs = repository.listSubdirectories(browsingDir) }
+    var loading by remember { mutableStateOf(true) }
+    LaunchedEffect(browsingDir) {
+        loading = true
+        subDirs = emptyList()
+        subDirs = repository.listSubdirectories(browsingDir)
+        loading = false
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -94,7 +100,13 @@ fun StorageFolderPickerDialog(repository: VideoRepository, onSelectFolder: (Stri
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (browsingDir != storageRoot) {
-                    IconButton(onClick = { browsingDir = File(browsingDir).parent ?: storageRoot }, modifier = Modifier.size(32.dp)) {
+                    IconButton(
+                        onClick = {
+                            val parent = File(browsingDir).parent
+                            browsingDir = parent?.takeIf { it == storageRoot || it.startsWith("$storageRoot${File.separator}") } ?: storageRoot
+                        },
+                        modifier = Modifier.size(32.dp)
+                    ) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Parent", tint = ReelColors.TextPrimary)
                     }
                     Spacer(Modifier.width(6.dp))
@@ -109,7 +121,9 @@ fun StorageFolderPickerDialog(repository: VideoRepository, onSelectFolder: (Stri
             Column(modifier = Modifier.fillMaxWidth()) {
                 HorizontalDivider(color = ReelColors.PlaceholderWave)
                 Spacer(Modifier.height(6.dp))
-                if (subDirs.isEmpty()) {
+                if (loading) {
+                    Text("Loading folders…", color = ReelColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp))
+                } else if (subDirs.isEmpty()) {
                     Text("No subfolders here. Tap \"Scan This Folder\" to include all media inside.", color = ReelColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp))
                 } else {
                     LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {

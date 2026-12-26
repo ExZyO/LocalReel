@@ -80,4 +80,17 @@ class NetworkStreamingTest {
         val restored = NetworkServerStore.fromJson(NetworkServerStore.toJson(list))
         assertEquals(list, restored)
     }
+
+    @Test
+    fun rejectsTraversalSegmentsAndHonorsExplicitWebDavPort() {
+        assertNull(NetworkServerStore.parsePath("net://smb/nas01/..%2Fsecret.mkv"))
+        assertNull(NetworkServerStore.parsePath("net://webdav/dav1/a/../../etc/passwd"))
+        assertNull(NetworkServerStore.parsePath("net://smb/nas01/foo\\bar.mp4"))
+
+        val customPortServer = NetworkServer(
+            id = "dav2", name = "Custom Port DAV", protocol = NetworkProtocol.WEBDAV,
+            host = "https://nas.local/webdav", port = 8443
+        )
+        assertEquals("https://nas.local:8443/webdav/Clips", NetworkMediaClient.buildWebDavUrl(customPortServer, "Clips"))
+    }
 }
