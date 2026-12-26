@@ -4,8 +4,10 @@ import android.util.LruCache
 import com.localreel.app.core.model.ChapterItem
 import com.localreel.app.core.model.VideoItem
 import com.localreel.app.core.util.Formatters
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
@@ -49,6 +51,7 @@ object YouTubeStreamEngine {
     private const val MAX_VIDEO_HEIGHT = 1080
 
     private val streamCache = LruCache<String, ResolvedYouTubeStream>(64)
+    private val inFlight = ConcurrentHashMap<String, CompletableDeferred<Result<ResolvedYouTubeStream>>>()
     private val _resolvedPaths = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
     val resolvedPaths: kotlinx.coroutines.flow.SharedFlow<String> = _resolvedPaths
     private val PLAYLIST_ID_REGEX = Regex("[?&]list=([A-Za-z0-9_-]{10,})")
@@ -73,7 +76,7 @@ object YouTubeStreamEngine {
     }
 
     fun encodePath(videoId: String, audioOnly: Boolean): String = (if (audioOnly) YT_AUDIO_PREFIX else YT_PREFIX) + videoId
-    fun thumbUrlFor(videoId: String): String = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+    fun thumbUrlFor(videoId: String): String = "https://i.ytimg.com/vi/$videoId/mqdefault.jpg"
 
     suspend fun extractPlaylistOrVideo(rawUrl: String, audioOnly: Boolean): Result<ExtractedYouTubePlaylist> =
         withContext(Dispatchers.IO) {
@@ -98,8 +101,15 @@ object YouTubeStreamEngine {
 
     suspend fun resolvePlayableStream(encodedPath: String, forceRefresh: Boolean = false): Result<ResolvedYouTubeStream> =
         withContext(Dispatchers.IO) {
-            if (!forceRefresh) streamCache.get(encodedPath)?.takeIf { it.isFresh() }?.let { return@withContext Result.success(it) }
-            runCatching {
+            if (!forceRefresh) {
+                streamCache.get(encodedPath)?.takeIf { it.isFresh() }?.let { return@withContext Result.success(it) }
+                inFlight[encodedPath]?.let { return@withContext it.await() }
+            }
+            val deferred = CompletableDeferred<Result<ResolvedYouTubeStream>>()
+            val existing = if (!forceRefresh) inFlight.putIfAbsent(encodedPath, deferred) else null
+            if (existing != null) return@withContext existing.await()
+
+            val result = runCatching {
                 NewPipeDownloader.ensureInitialized()
                 val audioOnly = isYouTubeAudioOnlyPath(encodedPath)
                 val videoId = extractVideoId(encodedPath) ?: error("Invalid YouTube video ID")
@@ -148,6 +158,9 @@ object YouTubeStreamEngine {
                 _resolvedPaths.tryEmit(encodedPath)
                 resolved
             }
+            deferred.complete(result)
+            inFlight.remove(encodedPath, deferred)
+            result
         }
 
     internal fun selectBestStreams(

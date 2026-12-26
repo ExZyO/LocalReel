@@ -1,5 +1,6 @@
 package com.localreel.app.feature.network
 
+import android.util.LruCache
 import androidx.compose.runtime.Immutable
 import com.hierynomus.msfscc.FileAttributes
 import com.hierynomus.protocol.commons.EnumWithValue
@@ -14,6 +15,7 @@ import com.localreel.app.feature.media.StorageAnalyzer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
+import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -46,8 +48,15 @@ object NetworkMediaClient {
     private val AUDIO_EXTS = setOf("mp3", "flac", "m4a", "aac", "opus", "ogg", "wav", "wma", "alac", "aiff", "mka")
     private const val PROPFIND_BODY = """<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/><D:getcontentlength/><D:getlastmodified/></D:prop></D:propfind>"""
 
+    private const val DIR_CACHE_TTL_MS = 10_000L
+    private data class CachedListing(val listing: NetworkDirectoryListing, val savedAtMs: Long)
+    private val dirCache = LruCache<String, CachedListing>(32)
+
+    fun clearDirCache() { dirCache.evictAll() }
+
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .dispatcher(Dispatcher().apply { maxRequests = 16; maxRequestsPerHost = 6 })
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .followRedirects(true)
@@ -91,13 +100,19 @@ object NetworkMediaClient {
         return if (fullRel.isEmpty()) "$base/" else "$base/$fullRel"
     }
 
-    suspend fun listDirectory(server: NetworkServer, relativePath: String): Result<NetworkDirectoryListing> =
+    suspend fun listDirectory(server: NetworkServer, relativePath: String, forceRefresh: Boolean = false): Result<NetworkDirectoryListing> =
         withContext(Dispatchers.IO) {
+            val cacheKey = "${server.id}|${server.protocol}|${relativePath.replace('\\', '/').trim('/')}"
+            if (!forceRefresh) {
+                dirCache.get(cacheKey)?.takeIf { System.currentTimeMillis() - it.savedAtMs < DIR_CACHE_TTL_MS }?.let {
+                    return@withContext Result.success(it.listing)
+                }
+            }
             runCatching {
                 when (server.protocol) {
                     NetworkProtocol.SMB -> listSmbDirectory(server, relativePath)
                     NetworkProtocol.WEBDAV -> listWebDavDirectory(server, relativePath)
-                }
+                }.also { dirCache.put(cacheKey, CachedListing(it, System.currentTimeMillis())) }
             }
         }
 

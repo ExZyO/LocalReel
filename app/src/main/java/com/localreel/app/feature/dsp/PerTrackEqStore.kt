@@ -18,6 +18,8 @@ class PerTrackEqStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val _assignments = MutableStateFlow(loadMap())
     val assignments: StateFlow<Map<String, String>> = _assignments.asStateFlow()
+    private var cachedUserPresetsRef: List<EqPreset>? = null
+    private var cachedAllPresets: List<EqPreset> = EqPresets.BUILT_IN + AutoEqDatabase.PROFILES
 
     fun getPresetName(path: String?): String? = path?.let { _assignments.value[it] }
 
@@ -73,11 +75,17 @@ class PerTrackEqStore(context: Context) {
         path: String?,
         baseDsp: DspSettings,
         userPresets: List<EqPreset>
-    ): DspSettings = resolveEffectiveDsp(
-        assignedPresetName = getPresetName(path),
-        baseDsp = baseDsp,
-        allPresets = userPresets + EqPresets.BUILT_IN + AutoEqDatabase.PROFILES
-    )
+    ): DspSettings {
+        if (cachedUserPresetsRef !== userPresets) {
+            cachedUserPresetsRef = userPresets
+            cachedAllPresets = userPresets + EqPresets.BUILT_IN + AutoEqDatabase.PROFILES
+        }
+        return resolveEffectiveDsp(
+            assignedPresetName = getPresetName(path),
+            baseDsp = baseDsp,
+            allPresets = cachedAllPresets
+        )
+    }
 
     private fun loadMap(): Map<String, String> {
         val raw = prefs.getString(KEY_MAP, null) ?: return emptyMap()

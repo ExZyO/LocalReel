@@ -58,7 +58,7 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
     val playbackRules: PlaybackRuleStore by lazy { PlaybackRuleStore(database.playbackRuleDao(), appScope) }
     val playlists: PlaylistRepository by lazy { PlaylistRepository(database.playlistDao()) }
     val repository: VideoRepository by lazy {
-        VideoRepository(this, database.videoDao(), database.bookmarkDao(), VideoScanner(database.videoDao()))
+        VideoRepository(this, database.videoDao(), database.bookmarkDao(), VideoScanner(database.videoDao(), this))
     }
     val trashVault: TrashVaultRepository by lazy {
         TrashVaultRepository(this, database.videoDao(), database.bookmarkDao(), database.trashDao(), database.vaultDao())
@@ -135,6 +135,10 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
             com.localreel.app.feature.media.SponsorBlockClient.clearCache()
             com.localreel.app.feature.media.LyricsEngine.clearAllCache()
             com.localreel.app.feature.media.YouTubeStreamEngine.clearCache()
+            com.localreel.app.feature.media.WaveformExtractor.clearRamCache()
+            com.localreel.app.data.scanner.VideoQueryHelper.clearModelCache()
+            com.localreel.app.feature.network.NetworkMediaClient.clearDirCache()
+            BackgroundPlaybackService.clearArtworkCache()
             runCatching { SingletonImageLoader.get(this).memoryCache?.clear() }
             if (!com.localreel.app.core.util.VaultCrypto.isVaultUnlocked) {
                 com.localreel.app.feature.browser.VaultThumbCache.clear()

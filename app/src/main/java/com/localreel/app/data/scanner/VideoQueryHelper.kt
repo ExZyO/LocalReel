@@ -1,5 +1,6 @@
 package com.localreel.app.data.scanner
 
+import android.util.LruCache
 import com.localreel.app.core.model.BrowserSnapshot
 import com.localreel.app.core.model.BrowserViewMode
 import com.localreel.app.core.model.FolderItem
@@ -14,6 +15,12 @@ import java.util.Locale
 import kotlin.random.Random
 
 object VideoQueryHelper {
+
+    private val SEARCH_SEP_REGEX = Regex("[_\\-.]+")
+    private val SEARCH_WS_REGEX = Regex("\\s+")
+    private val uiModelCache = LruCache<String, VideoItem>(2048)
+
+    fun clearModelCache() { uiModelCache.evictAll() }
 
     fun buildSnapshot(
         allEntities: List<VideoEntity>,
@@ -34,7 +41,7 @@ object VideoQueryHelper {
         // take(120)), so the same file was found or not depending on where
         // search was opened from / which folder was last visited.
         if (q.isNotEmpty()) {
-            val tokens = q.split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val tokens = q.split(SEARCH_WS_REGEX).filter { it.isNotEmpty() }.map { it.replace(SEARCH_SEP_REGEX, " ").trim() }.filter { it.isNotEmpty() }
             val ordered = sortEntities(allEntities.filter { matchesSearch(it, tokens) }, sortOption, descending, shuffleSeed)
             return BrowserSnapshot(
                 currentDir = currentDir,
@@ -139,8 +146,10 @@ object VideoQueryHelper {
     }
 
     fun VideoEntity.toUiModel(): VideoItem {
+        val cacheKey = "${path}_${lastModified}_${sizeBytes}_${durationMs}_${customOrder}_${lastPositionMs}_${playCount}_${lastPlayedAt}_${rating}"
+        uiModelCache.get(cacheKey)?.let { return it }
         val parentDir = parentPath.trimEnd(File.separatorChar).substringAfterLast(File.separatorChar).ifEmpty { "Storage" }
-        return VideoItem(
+        val item = VideoItem(
             path = path,
             parentPath = parentPath,
             parentName = parentDir,
@@ -161,15 +170,17 @@ object VideoQueryHelper {
             thumbKey = "${path}_${lastModified}_${sizeBytes}",
             isNew = playCount == 0
         )
+        uiModelCache.put(cacheKey, item)
+        return item
     }
 
     // Tokenised, order-independent match so "COTE S4", "S4 COTE", extra
     // spaces, and separator differences (COTE_S4 / COTE-S4 / COTE.S4.mp4)
     // all match the same file. Parent folder name is searchable too.
     private fun matchesSearch(e: VideoEntity, tokens: List<String>): Boolean {
-        fun norm(s: String) = s.lowercase(Locale.ROOT).replace(Regex("[_\\-.]+"), " ")
-        val haystack = norm(e.name) + " " + norm(e.parentPath.substringAfterLast(File.separatorChar))
-        return tokens.all { norm(it).trim() in haystack }
+        val nameNorm = e.name.lowercase(Locale.ROOT).replace(SEARCH_SEP_REGEX, " ")
+        val parentNorm = e.parentPath.substringAfterLast(File.separatorChar).lowercase(Locale.ROOT).replace(SEARCH_SEP_REGEX, " ")
+        return tokens.all { it in nameNorm || it in parentNorm }
     }
 
     private fun filterByScope(all: List<VideoEntity>, currentDir: String?, recursive: Boolean): List<VideoEntity> {

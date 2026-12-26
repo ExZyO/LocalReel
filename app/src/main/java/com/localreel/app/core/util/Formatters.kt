@@ -20,8 +20,8 @@ object Formatters {
     }
 
     fun isMediaFile(file: File): Boolean {
-        if (!file.isFile || file.length() <= 0L) return false
-        return file.extension.lowercase(Locale.ROOT) in MEDIA_EXTENSIONS
+        if (file.extension.lowercase(Locale.ROOT) !in MEDIA_EXTENSIONS) return false
+        return file.isFile && file.length() > 0L
     }
 
     fun isAudioOnly(path: String): Boolean {

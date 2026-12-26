@@ -9,6 +9,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.LruCache
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.ForwardingPlayer
@@ -167,9 +168,11 @@ class BackgroundPlaybackService : MediaSessionService() {
             cachedArtBytes = null
             activeForwarder?.notifySessionChanged()
         } else if (video != null && video.path != cachedArtPath) {
-            cachedArtPath = video.path; cachedArtBytes = null
+            cachedArtPath = video.path
+            val hit = artworkCache.get(video.path)
+            cachedArtBytes = hit
             activeForwarder?.notifySessionChanged()
-            loadArtworkAsync(video.path, video.thumbKey)
+            if (hit == null) loadArtworkAsync(video.path, video.thumbKey)
         } else {
             activeForwarder?.notifySessionChanged()
         }
@@ -253,9 +256,12 @@ class BackgroundPlaybackService : MediaSessionService() {
                     } else null
                 } catch (_: Throwable) { null } finally { runCatching { r.release() } }
             }
-            if (bytes != null && cachedArtPath == path) {
-                cachedArtBytes = bytes
-                activeForwarder?.notifySessionChanged()
+            if (bytes != null) {
+                artworkCache.put(path, bytes)
+                if (cachedArtPath == path) {
+                    cachedArtBytes = bytes
+                    activeForwarder?.notifySessionChanged()
+                }
             }
         }
     }
@@ -321,6 +327,10 @@ class BackgroundPlaybackService : MediaSessionService() {
         private const val ACTION_TOGGLE_LOOP = "com.localreel.app.session.TOGGLE_LOOP"
         private const val ACTION_STOP = "com.localreel.app.session.STOP"
         private const val MAX_ARTWORK_BYTES = 512 * 1024
+        private val artworkCache = object : LruCache<String, ByteArray>(4 * 1024 * 1024) {
+            override fun sizeOf(key: String, value: ByteArray): Int = value.size.coerceAtLeast(1)
+        }
+        fun clearArtworkCache() { artworkCache.evictAll() }
         private val CMD_TOGGLE_LOOP = SessionCommand(ACTION_TOGGLE_LOOP, Bundle.EMPTY)
         private val CMD_STOP = SessionCommand(ACTION_STOP, Bundle.EMPTY)
 

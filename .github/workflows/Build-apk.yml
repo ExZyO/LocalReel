@@ -4,8 +4,14 @@ on:
   push:
     branches: [ main, master ]
     tags: [ 'v*' ]
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
   pull_request:
     branches: [ main, master ]
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
   workflow_dispatch:
     inputs:
       whats_new:
@@ -42,14 +48,7 @@ jobs:
         with:
           gradle-version: '9.9.4'
           cache-provider: basic
-
-      - name: Cache Gradle build outputs
-        uses: actions/cache@v4
-        with:
-          path: ~/.gradle/caches/build-cache-1
-          key: gradle-build-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml', 'gradle.properties') }}
-          restore-keys: |
-            gradle-build-
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Decode Secret Keystore
         if: github.event_name != 'pull_request'

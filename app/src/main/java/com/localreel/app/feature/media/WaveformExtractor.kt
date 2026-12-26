@@ -11,28 +11,78 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
+import java.security.MessageDigest
 import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
  * Fast 64-bar amplitude envelope extractor for Poweramp-style waveform seekbars.
- * Uses MediaExtractor packet-energy sampling across the track duration in <15ms (no full PCM decode lag).
+ * Uses MediaExtractor packet-energy sampling (<15ms) backed by RAM + tiny 256-byte disk cache
+ * for non-Vault local files (Private Vault waveforms are never persisted to disk).
  */
 object WaveformExtractor {
 
     private const val BARS = 64
-    private val cache = LruCache<String, FloatArray>(24)
+    private const val CACHE_DIR = "waveforms"
+    private val cache = LruCache<String, FloatArray>(48)
+
+    fun clearRamCache() { cache.evictAll() }
 
     suspend fun extractWaveform(path: String, context: Context? = null): FloatArray {
-        cache.get(path)?.let { return it }
+        val isVault = path.endsWith(VaultCrypto.VAULT_EXT, ignoreCase = true)
+        val isLocalPersistable = !isVault && !path.startsWith("content://") &&
+            !path.startsWith("yt://") && !path.startsWith("yta://") &&
+            !path.startsWith("net://") && !path.startsWith("http://") && !path.startsWith("https://")
+        val memKey = if (isLocalPersistable) localCacheKey(path) ?: path else path
+        cache.get(memKey)?.let { return it }
         return withContext(Dispatchers.IO) {
+            if (isLocalPersistable && context != null) {
+                readDiskCache(context.applicationContext, memKey)?.let { loaded ->
+                    cache.put(memKey, loaded)
+                    return@withContext loaded
+                }
+            }
             val extracted = runCatching { samplePacketEnvelope(path, context) }.getOrNull()
             if (extracted != null) {
-                cache.put(path, extracted)
+                cache.put(memKey, extracted)
+                if (isLocalPersistable && context != null) {
+                    writeDiskCache(context.applicationContext, memKey, extracted)
+                }
                 extracted
             } else {
                 FloatArray(BARS) { i -> 0.28f + 0.45f * abs(kotlin.math.sin(i * 0.42f)) }
             }
+        }
+    }
+
+    private fun localCacheKey(path: String): String? {
+        val f = File(path)
+        return if (f.isFile) "${path}_${f.lastModified()}_${f.length()}" else null
+    }
+
+    private fun diskCacheFile(context: Context, key: String): File {
+        val dir = File(context.cacheDir, CACHE_DIR).apply { mkdirs() }
+        val digest = MessageDigest.getInstance("SHA-1").digest(key.toByteArray(Charsets.UTF_8))
+        val hex = buildString(digest.size * 2) { for (b in digest) append("%02x".format(b)) }
+        return File(dir, "$hex.wf")
+    }
+
+    private fun readDiskCache(context: Context, key: String): FloatArray? = runCatching {
+        val file = diskCacheFile(context, key)
+        if (!file.isFile || file.length() != (BARS * 4).toLong()) return@runCatching null
+        val bytes = file.readBytes()
+        val bb = ByteBuffer.wrap(bytes)
+        FloatArray(BARS) { bb.float.coerceIn(0.14f, 1f) }
+    }.getOrNull()
+
+    private fun writeDiskCache(context: Context, key: String, bars: FloatArray) {
+        runCatching {
+            val bb = ByteBuffer.allocate(BARS * 4)
+            for (v in bars) bb.putFloat(v)
+            val target = diskCacheFile(context, key)
+            val tmp = File(target.parentFile, "${target.name}.tmp")
+            tmp.writeBytes(bb.array())
+            if (!tmp.renameTo(target)) { tmp.delete() }
         }
     }
 
