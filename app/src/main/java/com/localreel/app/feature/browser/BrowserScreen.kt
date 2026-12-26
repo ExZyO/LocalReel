@@ -326,12 +326,11 @@ fun BrowserScreen(
                 onMiniPlayPause = onMiniPlayPause, onMiniSkip = onMiniSkip, onMiniDismiss = onMiniDismiss,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
-        }
-    }
-
-    if (showNetworkShares) {
-        viewModel.networkServers?.let { store ->
-            com.localreel.app.feature.network.NetworkBrowserSheet(store = store, onPlayMedia = { vids, idx -> onLaunchFeed(FeedLaunchRequest(vids.toImmutableList(), idx, null, state.sortOption, state.sortDescending, 0L)) }, onDismiss = { showNetworkShares = false })
+            if (showNetworkShares) {
+                viewModel.networkServers?.let { store ->
+                    com.localreel.app.feature.network.NetworkBrowserSheet(store = store, prefs = viewModel.prefs, onPlayMedia = { vids, idx -> onLaunchFeed(FeedLaunchRequest(vids.toImmutableList(), idx, null, state.sortOption, state.sortDescending, 0L)) }, onDismiss = { showNetworkShares = false })
+                }
+            }
         }
     }
     BrowserDialogsHost(

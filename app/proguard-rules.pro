@@ -42,3 +42,6 @@
 -keep class com.google.protobuf.** { *; }
 -dontwarn com.google.protobuf.**
 -keep class * extends com.google.protobuf.GeneratedMessageLite { *; }
+
+# Native ARM64 NEON SIMD JNI bridge
+-keep class com.localreel.app.feature.search.NativeMediaSearchBridge { *; }

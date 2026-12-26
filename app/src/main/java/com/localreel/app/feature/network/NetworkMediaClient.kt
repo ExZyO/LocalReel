@@ -30,7 +30,7 @@ import java.util.concurrent.TimeUnit
 import javax.xml.parsers.DocumentBuilderFactory
 
 @Immutable
-data class NetworkFolderEntry(val name: String, val relativePath: String)
+data class NetworkFolderEntry(val name: String, val relativePath: String, val lastModified: Long = 0L)
 
 @Immutable
 data class NetworkDirectoryListing(
@@ -135,15 +135,16 @@ object NetworkMediaClient {
                             if (name.isBlank() || name == "." || name == ".." || name.startsWith(".")) continue
                             val childRel = if (cleanRel.isEmpty()) name else "$cleanRel/$name"
                             val isDir = EnumWithValue.EnumUtils.isSet(entry.fileAttributes, FileAttributes.FILE_ATTRIBUTE_DIRECTORY)
+                            val modMs = runCatching { entry.lastWriteTime.toEpochMillis() }.getOrDefault(0L)
                             if (isDir) {
-                                folders += NetworkFolderEntry(name, childRel)
+                                folders += NetworkFolderEntry(name, childRel, modMs)
                             } else if (isSupportedMedia(name)) {
                                 files += buildRemoteVideoItem(
                                     server = server,
                                     relativePath = childRel,
                                     fileName = name,
                                     sizeBytes = entry.endOfFile.coerceAtLeast(0L),
-                                    lastModified = runCatching { entry.lastWriteTime.toEpochMillis() }.getOrDefault(0L),
+                                    lastModified = modMs,
                                     order = files.size
                                 )
                             }
@@ -221,11 +222,12 @@ object NetworkMediaClient {
             val childRel = if (currentRelPath.isEmpty()) name else "$currentRelPath/$name"
             val isDir = href.endsWith("/") || el.getElementsByTagNameNS("*", "collection").length > 0
 
+            val modMs = parseWebDavDate(firstTagText(el, "getlastmodified"))
             if (isDir) {
-                folders += NetworkFolderEntry(name, childRel)
+                folders += NetworkFolderEntry(name, childRel, modMs)
             } else if (isSupportedMedia(name)) {
                 val size = firstTagText(el, "getcontentlength")?.trim()?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
-                files += buildRemoteVideoItem(server, childRel, name, size, 0L, files.size)
+                files += buildRemoteVideoItem(server, childRel, name, size, modMs, files.size)
             }
         }
 
@@ -252,7 +254,16 @@ object NetworkMediaClient {
         return ext in VIDEO_EXTS || ext in AUDIO_EXTS
     }
 
-    private fun buildRemoteVideoItem(
+    internal fun parseWebDavDate(raw: String?): Long {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return 0L
+        runCatching { return java.time.ZonedDateTime.parse(trimmed, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }
+        runCatching { return java.time.Instant.parse(trimmed).toEpochMilli() }
+        runCatching { return java.time.OffsetDateTime.parse(trimmed).toInstant().toEpochMilli() }
+        return 0L
+    }
+
+    internal fun buildRemoteVideoItem(
         server: NetworkServer,
         relativePath: String,
         fileName: String,
@@ -263,10 +274,12 @@ object NetworkMediaClient {
         val display = fileName.substringBeforeLast('.').ifBlank { fileName }
         val encodedPath = NetworkServerStore.encodePath(server, relativePath)
         val tag = if (server.protocol == NetworkProtocol.SMB) "SMB" else "WebDAV"
+        val parentFolder = relativePath.substringBeforeLast('/', "").substringAfterLast('/').ifBlank { server.name }
+        val modLabel = if (lastModified > 0L) com.localreel.app.core.util.Formatters.formatDate(lastModified) else tag
         return VideoItem(
             path = encodedPath,
             parentPath = "${server.protocol.scheme}:${server.id}",
-            parentName = server.name,
+            parentName = parentFolder,
             rootPath = "${server.protocol.scheme}:${server.id}",
             name = fileName,
             displayName = display,
@@ -280,7 +293,7 @@ object NetworkMediaClient {
             rating = 0,
             sizeLabel = if (sizeBytes > 0L) StorageAnalyzer.formatBytes(sizeBytes) else tag,
             durationLabel = "",
-            modifiedLabel = tag,
+            modifiedLabel = modLabel,
             thumbKey = encodedPath,
             isNew = false
         )

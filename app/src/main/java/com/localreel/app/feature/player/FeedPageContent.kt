@@ -27,6 +27,7 @@ fun FeedPageContent(
     edgeGesturesEnabled: Boolean,
     isTouchLocked: Boolean,
     uiHidden: Boolean,
+    behavior: PlayerBehaviorConfig,
     isPagerScrolling: () -> Boolean,
     onSingleTapToggleUi: () -> Unit,
     onDoubleTapCenterPlayPause: () -> Unit,
@@ -50,6 +51,7 @@ fun FeedPageContent(
     isActivePage: Boolean = true
 ) {
     var lastConsumedGestureMs by remember { mutableLongStateOf(0L) }
+    val latestBehavior by rememberUpdatedState(behavior)
     val latestPagerScrolling by rememberUpdatedState(isPagerScrolling)
     val latestSingleTap by rememberUpdatedState(onSingleTapToggleUi)
     val latestCenterDoubleTap by rememberUpdatedState(onDoubleTapCenterPlayPause)
@@ -70,11 +72,14 @@ fun FeedPageContent(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(edgeGesturesEnabled, isTouchLocked, uiHidden) {
+            .pointerInput(edgeGesturesEnabled, isTouchLocked, uiHidden, behavior.horizontalSwipeMode, behavior.holdSpeedDefault, behavior.holdSpeedStepDp) {
                 detectFeedGestures(
                     edgeGesturesEnabled = edgeGesturesEnabled,
                     isTouchLocked = isTouchLocked,
                     uiHidden = uiHidden,
+                    horizontalSwipeMode = latestBehavior.horizontalSwipeMode,
+                    holdSpeedDefault = latestBehavior.holdSpeedDefault,
+                    holdSpeedStepDp = latestBehavior.holdSpeedStepDp,
                     isPagerScrolling = { latestPagerScrolling() },
                     onExitDragProgress = { latestExitProg(it) },
                     onExitDragEnd = { latestExitEnd(it) },
@@ -100,9 +105,10 @@ fun FeedPageContent(
                     onDoubleTap = { offset ->
                         if (isTouchLocked) return@detectTapGestures
                         val ratioX = offset.x / size.width.coerceAtLeast(1).toFloat()
+                        val seekSec = latestBehavior.doubleTapSeekSec.coerceIn(5, 30)
                         when {
-                            ratioX < 0.30f -> latestSeekDoubleTap(-10)
-                            ratioX > 0.70f -> latestSeekDoubleTap(10)
+                            ratioX < 0.30f -> latestSeekDoubleTap(-seekSec)
+                            ratioX > 0.70f -> latestSeekDoubleTap(seekSec)
                             else -> latestCenterDoubleTap()
                         }
                     }

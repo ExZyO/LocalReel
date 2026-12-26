@@ -22,6 +22,7 @@ android {
         val isTagBuild = System.getenv("GITHUB_REF_TYPE") == "tag"
         versionCode = ciRunNumber?.let { 437 + it } ?: 437
         versionName = if (ciRunNumber != null && !isTagBuild) "$baseVersionName-b$ciRunNumber" else baseVersionName
+        resourceConfigurations += listOf("en")
     }
 
     signingConfigs {
@@ -73,6 +74,12 @@ android {
         compose = true
         buildConfig = false
         resValues = false
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
     }
 
     packaging {

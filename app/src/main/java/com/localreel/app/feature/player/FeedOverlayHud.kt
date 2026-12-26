@@ -2,9 +2,10 @@ package com.localreel.app.feature.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,45 +24,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AspectRatio
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.ContentCut
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Equalizer
-import androidx.compose.material.icons.rounded.Flip
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.automirrored.rounded.List
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.ScreenLockRotation
-import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,13 +38,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,14 +56,9 @@ import com.localreel.app.core.model.SortOption
 import com.localreel.app.core.model.VideoItem
 import com.localreel.app.core.ui.ReelColors
 import com.localreel.app.core.util.Formatters
-import java.util.Locale
 
 private val TopHudGradient = Brush.verticalGradient(listOf(Color(0x66000000), Color.Transparent))
 private val BottomHudGradient = Brush.verticalGradient(listOf(Color.Transparent, Color(0xDC000000)))
-private val HudChipShape = RoundedCornerShape(6.dp)
-private val QuickChipTextStyle = androidx.compose.ui.text.TextStyle(
-    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
-)
 
 @Composable
 fun FeedOverlayHud(
@@ -104,6 +69,10 @@ fun FeedOverlayHud(
     abLabel: String?, ruleRangeLabel: String?, sleepMinutesLeft: Int?, currentChapterTitle: String?,
     chapterCount: Int, chapterFractions: List<Float>, waveformBars: FloatArray?,
     positionMs: Long, durationMs: Long, isScrubbing: Boolean,
+    layoutConfig: PlayerLayoutConfig,
+    controlStyle: PlayerControlStyle,
+    onOpenLayoutEditor: () -> Unit,
+    onUserInteraction: () -> Unit,
     onBack: () -> Unit, onHeaderDragExitProgress: (Float) -> Unit, onHeaderDragExitEnd: (Boolean) -> Unit, onOpenSort: () -> Unit, onEnterPip: () -> Unit,
     onToggleBackgroundPlay: () -> Unit, onOpenSpeed: () -> Unit, onOpenEq: () -> Unit,
     onToggleLoop: () -> Unit, onToggleMute: () -> Unit, onToggleNightMode: () -> Unit,
@@ -124,10 +93,73 @@ fun FeedOverlayHud(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
 
+    val renderState = PlayerHudRenderState(
+        playbackSpeed, isMuted, loopEnabled, aspectMode, backgroundPlay, mirrored, nightMode,
+        skipSilence, preferSw, orientationLocked, fromVault, abLabel, sleepMinutesLeft,
+        chapterCount, showStatsHud, showFrameTools
+    )
+
+    fun invokeAction(id: PlayerActionId) {
+        onUserInteraction()
+        when (id) {
+            PlayerActionId.DECODER -> onToggleDecoder()
+            PlayerActionId.PIP -> onEnterPip()
+            PlayerActionId.SORT -> onOpenSort()
+            PlayerActionId.BG_PLAY -> onToggleBackgroundPlay()
+            PlayerActionId.SPEED -> onOpenSpeed()
+            PlayerActionId.LOOP -> onToggleLoop()
+            PlayerActionId.SKIP_SILENCE -> onToggleSkipSilence()
+            PlayerActionId.EQ_DSP -> onOpenEq()
+            PlayerActionId.LYRICS -> onOpenLyrics()
+            PlayerActionId.STATS -> onToggleStatsHud()
+            PlayerActionId.FRAME_TOOLS -> onToggleFrameTools()
+            PlayerActionId.TRIM_GIF -> onOpenTrimExport()
+            PlayerActionId.SNAPSHOT -> onScreenshot()
+            PlayerActionId.CHAPTERS -> onOpenChapters()
+            PlayerActionId.BOOKMARK -> onOpenBookmarks()
+            PlayerActionId.AB_REPEAT -> onCycleAbRepeat()
+            PlayerActionId.SLEEP_TIMER -> onOpenSleepTimer()
+            PlayerActionId.MIRROR -> onToggleMirror()
+            PlayerActionId.NIGHT_MODE -> onToggleNightMode()
+            PlayerActionId.MUTE -> onToggleMute()
+            PlayerActionId.ROTATION_LOCK -> onToggleLockRotation()
+            PlayerActionId.HIDE_UI -> onHideUi()
+            PlayerActionId.LOCK_TOUCH -> onLockTouch()
+            PlayerActionId.ROTATE -> onRotateScreen()
+            PlayerActionId.ASPECT_RATIO -> onCycleAspect()
+            PlayerActionId.RENAME -> onRename()
+            PlayerActionId.DELETE -> onDelete()
+            PlayerActionId.MORE -> menuOpen = true
+            PlayerActionId.CAST -> Unit
+        }
+    }
+
+    val moreMenuItems: @Composable () -> Unit = {
+        DropdownMenuItem(text = { Text("Customize Player Layout", color = ReelColors.Accent, fontWeight = FontWeight.SemiBold) }, onClick = { menuOpen = false; onOpenLayoutEditor() })
+        DropdownMenuItem(text = { Text("Audio & Subtitles", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onOpenTracks() })
+        if (!fromVault) DropdownMenuItem(text = { Text("Start / End & Resume Rule", color = ReelColors.Accent) }, onClick = { menuOpen = false; onOpenRule() })
+        if (!fromVault) DropdownMenuItem(text = { Text("Add to Playlist", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onAddToPlaylist() })
+        if (!fromVault) DropdownMenuItem(text = { Text("Trim / GIF / Frame Grab", color = ReelColors.Accent) }, onClick = { menuOpen = false; onOpenTrimExport() })
+        if (!fromVault) DropdownMenuItem(text = { Text("Lock in Private Vault", color = ReelColors.Accent) }, onClick = { menuOpen = false; onLockInVault() })
+        DropdownMenuItem(text = { Text("Media Info", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onOpenInfo() })
+        if (!fromVault) DropdownMenuItem(text = { Text("Share", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onShare() })
+        if (!fromVault) {
+            DropdownMenuItem(text = { Text("Rename", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onRename() })
+            DropdownMenuItem(text = { Text("Move to Trash", color = ReelColors.Danger) }, onClick = { menuOpen = false; onDelete() })
+        }
+    }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isLandscape = maxWidth > maxHeight
+        val activeLayout = layoutConfig.forOrientation(isLandscape)
+        val topRightActions = activeLayout.buttonsIn(PlayerZone.TOP_RIGHT)
+        val quickRowActions = activeLayout.buttonsIn(PlayerZone.QUICK_ROW)
+        val bottomLeftActions = activeLayout.buttonsIn(PlayerZone.BOTTOM_LEFT)
+        val bottomRightActions = activeLayout.buttonsIn(PlayerZone.BOTTOM_RIGHT)
 
-        val latestDragProgress by rememberUpdatedState(onHeaderDragExitProgress); val latestDragEnd by rememberUpdatedState(onHeaderDragExitEnd)
+        val latestDragProgress by rememberUpdatedState(onHeaderDragExitProgress)
+        val latestDragEnd by rememberUpdatedState(onHeaderDragExitEnd)
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -136,91 +168,47 @@ fun FeedOverlayHud(
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .pointerInput(Unit) {
-                    var dragY = 0f
-                    var dragEngaged = false
+                    var dragY = 0f; var dragEngaged = false
                     detectVerticalDragGestures(
                         onDragStart = { dragY = 0f; dragEngaged = false },
                         onVerticalDrag = { change, amount ->
                             val nextY = (dragY + amount).coerceAtLeast(0f)
                             if (dragEngaged || nextY > 0f) {
-                                dragEngaged = true
-                                change.consume()
-                                dragY = nextY
+                                dragEngaged = true; change.consume(); dragY = nextY
                                 latestDragProgress((dragY / 320f).coerceIn(0f, 1f))
                             }
                         },
-                        onDragEnd = {
-                            if (dragEngaged) latestDragEnd(dragY > 130f)
-                            dragY = 0f; dragEngaged = false
-                        },
-                        onDragCancel = {
-                            if (dragEngaged) latestDragEnd(false)
-                            dragY = 0f; dragEngaged = false
-                        }
+                        onDragEnd = { if (dragEngaged) latestDragEnd(dragY > 130f); dragY = 0f; dragEngaged = false },
+                        onDragCancel = { if (dragEngaged) latestDragEnd(false); dragY = 0f; dragEngaged = false }
                     )
                 }
                 .padding(horizontal = 6.dp, vertical = 4.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White) }
-                Column(modifier = Modifier.weight(1f).clip(RoundedCornerShape(4.dp)).clickable(enabled = !fromVault, onClick = onRename).padding(horizontal = 4.dp, vertical = 2.dp)) {
+                Column(modifier = Modifier.weight(1f).clip(RoundedCornerShape(4.dp)).clickable(enabled = !fromVault) { onUserInteraction(); onRename() }.padding(horizontal = 4.dp, vertical = 2.dp)) {
                     Text(video.displayName, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val chPart = currentChapterTitle?.let { " • $it" }.orEmpty()
                     val rulePart = ruleRangeLabel?.let { " • [$it]" }.orEmpty()
                     Text("${index + 1}/$totalCount • ${video.parentName}$chPart$rulePart", color = Color(0xCCFFFFFF), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(
-                    text = if (preferSw) "SW" else "HW+",
-                    color = if (preferSw) ReelColors.AccentAmber else Color.White,
-                    fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onToggleDecoder).padding(horizontal = 8.dp, vertical = 6.dp)
-                )
-                if (!fromVault) castButton()
-                IconButton(onClick = onEnterPip) { Icon(Icons.Rounded.PictureInPictureAlt, "PiP", tint = Color.White, modifier = Modifier.size(20.dp)) }
-                IconButton(onClick = onOpenSort) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort", tint = Color.White) }
-                Box {
-                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = Color.White) }
-                    if (menuOpen) {
-                    DropdownMenu(expanded = true, onDismissRequest = { menuOpen = false }, containerColor = ReelColors.SurfaceElevated) {
-                        DropdownMenuItem(text = { Text("Audio & Subtitles", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onOpenTracks() })
-                        if (!fromVault) DropdownMenuItem(text = { Text("Start / End & Resume Rule", color = ReelColors.Accent) }, onClick = { menuOpen = false; onOpenRule() })
-                        if (!fromVault) DropdownMenuItem(text = { Text("Add to Playlist", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onAddToPlaylist() })
-                        if (!fromVault) DropdownMenuItem(text = { Text("Trim / GIF / Frame Grab", color = ReelColors.Accent) }, onClick = { menuOpen = false; onOpenTrimExport() })
-                        if (!fromVault) DropdownMenuItem(text = { Text("Lock in Private Vault", color = ReelColors.Accent) }, onClick = { menuOpen = false; onLockInVault() })
-                        DropdownMenuItem(text = { Text("Media Info", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onOpenInfo() })
-                        if (!fromVault) DropdownMenuItem(text = { Text("Share", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onShare() })
-                        if (!fromVault) {
-                            DropdownMenuItem(text = { Text("Rename", color = ReelColors.TextPrimary) }, onClick = { menuOpen = false; onRename() })
-                            DropdownMenuItem(text = { Text("Move to Trash", color = ReelColors.Danger) }, onClick = { menuOpen = false; onDelete() })
-                        }
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    topRightActions.forEach { actionId ->
+                        RenderPlayerAction(actionId, true, renderState, controlStyle, menuOpen, { onUserInteraction(); menuOpen = true }, { menuOpen = false }, castButton, moreMenuItems, ::invokeAction)
                     }
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                QuickChip(Icons.Rounded.Headphones, "BG Play", backgroundPlay, onToggleBackgroundPlay)
-                QuickChip(Icons.Rounded.Speed, String.format(Locale.US, "%.2gx", playbackSpeed), playbackSpeed != 1f, onOpenSpeed)
-                QuickChip(if (loopEnabled) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, if (loopEnabled) "Loop" else "Next", loopEnabled, onToggleLoop)
-                QuickChip(Icons.Rounded.GraphicEq, "Skip Sil.", skipSilence, onToggleSkipSilence)
-                QuickChip(Icons.Rounded.Equalizer, "EQ/DSP", false, onOpenEq)
-                QuickChip(Icons.Rounded.Subtitles, "Lyrics", false, onOpenLyrics)
-                QuickChip(Icons.Rounded.Info, "Stats", showStatsHud, onToggleStatsHud)
-                QuickChip(Icons.Rounded.Tune, "Frame", showFrameTools, onToggleFrameTools)
-                if (!fromVault) QuickChip(Icons.Rounded.ContentCut, "Trim/GIF", false, onOpenTrimExport)
-                QuickChip(Icons.Rounded.CameraAlt, "Snap", false, onScreenshot)
-                if (chapterCount > 0) QuickChip(Icons.AutoMirrored.Rounded.List, "Ch ($chapterCount)", false, onOpenChapters)
-                if (!fromVault) QuickChip(Icons.Rounded.Bookmark, "Bookmark", false, onOpenBookmarks)
-                QuickChip(Icons.Rounded.Repeat, abLabel ?: "A-B", abLabel != null, onCycleAbRepeat)
-                QuickChip(Icons.Rounded.Bedtime, sleepMinutesLeft?.let { "${it}m" } ?: "Sleep", sleepMinutesLeft != null, onOpenSleepTimer)
-                QuickChip(Icons.Rounded.Flip, "Mirror", mirrored, onToggleMirror)
-                QuickChip(Icons.Rounded.Bedtime, "Night", nightMode, onToggleNightMode)
-                QuickChip(if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, if (isMuted) "Muted" else "Mute", isMuted, onToggleMute)
-                QuickChip(Icons.Rounded.ScreenLockRotation, "Rot Lock", orientationLocked, onToggleLockRotation)
-                QuickChip(Icons.Rounded.VisibilityOff, "Hide UI", false, onHideUi)
+            if (quickRowActions.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    quickRowActions.forEach { actionId ->
+                        RenderPlayerAction(actionId, false, renderState, controlStyle, menuOpen, { onUserInteraction(); menuOpen = true }, { menuOpen = false }, castButton, moreMenuItems, ::invokeAction)
+                    }
+                }
             }
         }
 
@@ -234,7 +222,7 @@ fun FeedOverlayHud(
                 .padding(horizontal = if (isLandscape) 18.dp else 12.dp, vertical = 8.dp)
         ) {
             if (!fromVault && !isLandscape) {
-                ScrubbableStarRating(rating = video.rating, onRate = onRateVideo)
+                ScrubbableStarRating(rating = video.rating, onRate = { onUserInteraction(); onRateVideo(it) })
                 Spacer(Modifier.height(4.dp))
             }
             val safeDur = durationMs.coerceAtLeast(1L)
@@ -242,55 +230,38 @@ fun FeedOverlayHud(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(Formatters.formatDuration(positionMs).ifEmpty { "0:00" }, color = Color.White, fontSize = 11.5.sp)
                 ReelScrubberBar(
-                    fraction, isScrubbing, onScrubStart, onScrubMove, onScrubEnd,
+                    fraction, isScrubbing,
+                    { onUserInteraction(); onScrubStart(it) }, onScrubMove, { onUserInteraction(); onScrubEnd() },
                     modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
-                    chapterFractions = chapterFractions,
-                    waveformBars = waveformBars,
-                    fineScrubDurationMs = safeDur,
-                    onFineModeChanged = onScrubFineModeChanged
+                    chapterFractions = chapterFractions, waveformBars = waveformBars,
+                    fineScrubDurationMs = safeDur, onFineModeChanged = onScrubFineModeChanged
                 )
                 Text(Formatters.formatDuration(durationMs).ifEmpty { video.durationLabel.ifEmpty { "0:00" } }, color = Color(0xCCFFFFFF), fontSize = 11.5.sp)
             }
 
             Spacer(Modifier.height(2.dp))
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onLockTouch) { Icon(Icons.Rounded.Lock, "Lock touch", tint = Color.White, modifier = Modifier.size(21.dp)) }
-                    IconButton(onClick = onRotateScreen) { Icon(Icons.Rounded.ScreenRotation, "Rotate", tint = Color.White, modifier = Modifier.size(21.dp)) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    bottomLeftActions.forEach { actionId ->
+                        RenderPlayerAction(actionId, true, renderState, controlStyle, menuOpen, { onUserInteraction(); menuOpen = true }, { menuOpen = false }, castButton, moreMenuItems, ::invokeAction)
+                    }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (isPaused) Text("-1f", color = ReelColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { onStepFrame(-1) }.padding(horizontal = 8.dp, vertical = 6.dp))
-                    IconButton(onClick = { onPrevNext(-1) }) { Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(28.dp)) }
-                    IconButton(onClick = onTogglePlayPause) { Icon(if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, "Play/Pause", tint = Color.White, modifier = Modifier.size(34.dp)) }
-                    IconButton(onClick = { onPrevNext(1) }) { Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(28.dp)) }
-                    if (isPaused) Text("+1f", color = ReelColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { onStepFrame(1) }.padding(horizontal = 8.dp, vertical = 6.dp))
+                    if (isPaused) Text("-1f", color = ReelColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { onUserInteraction(); onStepFrame(-1) }.padding(horizontal = 8.dp, vertical = 6.dp))
+                    IconButton(onClick = { onUserInteraction(); onPrevNext(-1) }) { Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(28.dp)) }
+                    IconButton(onClick = { onUserInteraction(); onTogglePlayPause() }) { Icon(if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, "Play/Pause", tint = Color.White, modifier = Modifier.size(34.dp)) }
+                    IconButton(onClick = { onUserInteraction(); onPrevNext(1) }) { Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(28.dp)) }
+                    if (isPaused) Text("+1f", color = ReelColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { onUserInteraction(); onStepFrame(1) }.padding(horizontal = 8.dp, vertical = 6.dp))
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onCycleAspect) { Icon(Icons.Rounded.AspectRatio, aspectMode.label, tint = if (aspectMode != AspectMode.FIT) ReelColors.Accent else Color.White, modifier = Modifier.size(21.dp)) }
-                    if (!isLandscape && !fromVault) {
-                        IconButton(onClick = onRename) { Icon(Icons.Rounded.Edit, "Rename", tint = Color.White, modifier = Modifier.size(19.dp)) }
-                        IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, "Trash", tint = ReelColors.Danger, modifier = Modifier.size(19.dp)) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    bottomRightActions.forEach { actionId ->
+                        RenderPlayerAction(actionId, true, renderState, controlStyle, menuOpen, { onUserInteraction(); menuOpen = true }, { menuOpen = false }, castButton, moreMenuItems, ::invokeAction)
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun QuickChip(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .clip(HudChipShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Icon(icon, label, tint = if (active) ReelColors.Accent else Color.White.copy(alpha = 0.9f), modifier = Modifier.size(18.dp))
-        Text(label, color = if (active) ReelColors.Accent else Color.White.copy(alpha = 0.85f), fontSize = 10.sp, lineHeight = 14.sp, style = QuickChipTextStyle, maxLines = 1, softWrap = false, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
     }
 }
 

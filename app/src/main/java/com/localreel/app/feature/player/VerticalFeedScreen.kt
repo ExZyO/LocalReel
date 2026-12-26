@@ -72,7 +72,8 @@ fun VerticalFeedScreen(
     val ui by vm.state.collectAsStateWithLifecycle()
     val queue = if (vm.isBoundTo(request)) vm.queue else remember(request) { request.videos.toMutableList() }
 
-    val prefs = app.prefs; val repository = app.repository; val playerPool = app.playerPool
+    val prefs = app.prefs; val customPrefs = app.playerCustomPrefs; val repository = app.repository; val playerPool = app.playerPool
+    val layoutConfig by customPrefs.layoutConfig.collectAsStateWithLifecycle(); val controlStyle by customPrefs.controlStyle.collectAsStateWithLifecycle(); val behavior by customPrefs.behavior.collectAsStateWithLifecycle()
     val loopEnabled by prefs.loopVideo.collectAsStateWithLifecycle(); val globalStartBegin by prefs.startFromBeginning.collectAsStateWithLifecycle()
     val aspectMode by prefs.aspectMode.collectAsStateWithLifecycle(); val rulesMap by app.playbackRules.rules.collectAsStateWithLifecycle()
     val edgeGestures by prefs.edgeGestures.collectAsStateWithLifecycle(); val edgeLandscapeOnly by prefs.edgeLandscapeOnly.collectAsStateWithLifecycle()
@@ -101,8 +102,7 @@ fun VerticalFeedScreen(
         activeVideo?.let { app.playbackRules.resolveEffective(it.path, request.sourceCategory, globalStartBegin, request.sourcePlaylistId) }
     }
     val positionState = remember(activeStableKey) { mutableLongStateOf(0L) }; var positionMs by positionState; var durationMs by remember(activeStableKey) { mutableLongStateOf(activeVideo?.durationMs ?: 0L) }
-    var lastFineSeekUptimeMs by remember { mutableLongStateOf(0L) }
-    var horizScrubStartMs by remember { mutableLongStateOf(0L) }
+    var lastFineSeekUptimeMs by remember { mutableLongStateOf(0L) }; var horizScrubStartMs by remember { mutableLongStateOf(0L) }; var hudTouchEpoch by remember { mutableIntStateOf(0) }
     DisposableEffect(app.castController, activeVideo?.path) {
         if (!request.fromVault) {
             app.castController.ensureInitialized()
@@ -110,44 +110,23 @@ fun VerticalFeedScreen(
             app.castController.onCastStopped = { lastPos -> activeVideo?.let { v -> playerPool.seekPrecision(v.path, lastPos, exactFrame = false); positionMs = lastPos }; vm.update { it.copy(isPaused = false) } }
             app.castController.onCastTrackEnded = { if (currentIndex + 1 in queue.indices) scope.launch { pagerState.animateScrollToPage(currentIndex + 1) } }
         }
-        onDispose {
-            app.castController.onCastConnected = null
-            app.castController.onCastStopped = null
-            app.castController.onCastTrackEnded = null
-        }
+        onDispose { app.castController.onCastConnected = null; app.castController.onCastStopped = null; app.castController.onCastTrackEnded = null }
     }
     LaunchedEffect(activeVideo?.path, castState.isCastingActive) {
-        if (castState.isCastingActive && !request.fromVault) {
-            activeVideo?.let { v ->
-                if (castState.castingPath != v.path) app.castController.castVideo(v, 0L)
-            }
-        }
+        if (castState.isCastingActive && !request.fromVault) activeVideo?.let { v -> if (castState.castingPath != v.path) app.castController.castVideo(v, 0L) }
     }
-
     val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val path = activeVideo?.path
-        if (uri != null && path != null) {
-            val label = uri.lastPathSegment?.substringAfterLast('/') ?: "External Subtitles"
-            playerPool.attachExternalSubtitle(path, uri, label)
-            scope.launch { snackbarHost.showSnackbar("Loaded subtitles: $label") }
-        }
+        if (uri != null && path != null) { val label = uri.lastPathSegment?.substringAfterLast('/') ?: "External Subtitles"; playerPool.attachExternalSubtitle(path, uri, label); scope.launch { snackbarHost.showSnackbar("Loaded subtitles: $label") } }
     }
-
     fun stepActiveFrame(deltaFrames: Int) {
-        val v = activeVideo ?: return
-        val player = playerPool.getBoundPlayer(v.path) ?: return
-        player.playWhenReady = false
-        vm.update { it.copy(isPaused = true) }
-        val fps = player.videoFormat?.frameRate ?: -1f
-        val basePos = pendingStepPosMs ?: player.currentPosition.coerceAtLeast(0L)
-        val target = FrameStepCalculator.computeTargetMs(basePos, durationMs, fps, deltaFrames)
-        pendingStepPosMs = target
-        positionMs = target
-        playerPool.seekPrecision(v.path, target, exactFrame = true)
+        val v = activeVideo ?: return; val player = playerPool.getBoundPlayer(v.path) ?: return
+        player.playWhenReady = false; vm.update { it.copy(isPaused = true) }
+        val target = FrameStepCalculator.computeTargetMs(pendingStepPosMs ?: player.currentPosition.coerceAtLeast(0L), durationMs, player.videoFormat?.frameRate ?: -1f, deltaFrames)
+        pendingStepPosMs = target; positionMs = target; playerPool.seekPrecision(v.path, target, exactFrame = true)
     }
     fun captureActiveScreenshot() {
-        val v = activeVideo ?: return
-        if (capturingShot) return
+        val v = activeVideo ?: return; if (capturingShot) return
         scope.launch {
             capturingShot = true
             FrameScreenshotEngine.captureAndSave(context, v.path, v.displayName, positionMs, ui.videoWidth, ui.videoHeight)
@@ -164,7 +143,13 @@ fun VerticalFeedScreen(
 
     // Never leak pipPlaying to BrowserScreen when the feed leaves composition.
     DisposableEffect(Unit) { onDispose { onUpdatePipState(false, 16, 9) } }
-    BackHandler { if (ui.isTouchLocked) vm.update { it.copy(isTouchLocked = false) } else closeFeedCleanly() }
+    BackHandler { when { ui.editingLayout -> vm.update { it.copy(editingLayout = false) }; ui.isTouchLocked -> vm.update { it.copy(isTouchLocked = false) }; else -> closeFeedCleanly() } }
+    LaunchedEffect(behavior.autoHideControlsSec, ui.uiHidden, ui.isPaused, ui.editingLayout, ui.activeModal, ui.scrubbingPosMs, ui.holdSpeed, hudTouchEpoch) {
+        val sec = behavior.autoHideControlsSec
+        if (sec > 0 && !ui.uiHidden && !ui.isPaused && !ui.editingLayout && ui.activeModal == FeedModal.NONE && ui.scrubbingPosMs == null && ui.holdSpeed == null) {
+            kotlinx.coroutines.delay(sec * 1000L); vm.update { it.copy(uiHidden = true) }
+        }
+    }
     FeedSystemEffects(ui.uiHidden || isInPipMode, ui.isPaused, if (isInPipMode) OrientationMode.AUTO else ui.orientationMode)
     FeedLifecycleSync(app, activeVideo, backgroundPlay, isInPipMode) { vm.bumpPool() }
     FeedMediaMetadataEffects(
@@ -205,7 +190,7 @@ fun VerticalFeedScreen(
     }
 
     val windowPaths = remember(currentIndex, queue.size, activeVideo?.path, ui.poolEpoch) { buildWindowPaths(queue, currentIndex) }
-    val modalPaused = ui.deleteTarget != null
+    val modalPaused = ui.deleteTarget != null || ui.editingLayout
     val shouldPlayPhone = !ui.isPaused && !modalPaused && !castState.isCastingActive
     LaunchedEffect(backgroundPlay, activeVideo?.path) {
         if (backgroundPlay) BackgroundPlaybackService.startOrUpdate(context) else BackgroundPlaybackService.stop(context)
@@ -249,9 +234,9 @@ fun VerticalFeedScreen(
             Box(modifier = Modifier.fillMaxSize().reelPagerTransform { (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction }) {
             FeedPageContent(
                 item, playerPool.getBoundPlayer(item.path), if (isInPipMode) AspectMode.FIT else aspectMode, ui.mirrored,
-                edgeGestures && (!edgeLandscapeOnly || isLandscapeNow), ui.isTouchLocked || isInPipMode, ui.uiHidden,
+                edgeGestures && (!edgeLandscapeOnly || isLandscapeNow), ui.isTouchLocked || isInPipMode || ui.editingLayout, ui.uiHidden, behavior,
                 isPagerScrolling = { pagerState.isScrollInProgress || kotlin.math.abs(pagerState.currentPageOffsetFraction) > 0.005f },
-                onSingleTapToggleUi = { vm.update { it.copy(uiHidden = !it.uiHidden) } },
+                onSingleTapToggleUi = { hudTouchEpoch++; vm.update { it.copy(uiHidden = !it.uiHidden) } },
                 onDoubleTapCenterPlayPause = { vm.togglePlayPause(); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                 onDoubleTapSeek = { sec ->
                     val p = playerPool.getBoundPlayer(item.path) ?: return@FeedPageContent
@@ -262,24 +247,17 @@ fun VerticalFeedScreen(
                 onExitDragEnd = { commit -> if (commit) playerPool.trimToActive(); onExitDragEnd(commit) },
                 onHorizontalScrubStart = {
                     val livePos = playerPool.getBoundPlayer(item.path)?.currentPosition?.coerceAtLeast(0L) ?: positionMs
-                    horizScrubStartMs = livePos
-                    vm.update { it.copy(scrubbingPosMs = livePos, horizontalScrubOriginMs = livePos, scrubFineMode = false) }
+                    horizScrubStartMs = livePos; vm.update { it.copy(scrubbingPosMs = livePos, horizontalScrubOriginMs = livePos, scrubFineMode = false) }
                 },
                 onHorizontalScrubDelta = { fracDelta ->
-                    val dur = durationMs.coerceAtLeast(1L)
-                    val spanMs = if (dur <= 90_000L) dur else 90_000L
-                    val targetMs = (horizScrubStartMs + (fracDelta * spanMs).toLong()).coerceIn(0L, dur)
+                    val dur = durationMs.coerceAtLeast(1L); val targetMs = (horizScrubStartMs + (fracDelta * minOf(dur, 90_000L)).toLong()).coerceIn(0L, dur)
                     vm.update { it.copy(scrubbingPosMs = targetMs) }
                     val now = android.os.SystemClock.uptimeMillis()
-                    if (now - lastFineSeekUptimeMs >= 60L) {
-                        lastFineSeekUptimeMs = now
-                        playerPool.seekPrecision(item.path, targetMs, exactFrame = false)
-                    }
+                    if (now - lastFineSeekUptimeMs >= 60L) { lastFineSeekUptimeMs = now; playerPool.seekPrecision(item.path, targetMs, exactFrame = false) }
                 },
                 onHorizontalScrubEnd = { commit ->
                     val target = if (commit) vm.state.value.scrubbingPosMs ?: horizScrubStartMs else horizScrubStartMs
-                    playerPool.seekPrecision(item.path, target, exactFrame = commit)
-                    positionMs = target
+                    playerPool.seekPrecision(item.path, target, exactFrame = commit); positionMs = target
                     vm.update { it.copy(scrubbingPosMs = null, horizontalScrubOriginMs = null, scrubFineMode = false) }
                 },
                 onHoldSpeedStart = { sp -> vm.update { it.copy(holdSpeed = sp) }; playerPool.setSpeedImmediate(item.path, sp); haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
@@ -303,7 +281,14 @@ fun VerticalFeedScreen(
         }
 
         if (!isInPipMode) {
-            if (ui.isTouchLocked) TouchUnlockBadge({ vm.update { it.copy(isTouchLocked = false) } }, Modifier.align(Alignment.TopStart))
+            if (ui.editingLayout) {
+                PlayerLayoutEditor(
+                    layoutConfig, controlStyle, isLandscapeNow, customPrefs::setLayoutConfig, customPrefs::setControlStyle,
+                    onResetAll = { customPrefs.resetLayoutConfig(); customPrefs.resetControlStyle() },
+                    onNotify = { msg -> scope.launch { snackbarHost.showSnackbar(msg) } },
+                    onDone = { hudTouchEpoch++; vm.update { it.copy(editingLayout = false) } }
+                )
+            } else if (ui.isTouchLocked) TouchUnlockBadge({ vm.update { it.copy(isTouchLocked = false) } }, Modifier.align(Alignment.TopStart))
             else AnimatedVisibility(visible = !ui.uiHidden, enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
                 activeVideo?.let { current ->
                     FeedOverlayHud(
@@ -312,6 +297,7 @@ fun VerticalFeedScreen(
                         ui.orientationMode == OrientationMode.LOCKED, request.fromVault, ui.abLabel, formatRuleSummary(activeRule?.clipStartMs, activeRule?.clipEndMs), ui.sleepMinutesLeft,
                         currentChapterTitle, ui.chapters.size, chapterFractions, ui.waveformBars,
                         ui.scrubbingPosMs ?: positionMs, durationMs, ui.scrubbingPosMs != null,
+                        layoutConfig, controlStyle, onOpenLayoutEditor = { vm.update { it.copy(editingLayout = true) } }, onUserInteraction = { hudTouchEpoch++ },
                         onBack = { closeFeedCleanly() }, onHeaderDragExitProgress = onExitDragProgress,
                         onHeaderDragExitEnd = { commit -> if (commit) playerPool.trimToActive(); onExitDragEnd(commit) },
                         onOpenSort = { vm.update { it.copy(activeModal = FeedModal.SORT) } }, onEnterPip = { onEnterPip(ui.videoWidth, ui.videoHeight) },
@@ -365,8 +351,9 @@ fun VerticalFeedScreen(
                 }
             }
 
-            ResumePlaybackBanner(ui.resumeBannerMs, !ui.isTouchLocked && !ui.uiHidden, { val s = activeRule?.clipStartMs ?: 0L; activeVideo?.let { playerPool.seekPrecision(it.path, s, false) }; positionMs = s; vm.update { it.copy(resumeBannerMs = null) } }, Modifier.align(Alignment.BottomCenter))
-            GestureFeedbackLayer(ui.isPaused, ui.pauseBurstVisible, ui.holdSpeed, ui.isSkippingSilence, ui.seekFeedbackSec, ui.scrubbingPosMs, ui.horizontalScrubOriginMs, ui.scrubFineMode, ui.previewBitmap, scrubChapterTitle, ui.edgeHudKind, ui.edgeHudValue, dspSettings.volumeBoost, durationMs, ui.subtitleText, subSize, subBox, ui.uiHidden)
+            ResumePlaybackBanner(ui.resumeBannerMs, !ui.isTouchLocked && !ui.uiHidden && !ui.editingLayout, { val s = activeRule?.clipStartMs ?: 0L; activeVideo?.let { playerPool.seekPrecision(it.path, s, false) }; positionMs = s; vm.update { it.copy(resumeBannerMs = null) } }, Modifier.align(Alignment.BottomCenter))
+            if (!ui.editingLayout) PlayerStatusHud(behavior, ui.uiHidden)
+            if (!ui.editingLayout) GestureFeedbackLayer(ui.isPaused, ui.pauseBurstVisible, ui.holdSpeed, ui.isSkippingSilence, ui.seekFeedbackSec, ui.scrubbingPosMs, ui.horizontalScrubOriginMs, ui.scrubFineMode, ui.previewBitmap, scrubChapterTitle, ui.edgeHudKind, ui.edgeHudValue, dspSettings.volumeBoost, durationMs, ui.subtitleText, subSize, subBox, ui.uiHidden)
             if (castState.isCastingActive && !ui.uiHidden && !ui.isTouchLocked) com.localreel.app.feature.cast.CastActiveOverlay(state = castState, canPrev = currentIndex > 0, canNext = currentIndex + 1 in queue.indices, onTogglePlayPause = { app.castController.togglePlayPause() }, onSeekTo = { app.castController.seekTo(it) }, onSeekBy = { app.castController.seekBy(it) }, onPrev = { scope.launch { if (currentIndex > 0) pagerState.animateScrollToPage(currentIndex - 1) } }, onNext = { scope.launch { if (currentIndex + 1 in queue.indices) pagerState.animateScrollToPage(currentIndex + 1) } }, onStopCasting = { app.castController.stopCasting() }, modifier = Modifier.align(Alignment.Center))
             PlaybackStatsHud(visible = ui.showStatsHud && !ui.uiHidden && !ui.isTouchLocked, activePath = activeVideo?.path, playerPool = playerPool, preferSwDecoder = preferSw, routeState = routeState, dsp = effectiveDsp, libassEnabled = libassEnabled, poolEpoch = ui.poolEpoch, onDismiss = { vm.update { it.copy(showStatsHud = false) } }, modifier = Modifier.align(Alignment.TopStart))
             FrameStepControlsBar(visible = ui.showFrameTools && !ui.uiHidden && !ui.isTouchLocked, positionMs = positionMs, frameRate = activePlayer?.videoFormat?.frameRate ?: -1f, capturingScreenshot = capturingShot, onStepBack = { stepActiveFrame(-1) }, onStepForward = { stepActiveFrame(1) }, onCaptureScreenshot = { captureActiveScreenshot() }, onClose = { vm.update { it.copy(showFrameTools = false) } }, modifier = Modifier.align(Alignment.BottomCenter))

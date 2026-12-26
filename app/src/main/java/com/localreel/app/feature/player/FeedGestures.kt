@@ -14,9 +14,18 @@ import kotlin.math.hypot
 enum class EdgeAdjustKind { BRIGHTNESS, VOLUME }
 
 val HOLD_SPEED_STEPS = floatArrayOf(0.25f, 0.5f, 1.0f, 1.5f, 2.0f, 2.5f, 3.0f, 4.0f)
-private const val DEFAULT_HOLD_INDEX = 4 // 2.0x
 private const val HOLD_ACTIVATION_MS = 300L
 private const val PORTRAIT_FLICK_DP_PER_MS = 0.90f
+
+internal fun holdSpeedIndexFor(defaultSpeed: Float): Int {
+    var bestIdx = 4
+    var bestDiff = Float.MAX_VALUE
+    for (i in HOLD_SPEED_STEPS.indices) {
+        val diff = abs(HOLD_SPEED_STEPS[i] - defaultSpeed)
+        if (diff < bestDiff) { bestDiff = diff; bestIdx = i }
+    }
+    return bestIdx
+}
 
 /** True when movement is clearly horizontal-dominant (left or right scrub direction). */
 internal fun isHorizontalDominant(dispX: Float, dispY: Float): Boolean =
@@ -33,6 +42,13 @@ internal fun shouldTriggerHorizontalScrub(dispX: Float, dispY: Float, triggerPx:
 internal fun shouldKeepHorizontalScrubAlive(dispX: Float, dispY: Float, inSafeBand: Boolean): Boolean =
     inSafeBand && isHorizontalDominant(dispX, dispY)
 
+/** True when rightward swipe-to-exit is enabled and crosses threshold. */
+internal fun shouldTriggerHorizontalExit(dispX: Float, dispY: Float, triggerPx: Float, inSafeBand: Boolean): Boolean =
+    inSafeBand && dispX >= triggerPx && dispX > abs(dispY) * 1.2f
+
+internal fun shouldKeepHorizontalExitAlive(dispX: Float, dispY: Float, inSafeBand: Boolean): Boolean =
+    inSafeBand && dispX > 0f && dispX > abs(dispY) * 1.2f
+
 /** True when movement is large enough that the gesture should yield to the pager / cancel hold. */
 internal fun shouldYieldToPager(dispX: Float, dispY: Float, totalTravelPx: Float, holdMoveLimitPx: Float, holdTravelLimitPx: Float): Boolean =
     abs(dispY) >= holdMoveLimitPx || abs(dispX) >= holdMoveLimitPx || totalTravelPx >= holdTravelLimitPx
@@ -41,6 +57,9 @@ suspend fun PointerInputScope.detectFeedGestures(
     edgeGesturesEnabled: Boolean,
     isTouchLocked: Boolean,
     uiHidden: Boolean,
+    horizontalSwipeMode: HorizontalSwipeMode,
+    holdSpeedDefault: Float,
+    holdSpeedStepDp: Int,
     isPagerScrolling: () -> Boolean,
     onExitDragProgress: (Float) -> Unit,
     onExitDragEnd: (Boolean) -> Unit,
@@ -57,10 +76,11 @@ suspend fun PointerInputScope.detectFeedGestures(
 ) {
     val touchSlop = viewConfiguration.touchSlop
     val edgeTriggerPx = minOf(7.dp.toPx(), touchSlop * 0.68f).coerceAtLeast(4f)
-    val horizScrubTriggerPx = maxOf(10.dp.toPx(), touchSlop * 0.85f)
+    val horizTriggerPx = maxOf(10.dp.toPx(), touchSlop * 0.85f)
     val holdMoveLimitPx = minOf(8.dp.toPx(), touchSlop * 0.72f).coerceAtLeast(5f)
     val holdTravelLimitPx = holdMoveLimitPx * 1.4f
-    val speedStepPx = 32.dp.toPx()
+    val speedStepPx = holdSpeedStepDp.coerceIn(18, 56).dp.toPx()
+    val defaultHoldIdx = holdSpeedIndexFor(holdSpeedDefault)
 
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -78,8 +98,9 @@ suspend fun PointerInputScope.detectFeedGestures(
             when { startX <= edgeWidthPx -> EdgeAdjustKind.BRIGHTNESS; startX >= size.width - edgeWidthPx -> EdgeAdjustKind.VOLUME; else -> null }
         } else null
 
-        var zoom = 1f; var pinchExiting = false; var horizScrubbing = false; var scrubOriginX = startX
-        var activeEdge: EdgeAdjustKind? = null; var holdSpeedActive = false; var holdSpeedIndex = DEFAULT_HOLD_INDEX
+        var zoom = 1f; var pinchExiting = false; var horizExiting = false; var exitProg = 0f; var exitLastVelX = 0f
+        var horizScrubbing = false; var scrubOriginX = startX
+        var activeEdge: EdgeAdjustKind? = null; var holdSpeedActive = false; var holdSpeedIndex = defaultHoldIdx
         var holdOriginX = startX; var totalTravelPx = 0f; var lastDispX = 0f; var lastDispY = 0f
         var yieldedToPager = isPagerScrolling()
         val holdDeadlineMs = SystemClock.uptimeMillis() + HOLD_ACTIVATION_MS
@@ -87,16 +108,16 @@ suspend fun PointerInputScope.detectFeedGestures(
         fun tryStartHold(originX: Float): Boolean {
             if (shouldYieldToPager(lastDispX, lastDispY, totalTravelPx, holdMoveLimitPx, holdTravelLimitPx)) return false
             if (isPagerScrolling()) { yieldedToPager = true; return false }
-            holdSpeedActive = true; holdSpeedIndex = DEFAULT_HOLD_INDEX; holdOriginX = originX
+            holdSpeedActive = true; holdSpeedIndex = defaultHoldIdx; holdOriginX = originX
             onHoldSpeedStart(HOLD_SPEED_STEPS[holdSpeedIndex]); return true
         }
 
         var completedNaturally = false
         try {
             while (true) {
-                if (!holdSpeedActive && !horizScrubbing && !pinchExiting && !yieldedToPager && isPagerScrolling()) yieldedToPager = true
+                if (!holdSpeedActive && !horizScrubbing && !horizExiting && !pinchExiting && !yieldedToPager && isPagerScrolling()) yieldedToPager = true
                 val stillEnoughForHold = !shouldYieldToPager(lastDispX, lastDispY, totalTravelPx, holdMoveLimitPx, holdTravelLimitPx)
-                val canStartHold = !holdSpeedActive && activeEdge == null && !pinchExiting && !horizScrubbing && !yieldedToPager && inSafeBand && stillEnoughForHold
+                val canStartHold = !holdSpeedActive && activeEdge == null && !pinchExiting && !horizScrubbing && !horizExiting && !yieldedToPager && inSafeBand && stillEnoughForHold
                 val remaining = holdDeadlineMs - SystemClock.uptimeMillis()
                 if (canStartHold && remaining <= 0L) tryStartHold(currentEvent.changes.firstOrNull { it.id == down.id }?.position?.x ?: startX)
 
@@ -105,18 +126,18 @@ suspend fun PointerInputScope.detectFeedGestures(
 
                 if (event == null) {
                     if (currentEvent.changes.count { it.pressed } == 1) {
-                        if (!yieldedToPager && !horizScrubbing) tryStartHold(currentEvent.changes.firstOrNull { it.id == down.id }?.position?.x ?: startX)
+                        if (!yieldedToPager && !horizScrubbing && !horizExiting) tryStartHold(currentEvent.changes.firstOrNull { it.id == down.id }?.position?.x ?: startX)
                         continue
                     } else break
                 }
 
                 val pressedCount = event.changes.count { it.pressed }
                 if (pressedCount == 0) {
-                    if (holdSpeedActive || activeEdge != null || pinchExiting || horizScrubbing) event.changes.forEach { it.consume() }
+                    if (holdSpeedActive || activeEdge != null || pinchExiting || horizScrubbing || horizExiting) event.changes.forEach { it.consume() }
                     break
                 }
 
-                if (pressedCount >= 2 && activeEdge == null && !holdSpeedActive && !horizScrubbing) {
+                if (pressedCount >= 2 && activeEdge == null && !holdSpeedActive && !horizScrubbing && !horizExiting) {
                     pinchExiting = true
                     zoom = (zoom * event.calculateZoom()).coerceIn(0.45f, 1.15f)
                     onExitDragProgress(((1f - zoom) / 0.28f).coerceIn(0f, 1f))
@@ -127,7 +148,7 @@ suspend fun PointerInputScope.detectFeedGestures(
 
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                 if (!change.pressed) {
-                    if (holdSpeedActive || activeEdge != null || horizScrubbing) change.consume()
+                    if (holdSpeedActive || activeEdge != null || horizScrubbing || horizExiting) change.consume()
                     break
                 }
                 val dispX = change.position.x - startX; val dispY = change.position.y - startY
@@ -136,13 +157,19 @@ suspend fun PointerInputScope.detectFeedGestures(
 
                 if (horizScrubbing) {
                     change.consume()
-                    val widthF = size.width.coerceAtLeast(1).toFloat()
-                    onHorizontalScrubDelta((change.position.x - scrubOriginX) / widthF)
+                    onHorizontalScrubDelta((change.position.x - scrubOriginX) / size.width.coerceAtLeast(1).toFloat())
+                    continue
+                }
+                if (horizExiting) {
+                    change.consume()
+                    exitLastVelX = delta.x
+                    exitProg = (dispX / (size.width * 0.42f).coerceAtLeast(160f)).coerceIn(0f, 1f)
+                    onExitDragProgress(exitProg)
                     continue
                 }
                 if (holdSpeedActive) {
                     change.consume()
-                    val nextIdx = (DEFAULT_HOLD_INDEX + ((change.position.x - holdOriginX) / speedStepPx).toInt()).coerceIn(0, HOLD_SPEED_STEPS.lastIndex)
+                    val nextIdx = (defaultHoldIdx + ((change.position.x - holdOriginX) / speedStepPx).toInt()).coerceIn(0, HOLD_SPEED_STEPS.lastIndex)
                     if (nextIdx != holdSpeedIndex) { holdSpeedIndex = nextIdx; onHoldSpeedChange(HOLD_SPEED_STEPS[nextIdx]) }
                     continue
                 }
@@ -153,13 +180,14 @@ suspend fun PointerInputScope.detectFeedGestures(
                 if (!yieldedToPager) {
                     if (isPagerScrolling()) {
                         yieldedToPager = true
-                    } else if (shouldTriggerHorizontalScrub(dispX, dispY, horizScrubTriggerPx, inSafeBand)) {
-                        horizScrubbing = true
-                        scrubOriginX = change.position.x
-                        onHorizontalScrubStart()
-                        change.consume()
-                    } else if (shouldKeepHorizontalScrubAlive(dispX, dispY, inSafeBand)) {
-                        // Horizontal-dominant movement: keep alive until scrub threshold is crossed (do not trigger 2x hold).
+                    } else if (horizontalSwipeMode == HorizontalSwipeMode.SCRUB && shouldTriggerHorizontalScrub(dispX, dispY, horizTriggerPx, inSafeBand)) {
+                        horizScrubbing = true; scrubOriginX = change.position.x; onHorizontalScrubStart(); change.consume()
+                    } else if (horizontalSwipeMode == HorizontalSwipeMode.SCRUB && shouldKeepHorizontalScrubAlive(dispX, dispY, inSafeBand)) {
+                        // Keep alive until scrub threshold is crossed (do not yield or trigger 2x hold).
+                    } else if (horizontalSwipeMode == HorizontalSwipeMode.EXIT && shouldTriggerHorizontalExit(dispX, dispY, horizTriggerPx, inSafeBand)) {
+                        horizExiting = true; exitProg = (dispX / (size.width * 0.42f).coerceAtLeast(160f)).coerceIn(0f, 1f); onExitDragProgress(exitProg); change.consume()
+                    } else if (horizontalSwipeMode == HorizontalSwipeMode.EXIT && shouldKeepHorizontalExitAlive(dispX, dispY, inSafeBand)) {
+                        // Keep alive until swipe-to-exit threshold is crossed.
                     } else if (edgeCandidate != null && abs(dispY) >= edgeTriggerPx) {
                         val elapsedMs = (change.uptimeMillis - down.uptimeMillis).coerceAtLeast(1L)
                         val dpPerMs = (abs(dispY) / density) / elapsedMs
@@ -177,6 +205,7 @@ suspend fun PointerInputScope.detectFeedGestures(
             completedNaturally = true
         } finally {
             if (pinchExiting) { onExitDragEnd(completedNaturally && zoom < 0.80f); onGestureConsumedEnd() }
+            if (horizExiting) { onExitDragEnd(completedNaturally && (exitProg > 0.25f || exitLastVelX > 15f)); onGestureConsumedEnd() }
             if (horizScrubbing) { onHorizontalScrubEnd(completedNaturally); onGestureConsumedEnd() }
             if (holdSpeedActive) { onHoldSpeedEnd(); onGestureConsumedEnd() }
             if (activeEdge != null) { onEdgeAdjustEnd(); onGestureConsumedEnd() }

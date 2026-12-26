@@ -53,6 +53,7 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
     private var bgMonitorJob: Job? = null
 
     val prefs: AppPrefs by lazy { AppPrefs(this) }
+    val playerCustomPrefs: com.localreel.app.data.prefs.PlayerCustomPrefs by lazy { com.localreel.app.data.prefs.PlayerCustomPrefs(this) }
     val audioOutputMonitor: AudioOutputMonitor by lazy { AudioOutputMonitor(this) }
     val database: LocalReelDatabase by lazy { LocalReelDatabase.get(this) }
     val playbackRules: PlaybackRuleStore by lazy { PlaybackRuleStore(database.playbackRuleDao(), appScope) }
@@ -138,6 +139,7 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
             com.localreel.app.feature.media.WaveformExtractor.clearRamCache()
             com.localreel.app.data.scanner.VideoQueryHelper.clearModelCache()
             com.localreel.app.feature.network.NetworkMediaClient.clearDirCache()
+            com.localreel.app.feature.network.NetworkCatalogIndexer.closeAllOpenStores()
             BackgroundPlaybackService.clearArtworkCache()
             runCatching { SingletonImageLoader.get(this).memoryCache?.clear() }
             if (!com.localreel.app.core.util.VaultCrypto.isVaultUnlocked) {

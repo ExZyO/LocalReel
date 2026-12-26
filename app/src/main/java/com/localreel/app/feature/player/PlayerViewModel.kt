@@ -55,7 +55,8 @@ data class PlayerUiState(
     val deleteTarget: VideoItem? = null,
     val poolEpoch: Int = 0,
     val showStatsHud: Boolean = false,
-    val showFrameTools: Boolean = false
+    val showFrameTools: Boolean = false,
+    val editingLayout: Boolean = false
 ) {
     val effectiveSpeed: Float get() = holdSpeed ?: playbackSpeed
     val abLabel: String? get() = when { abPointA != null && abPointB != null -> "A-B ON"; abPointA != null -> "Set B"; else -> null }

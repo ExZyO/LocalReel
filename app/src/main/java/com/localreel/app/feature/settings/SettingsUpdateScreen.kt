@@ -107,7 +107,12 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
     val respectNomedia by prefs.respectNomedia.collectAsStateWithLifecycle()
     val rootFolders by prefs.rootFolders.collectAsStateWithLifecycle()
     var showStorageInsights by remember { mutableStateOf(false) }
+    var showLayoutEditor by remember { mutableStateOf(false) }
     var confirmClearRules by remember { mutableStateOf(false) }
+    val app = remember(context) { context.applicationContext as com.localreel.app.LocalReelApp }
+    val customPrefs = app.playerCustomPrefs
+    val layoutConfig by customPrefs.layoutConfig.collectAsStateWithLifecycle()
+    val controlStyle by customPrefs.controlStyle.collectAsStateWithLifecycle()
     var exportingBackup by remember { mutableStateOf(false) }
 
     var repoDraft by remember(repoSlug) { mutableStateOf(repoSlug) }
@@ -151,8 +156,9 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
 
     LaunchedEffect(Unit) { refreshGitHub(force = false) }
 
+    androidx.compose.foundation.layout.Box(modifier = modifier.fillMaxSize()) {
     Column(
-        modifier = modifier.fillMaxSize().background(ReelColors.Background).verticalScroll(rememberScrollState())
+        modifier = Modifier.fillMaxSize().background(ReelColors.Background).verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp).padding(bottom = 148.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -269,6 +275,8 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
             Button(onClick = { showStorageInsights = true }, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated), modifier = Modifier.fillMaxWidth()) { Text("Storage Stats & Duplicate Finder", color = ReelColors.Accent, fontWeight = FontWeight.SemiBold) }
         }
 
+        SettingsPlayerSection(customPrefs = customPrefs, onOpenLayoutEditor = { showLayoutEditor = true }, onNotify = onNotify)
+
         Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Poweramp & LocalReel Backup / EQ Import", color = ReelColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text("Import Poweramp Parametric/Graphic EQ (.json), Poweramp Backups (.poweramp-backup for ratings, bookmarks & play history), or LocalReel backups.", color = ReelColors.TextSecondary, fontSize = 12.sp)
@@ -301,6 +309,19 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
     }
     if (showStorageInsights) {
         com.localreel.app.feature.browser.StorageInsightsSheet(rootFolders = rootFolders, showHidden = showHidden, respectNomedia = respectNomedia, onTrashPaths = onTrashFiles, onDismiss = { showStorageInsights = false })
+    }
+    if (showLayoutEditor) {
+        com.localreel.app.feature.player.PlayerLayoutEditor(
+            layoutConfig = layoutConfig,
+            controlStyle = controlStyle,
+            initialLandscape = false,
+            onLayoutChange = customPrefs::setLayoutConfig,
+            onStyleChange = customPrefs::setControlStyle,
+            onResetAll = { customPrefs.resetLayoutConfig(); customPrefs.resetControlStyle() },
+            onNotify = onNotify,
+            onDone = { showLayoutEditor = false }
+        )
+    }
     }
     if (confirmClearRules) {
         AlertDialog(
