@@ -23,7 +23,10 @@ class ScrubPreviewEngine(private val context: Context) {
 
     private val mutex = Mutex()
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val cache = LruCache<Long, ImageBitmap>(24)
+    private val cache = object : LruCache<Long, ImageBitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: Long, value: ImageBitmap): Int =
+            (value.width * value.height * 4).coerceAtLeast(1)
+    }
     private var retriever: MediaMetadataRetriever? = null
     private var vaultSource: VaultMediaDataSource? = null
     private var loadedPath: String? = null

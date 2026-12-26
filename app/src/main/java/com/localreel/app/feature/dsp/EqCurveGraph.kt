@@ -34,6 +34,11 @@ data class ColoredBandCurve(val color: Color, val db: FloatArray)
 object EqCurveMath {
     private const val FS = 48_000.0
     private val EVAL_FREQS = DoubleArray(64) { i -> 20.0 * 1000.0.pow(i / 63.0) }
+    private val EVAL_W = DoubleArray(64) { i -> 2.0 * PI * EVAL_FREQS[i] / FS }
+    private val EVAL_COS_W = DoubleArray(64) { i -> cos(EVAL_W[i]) }
+    private val EVAL_COS_2W = DoubleArray(64) { i -> cos(2.0 * EVAL_W[i]) }
+    private val EVAL_SIN_W = DoubleArray(64) { i -> sin(EVAL_W[i]) }
+    private val EVAL_SIN_2W = DoubleArray(64) { i -> sin(2.0 * EVAL_W[i]) }
 
     fun evaluateDsp(dsp: DspSettings): FloatArray {
         val bands = buildList {
@@ -94,9 +99,8 @@ object EqCurveMath {
         if ((b.type == 0 || b.type == 1 || b.type == 3) && abs(b.gain) < 0.05f) return
         val c = biquadCoeffs(b.type, b.frequency.toDouble(), b.q.toDouble().coerceIn(0.1, 12.0), b.gain.toDouble())
         for (i in EVAL_FREQS.indices) {
-            val w = 2.0 * PI * EVAL_FREQS[i] / FS
-            val cosW = cos(w); val cos2W = cos(2.0 * w)
-            val sinW = sin(w); val sin2W = sin(2.0 * w)
+            val cosW = EVAL_COS_W[i]; val cos2W = EVAL_COS_2W[i]
+            val sinW = EVAL_SIN_W[i]; val sin2W = EVAL_SIN_2W[i]
             val numRe = c[0] + c[1] * cosW + c[2] * cos2W
             val numIm = -(c[1] * sinW + c[2] * sin2W)
             val denRe = 1.0 + c[3] * cosW + c[4] * cos2W

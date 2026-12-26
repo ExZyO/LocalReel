@@ -137,6 +137,19 @@ fun LiquidGlassNavBar(
     val slotWidthPx = innerWidthPx / NAV_TABS.size
     val slotWidthDp = with(density) { slotWidthPx.toDp() }
     val supportsRealBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropLayer != null
+    val glassBlurEffect = remember(blurRadiusPx) { BlurEffect(blurRadiusPx, blurRadiusPx, TileMode.Clamp) }
+    val glassBgBrush = remember(supportsRealBlur) {
+        Brush.verticalGradient(
+            if (supportsRealBlur) listOf(Color(0x681E273E), Color(0x820E1422), Color(0x900A0E18))
+            else listOf(Color(0xC21E273E), Color(0xD4101624), Color(0xDE0A0E18))
+        )
+    }
+    val glassBorderBrush = remember { Brush.verticalGradient(listOf(Color(0x5EFFFFFF), Color(0x18FFFFFF), Color(0x2EFFFFFF))) }
+    val lensIdleBgBrush = remember { Brush.verticalGradient(listOf(Color(0x32FFFFFF), Color(0x187B9DFF), Color(0x22FFFFFF))) }
+    val lensDragBgBrush = remember { Brush.verticalGradient(listOf(Color(0x4CFFFFFF), Color(0x248AB4FF), Color(0x36FFFFFF))) }
+    val lensBorderBrush = remember { Brush.verticalGradient(listOf(Color(0x90FFFFFF), Color(0x14FFFFFF), Color(0x48A5C4FF))) }
+    val glowDragColors = remember { listOf(Color(0x448AB4FF), Color.Transparent) }
+    val glowIdleColors = remember { listOf(Color(0x267B9DFF), Color.Transparent) }
 
     Box(
         modifier = modifier
@@ -207,7 +220,7 @@ fun LiquidGlassNavBar(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { renderEffect = BlurEffect(blurRadiusPx, blurRadiusPx, TileMode.Clamp) }
+                    .graphicsLayer { renderEffect = glassBlurEffect }
                     .drawBehind {
                         translate(left = backdropOrigin.x - barOrigin.x, top = backdropOrigin.y - barOrigin.y) {
                             drawLayer(backdropLayer)
@@ -220,23 +233,18 @@ fun LiquidGlassNavBar(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        if (supportsRealBlur) listOf(Color(0x681E273E), Color(0x820E1422), Color(0x900A0E18))
-                        else listOf(Color(0xC21E273E), Color(0xD4101624), Color(0xDE0A0E18))
-                    )
-                )
+                .background(glassBgBrush)
                 .drawBehind {
                     val glowX = (animatedPosState.value + 0.5f) * slotWidthPx + outerPadPx
                     drawRect(
                         brush = Brush.radialGradient(
-                            colors = listOf(Color(if (isDragging) 0x448AB4FF else 0x267B9DFF), Color.Transparent),
+                            colors = if (isDragging) glowDragColors else glowIdleColors,
                             center = Offset(glowX, size.height / 2f),
                             radius = (slotWidthPx * 1.35f).coerceAtLeast(120f)
                         )
                     )
                 }
-                .border(1.dp, Brush.verticalGradient(listOf(Color(0x5EFFFFFF), Color(0x18FFFFFF), Color(0x2EFFFFFF))), glassShape)
+                .border(1.dp, glassBorderBrush, glassShape)
                 .padding(5.dp)
         ) {
             // Sliding Refractive Glass Lens
@@ -252,15 +260,10 @@ fun LiquidGlassNavBar(
                         scaleY = ls * (1f - st * 0.45f)
                     }
                     .clip(lensShape)
-                    .background(
-                        Brush.verticalGradient(
-                            if (isDragging) listOf(Color(0x4CFFFFFF), Color(0x248AB4FF), Color(0x36FFFFFF))
-                            else listOf(Color(0x32FFFFFF), Color(0x187B9DFF), Color(0x22FFFFFF))
-                        )
-                    )
+                    .background(if (isDragging) lensDragBgBrush else lensIdleBgBrush)
                     .border(
                         width = if (isDragging) 1.25.dp else 0.9.dp,
-                        brush = Brush.verticalGradient(listOf(Color(0x90FFFFFF), Color(0x14FFFFFF), Color(0x48A5C4FF))),
+                        brush = lensBorderBrush,
                         shape = lensShape
                     )
             )
@@ -268,7 +271,7 @@ fun LiquidGlassNavBar(
             Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 NAV_TABS.forEachIndexed { idx, spec ->
                     val focused = idx == hoveredIdx
-                    val iconScale by animateFloatAsState(
+                    val iconScaleState = animateFloatAsState(
                         targetValue = if (focused) (if (isDragging) 1.18f else 1.08f) else 0.94f,
                         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
                         label = "tabScale_$idx"
@@ -283,7 +286,10 @@ fun LiquidGlassNavBar(
                                 contentDescription = spec.label
                                 onClick(label = spec.label) { latestOnSelect(spec.tab); true }
                             }
-                            .graphicsLayer { scaleX = iconScale; scaleY = iconScale },
+                            .graphicsLayer {
+                                val s = iconScaleState.value
+                                scaleX = s; scaleY = s
+                            },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
                     ) {

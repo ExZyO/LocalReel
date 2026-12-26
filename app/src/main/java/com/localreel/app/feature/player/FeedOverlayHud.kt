@@ -88,6 +88,13 @@ import com.localreel.app.core.ui.ReelColors
 import com.localreel.app.core.util.Formatters
 import java.util.Locale
 
+private val TopHudGradient = Brush.verticalGradient(listOf(Color(0x66000000), Color.Transparent))
+private val BottomHudGradient = Brush.verticalGradient(listOf(Color.Transparent, Color(0xDC000000)))
+private val HudChipShape = RoundedCornerShape(6.dp)
+private val QuickChipTextStyle = androidx.compose.ui.text.TextStyle(
+    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
+)
+
 @Composable
 fun FeedOverlayHud(
     video: VideoItem, index: Int, totalCount: Int, sortOption: SortOption,
@@ -125,7 +132,7 @@ fun FeedOverlayHud(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .background(Brush.verticalGradient(listOf(Color(0x66000000), Color.Transparent)))
+                .background(TopHudGradient)
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .pointerInput(Unit) {
@@ -221,7 +228,7 @@ fun FeedOverlayHud(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xDC000000))))
+                .background(BottomHudGradient)
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(horizontal = if (isLandscape) 18.dp else 12.dp, vertical = 8.dp)
@@ -276,28 +283,28 @@ fun FeedOverlayHud(
 private fun QuickChip(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(HudChipShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Icon(icon, label, tint = if (active) ReelColors.Accent else Color.White.copy(alpha = 0.9f), modifier = Modifier.size(18.dp))
-        Text(label, color = if (active) ReelColors.Accent else Color.White.copy(alpha = 0.85f), fontSize = 10.sp, lineHeight = 14.sp, style = androidx.compose.ui.text.TextStyle(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)), maxLines = 1, softWrap = false, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+        Text(label, color = if (active) ReelColors.Accent else Color.White.copy(alpha = 0.85f), fontSize = 10.sp, lineHeight = 14.sp, style = QuickChipTextStyle, maxLines = 1, softWrap = false, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
     }
 }
 
 @Composable
 private fun ScrubbableStarRating(rating: Int, onRate: (Int) -> Unit) {
-    var widthPx by remember { androidx.compose.runtime.mutableIntStateOf(1) }
+    val widthPxRef = remember { intArrayOf(1) }
     val latestOnRate by rememberUpdatedState(onRate)
     Row(
         modifier = Modifier
-            .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
+            .onSizeChanged { widthPxRef[0] = it.width.coerceAtLeast(1) }
             .pointerInput(Unit) {
                 detectHorizontalDragGestures { change, _ ->
                     change.consume()
-                    val stars = ((change.position.x / widthPx.toFloat()) * 5f).toInt().coerceIn(0, 4) + 1
+                    val stars = ((change.position.x / widthPxRef[0].toFloat()) * 5f).toInt().coerceIn(0, 4) + 1
                     latestOnRate(stars)
                 }
             },
