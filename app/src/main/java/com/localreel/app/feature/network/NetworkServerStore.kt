@@ -75,6 +75,52 @@ class NetworkServerStore(context: Context) {
         return _servers.value.firstOrNull { it.id == id }
     }
 
+    fun getAllSnapshot(): List<NetworkServer> {
+        if (!loaded) ensureLoaded()
+        return _servers.value
+    }
+
+    fun importServers(imported: List<NetworkServer>, includePasswords: Boolean = true): Int {
+        if (imported.isEmpty()) return 0
+        if (!loaded) ensureLoaded()
+        val existing = _servers.value.toMutableList()
+        var count = 0
+        for (raw in imported) {
+            if (raw.host.isBlank()) continue
+            val clean = raw.copy(
+                name = raw.name.trim().ifBlank { raw.host.trim() },
+                host = raw.host.trim().trimEnd('/'),
+                share = raw.share.trim().trim('/', '\\'),
+                basePath = raw.basePath.trim().trim('/', '\\'),
+                username = raw.username.trim(),
+                password = if (includePasswords) raw.password else "",
+                domain = raw.domain.trim()
+            )
+            val dupIdx = existing.indexOfFirst {
+                it.protocol == clean.protocol &&
+                    it.host.equals(clean.host, ignoreCase = true) &&
+                    it.share.equals(clean.share, ignoreCase = true) &&
+                    it.basePath.equals(clean.basePath, ignoreCase = true)
+            }
+            if (dupIdx >= 0) {
+                val prev = existing[dupIdx]
+                existing[dupIdx] = clean.copy(
+                    id = prev.id,
+                    password = if (includePasswords && clean.password.isNotEmpty()) clean.password else prev.password
+                )
+            } else {
+                existing.add(clean)
+            }
+            count++
+        }
+        if (count > 0) {
+            val snap = existing.toList()
+            _servers.value = snap
+            ioScope.launch { persistServers(snap) }
+        }
+        return count
+    }
+
     fun save(server: NetworkServer) {
         val clean = server.copy(
             name = server.name.trim().ifBlank { server.host.trim() },

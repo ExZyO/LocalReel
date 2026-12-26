@@ -159,8 +159,17 @@ object PowerampImporter {
 
             val text = bytes.toString(Charsets.UTF_8).trim()
             if (text.startsWith("{") && JSONObject(text).optString("app") == "LocalReel") {
-                return@runCatching if (ruleDao != null && playlistDao != null) FullBackupManager.restoreFullBackupJson(text, prefs, videoDao, bookmarkDao, ruleDao, playlistDao)
-                else "Restored LocalReel backup (${prefs.importLocalReelBackupJson(text)} custom EQ presets + settings)"
+                val app = context.applicationContext as? com.localreel.app.LocalReelApp
+                return@runCatching if (ruleDao != null && playlistDao != null) {
+                    FullBackupManager.restoreFullBackupJson(
+                        text, prefs, videoDao, bookmarkDao, ruleDao, playlistDao,
+                        customPrefs = app?.playerCustomPrefs,
+                        trackEq = app?.trackEq,
+                        networkServers = app?.networkServers
+                    )
+                } else {
+                    "Restored LocalReel backup (${prefs.importLocalReelBackupJson(text)} custom EQ presets + settings)"
+                }
             }
 
             if (com.localreel.app.feature.dsp.AutoEqParser.looksLikeParametricEqTxt(text)) {

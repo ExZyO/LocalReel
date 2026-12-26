@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
@@ -135,6 +137,8 @@ internal fun NetworkDirectoryGridOrList(
     layoutMode: LayoutMode,
     gridColumns: Int,
     showExt: Boolean,
+    gridState: LazyGridState,
+    listState: LazyListState,
     onOpenFolder: (String) -> Unit,
     onPlayVideo: (List<VideoItem>, Int) -> Unit,
     modifier: Modifier = Modifier
@@ -148,6 +152,7 @@ internal fun NetworkDirectoryGridOrList(
     if (layoutMode == LayoutMode.GRID) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(gridColumns.coerceIn(2, 4)),
+            state = gridState,
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 36.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -162,6 +167,7 @@ internal fun NetworkDirectoryGridOrList(
         }
     } else {
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = modifier.fillMaxSize()
@@ -184,6 +190,8 @@ internal fun NetworkInstantSearchResults(
     layoutMode: LayoutMode,
     gridColumns: Int,
     showExt: Boolean,
+    gridState: LazyGridState,
+    listState: LazyListState,
     onOpenFolder: (String) -> Unit,
     onPlayFromSearch: (List<VideoItem>, Int) -> Unit,
     modifier: Modifier = Modifier
@@ -219,6 +227,7 @@ internal fun NetworkInstantSearchResults(
     if (layoutMode == LayoutMode.GRID) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(gridColumns.coerceIn(2, 4)),
+            state = gridState,
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 36.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -236,6 +245,7 @@ internal fun NetworkInstantSearchResults(
         }
     } else {
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = modifier.fillMaxSize()

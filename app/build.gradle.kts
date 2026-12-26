@@ -23,6 +23,7 @@ android {
         versionCode = ciRunNumber?.let { 437 + it } ?: 437
         versionName = if (ciRunNumber != null && !isTagBuild) "$baseVersionName-b$ciRunNumber" else baseVersionName
         resourceConfigurations += listOf("en")
+        manifestPlaceholders["appName"] = "LocalReel"
     }
 
     signingConfigs {
@@ -48,11 +49,13 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             isMinifyEnabled = false
+            manifestPlaceholders["appName"] = "LocalReel Dev"
         }
         release {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
+            manifestPlaceholders["appName"] = "LocalReel"
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

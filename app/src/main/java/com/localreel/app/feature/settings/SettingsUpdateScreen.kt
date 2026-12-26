@@ -113,7 +113,6 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
     val customPrefs = app.playerCustomPrefs
     val layoutConfig by customPrefs.layoutConfig.collectAsStateWithLifecycle()
     val controlStyle by customPrefs.controlStyle.collectAsStateWithLifecycle()
-    var exportingBackup by remember { mutableStateOf(false) }
 
     var repoDraft by remember(repoSlug) { mutableStateOf(repoSlug) }
     var checking by remember { mutableStateOf(false) }
@@ -277,35 +276,7 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
 
         SettingsPlayerSection(customPrefs = customPrefs, onOpenLayoutEditor = { showLayoutEditor = true }, onNotify = onNotify)
 
-        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Poweramp & LocalReel Backup / EQ Import", color = ReelColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text("Import Poweramp Parametric/Graphic EQ (.json), Poweramp Backups (.poweramp-backup for ratings, bookmarks & play history), or LocalReel backups.", color = ReelColors.TextSecondary, fontSize = 12.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = onImportPoweramp, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.Accent)) {
-                    Text("Import File", color = ReelColors.Background, fontWeight = FontWeight.SemiBold)
-                }
-                Button(
-                    enabled = !exportingBackup,
-                    onClick = {
-                        scope.launch {
-                            exportingBackup = true
-                            try {
-                                val app = context.applicationContext as com.localreel.app.LocalReelApp
-                                val res = runCatching {
-                                    val fullJson = com.localreel.app.core.util.FullBackupManager.exportFullBackupJson(prefs, app.database.videoDao(), app.database.bookmarkDao(), app.database.playbackRuleDao(), app.database.playlistDao())
-                                    com.localreel.app.core.util.PowerampImporter.saveTextToDownloads(context, "LocalReel-full-backup.json", fullJson).getOrThrow()
-                                }
-                                res.onSuccess { onNotify("Saved Downloads/LocalReel/${it.name}") }
-                                    .onFailure { onNotify(it.message ?: "Export failed") }
-                            } finally {
-                                exportingBackup = false
-                            }
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)
-                ) { Text(if (exportingBackup) "Exporting…" else "Export Backup", color = ReelColors.TextPrimary) }
-            }
-        }
+        SettingsBackupCard(app = app, onNotify = onNotify)
     }
     if (showStorageInsights) {
         com.localreel.app.feature.browser.StorageInsightsSheet(rootFolders = rootFolders, showHidden = showHidden, respectNomedia = respectNomedia, onTrashPaths = onTrashFiles, onDismiss = { showStorageInsights = false })

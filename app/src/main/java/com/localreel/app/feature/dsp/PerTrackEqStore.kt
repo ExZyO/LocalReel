@@ -23,6 +23,23 @@ class PerTrackEqStore(context: Context) {
 
     fun getPresetName(path: String?): String? = path?.let { _assignments.value[it] }
 
+    fun getAllSnapshot(): Map<String, String> = _assignments.value
+
+    fun importAll(imported: Map<String, String>): Int {
+        if (imported.isEmpty()) return 0
+        var added = 0
+        var updated: Map<String, String> = emptyMap()
+        _assignments.update { cur ->
+            val next = LinkedHashMap(cur)
+            for ((k, v) in imported) {
+                if (k.isNotBlank() && v.isNotBlank()) { next[k] = v; added++ }
+            }
+            next.also { updated = it }
+        }
+        if (added > 0) persistMap(updated)
+        return added
+    }
+
     fun assignPreset(path: String, presetName: String) {
         if (path.isBlank() || presetName.isBlank()) return
         var updated: Map<String, String> = emptyMap()

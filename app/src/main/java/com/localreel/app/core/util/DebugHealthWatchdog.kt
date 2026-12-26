@@ -31,11 +31,6 @@ object DebugHealthWatchdog {
                 .detectLeakedClosableObjects()
                 .detectActivityLeaks()
                 .detectLeakedRegistrationObjects()
-                .apply {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        detectNonSdkApiUsage()
-                    }
-                }
                 .penaltyLog()
                 .build()
         )

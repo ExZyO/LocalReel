@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -97,10 +99,23 @@ fun NetworkBrowserSheet(
 
     var sortMode by remember { mutableStateOf(NetworkSortMode.NAME_ASC) }
     var sortMenuOpen by remember { mutableStateOf(false) }
+    val dirGridState = rememberLazyGridState()
+    val dirListState = rememberLazyListState()
+    val searchGridState = rememberLazyGridState()
+    val searchListState = rememberLazyListState()
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchHitIndices by remember { mutableStateOf(IntArray(0)) }
     var searchTotalMatches by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(sortMode, currentPath, activeServer?.id) {
+        dirGridState.scrollToItem(0)
+        dirListState.scrollToItem(0)
+    }
+    LaunchedEffect(sortMode, searchQuery, activeServer?.id) {
+        searchGridState.scrollToItem(0)
+        searchListState.scrollToItem(0)
+    }
 
     val activeSrv = activeServer
     val indexState by remember(activeSrv?.id) {
@@ -288,6 +303,8 @@ fun NetworkBrowserSheet(
                             layoutMode = layoutMode,
                             gridColumns = gridColumns,
                             showExt = showExt,
+                            gridState = searchGridState,
+                            listState = searchListState,
                             onOpenFolder = { path -> currentPath = path; searchQuery = ""; searchOpen = false; keyboard?.hide() },
                             onPlayFromSearch = { vids, idx -> keyboard?.hide(); onPlayMedia(vids, idx); onDismiss() }
                         )
@@ -303,6 +320,8 @@ fun NetworkBrowserSheet(
                             layoutMode = layoutMode,
                             gridColumns = gridColumns,
                             showExt = showExt,
+                            gridState = searchGridState,
+                            listState = searchListState,
                             onOpenFolder = { path -> currentPath = path; searchQuery = ""; searchOpen = false; keyboard?.hide() },
                             onPlayVideo = { vids, idx -> keyboard?.hide(); onPlayMedia(vids, idx); onDismiss() }
                         )
@@ -328,6 +347,8 @@ fun NetworkBrowserSheet(
                         layoutMode = layoutMode,
                         gridColumns = gridColumns,
                         showExt = showExt,
+                        gridState = dirGridState,
+                        listState = dirListState,
                         onOpenFolder = { currentPath = it },
                         onPlayVideo = { vids, idx -> onPlayMedia(vids, idx); onDismiss() }
                     )
