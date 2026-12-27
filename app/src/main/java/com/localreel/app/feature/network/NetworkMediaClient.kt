@@ -39,6 +39,9 @@ data class NetworkDirectoryListing(
     val videos: List<VideoItem>
 )
 
+class WebDavRateLimitException(val retryAfterSec: Int) :
+    IllegalStateException("WebDAV HTTP 429: rate limit reached — wait ${retryAfterSec}s and retry")
+
 /**
  * SMB2/SMB3 (via SMBJ 0.15.0 + BouncyCastle) and WebDAV (RFC 4918 PROPFIND via OkHttp) browser.
  */
@@ -48,7 +51,7 @@ object NetworkMediaClient {
     private val AUDIO_EXTS = setOf("mp3", "flac", "m4a", "m4b", "aac", "opus", "ogg", "wav", "wma", "alac", "aiff", "mka")
     private const val PROPFIND_BODY = """<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/><D:getcontentlength/><D:getlastmodified/></D:prop></D:propfind>"""
 
-    private const val DIR_CACHE_TTL_MS = 10_000L
+    private const val DIR_CACHE_TTL_MS = 60_000L
     private data class CachedListing(val listing: NetworkDirectoryListing, val savedAtMs: Long)
     private val dirCache = LruCache<String, CachedListing>(32)
 
@@ -169,25 +172,38 @@ object NetworkMediaClient {
             .header("Depth", "1")
             .method("PROPFIND", PROPFIND_BODY.toRequestBody("application/xml; charset=utf-8".toMediaType()))
         buildBasicAuthHeader(server)?.let { reqBuilder.header("Authorization", it) }
+        val request = reqBuilder.build()
 
-        httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-            check(resp.code in 200..299 || resp.code == 207) { "WebDAV HTTP ${resp.code}: ${resp.message}" }
-            val body = resp.body
-            val xml = if (body != null) {
-                body.byteStream().use { input ->
-                    val out = java.io.ByteArrayOutputStream()
-                    val buf = ByteArray(16 * 1024)
-                    var total = 0
-                    while (true) {
-                        val n = input.read(buf); if (n <= 0) break
-                        total += n
-                        check(total <= 4 * 1024 * 1024) { "WebDAV directory listing too large" }
-                        out.write(buf, 0, n)
+        var attempt = 0
+        while (true) {
+            httpClient.newCall(request).execute().use { resp ->
+                if (resp.code == 429) {
+                    val retrySec = resp.header("Retry-After")?.trim()?.toIntOrNull()?.coerceIn(1, 8) ?: 2
+                    if (attempt == 0) {
+                        attempt++
+                        runCatching { Thread.sleep(retrySec * 1000L) }
+                        return@use
                     }
-                    out.toString(Charsets.UTF_8.name())
+                    throw WebDavRateLimitException(retrySec)
                 }
-            } else ""
-            return parseWebDavPropfind(server, cleanRel, url, xml)
+                check(resp.code in 200..299 || resp.code == 207) { "WebDAV HTTP ${resp.code}: ${resp.message}" }
+                val body = resp.body
+                val xml = if (body != null) {
+                    body.byteStream().use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(16 * 1024)
+                        var total = 0
+                        while (true) {
+                            val n = input.read(buf); if (n <= 0) break
+                            total += n
+                            check(total <= 4 * 1024 * 1024) { "WebDAV directory listing too large" }
+                            out.write(buf, 0, n)
+                        }
+                        out.toString(Charsets.UTF_8.name())
+                    }
+                } else ""
+                return parseWebDavPropfind(server, cleanRel, url, xml)
+            }
         }
     }
 

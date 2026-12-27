@@ -60,8 +60,21 @@ fun TextureVideoSurface(
     var videoWidth by remember { mutableIntStateOf(0) }
     var videoHeight by remember { mutableIntStateOf(0) }
     var pixelRatio by remember { mutableFloatStateOf(1f) }
-    var firstFrameRendered by remember(player) {
-        mutableStateOf(player != null && player.currentPosition > 80L && !isAudioOnly)
+    var firstFrameRendered by remember(posterPath) {
+        mutableStateOf(
+            player != null && !isAudioOnly &&
+                (player.isPlaying || player.currentPosition > 0L || (player.videoSize.width > 0 && player.playbackState == Player.STATE_READY))
+        )
+    }
+    var posterDelayElapsed by remember(posterPath) { mutableStateOf(false) }
+
+    // Avoid flashing a low-res thumbnail when local video frames decode in < 140ms;
+    // still show poster smoothly for audio-only tracks or slower network streams.
+    LaunchedEffect(posterPath, firstFrameRendered, isAudioOnly) {
+        if (isAudioOnly) { posterDelayElapsed = true; return@LaunchedEffect }
+        if (firstFrameRendered) { posterDelayElapsed = false; return@LaunchedEffect }
+        kotlinx.coroutines.delay(140L)
+        if (!firstFrameRendered) posterDelayElapsed = true
     }
 
     LaunchedEffect(player) {
@@ -71,9 +84,11 @@ fun TextureVideoSurface(
             videoHeight = vs.height
             pixelRatio = vs.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
             latestDimCallback(vs.width, vs.height)
-            if (player.currentPosition > 80L && !isAudioOnly) firstFrameRendered = true
+            if (!isAudioOnly && (player.isPlaying || player.currentPosition > 0L || player.playbackState == Player.STATE_READY)) {
+                firstFrameRendered = true
+            }
         } else if (player == null) {
-            videoWidth = 0; videoHeight = 0; pixelRatio = 1f; firstFrameRendered = false
+            videoWidth = 0; videoHeight = 0; pixelRatio = 1f
         }
     }
 
@@ -85,11 +100,11 @@ fun TextureVideoSurface(
     }
 
     val posterAlphaState = animateFloatAsState(
-        targetValue = if (firstFrameRendered && !isAudioOnly) 0f else 1f,
-        animationSpec = tween(durationMillis = 100),
+        targetValue = if (isAudioOnly) 1f else if (!firstFrameRendered && posterDelayElapsed) 1f else 0f,
+        animationSpec = tween(durationMillis = 60),
         label = "posterFade"
     )
-    val showPoster by remember { derivedStateOf { isAudioOnly || !firstFrameRendered || posterAlphaState.value > 0.01f } }
+    val showPoster by remember { derivedStateOf { isAudioOnly || (!firstFrameRendered && posterDelayElapsed) || posterAlphaState.value > 0.01f } }
 
     DisposableEffect(player, textureViewRef, isAudioOnly) {
         val tv = textureViewRef

@@ -9,19 +9,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 
 enum class NetworkSortMode(val label: String) {
     NAME_ASC("Name (A → Z)"),
@@ -38,18 +33,23 @@ data class NetworkIndexState(
     val indexedCount: Int = 0,
     val foldersScanned: Int = 0,
     val ready: Boolean = false,
+    val rateLimited: Boolean = false,
     val builtAtMs: Long = 0L
 )
 
 /**
- * Crawls a WebDAV (e.g. TorBox) or SMB share in the background and persists its entire directory tree
- * into a zero-heap [MmapCatalogStore] for instant ARM64 NEON SIMD search.
+ * Politely crawls a WebDAV (e.g. TorBox) or SMB share in the background on [Dispatchers.IO]
+ * and persists its directory tree into a zero-heap [MmapCatalogStore] for instant NEON search.
+ *
+ * Strictly zero main-thread disk I/O, paced WebDAV requests to avoid HTTP 429 rate limits,
+ * and automatic backoff + partial-progress save if a server rate-limits mid-crawl.
  */
 object NetworkCatalogIndexer {
 
-    private const val MAX_FOLDERS = 2_500
+    private const val MAX_FOLDERS = 2_000
     private const val MAX_ENTRIES = 120_000
-    private const val MAX_DEPTH = 10
+    private const val MAX_DEPTH = 8
+    private const val WEBDAV_PACE_MS = 180L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val stores = ConcurrentHashMap<String, MmapCatalogStore>()
@@ -61,82 +61,105 @@ object NetworkCatalogIndexer {
     fun stateFlow(serverId: String): StateFlow<NetworkIndexState> =
         states.computeIfAbsent(serverId) { MutableStateFlow(NetworkIndexState(serverId = serverId)) }.asStateFlow()
 
-    fun getStore(context: Context, serverId: String): MmapCatalogStore? {
+    /** Pure O(1) RAM lookup safe to call during Compose composition (zero disk I/O). */
+    fun getLoadedStore(serverId: String): MmapCatalogStore? = stores[serverId]
+
+    /** Opens existing catalog strictly on [Dispatchers.IO]. */
+    suspend fun getOrOpenStore(context: Context, serverId: String): MmapCatalogStore? {
         stores[serverId]?.let { return it }
-        val opened = MmapCatalogStore.openReadOnly(cacheDir(context), safeKey(serverId)) ?: return null
-        stores[serverId] = opened
-        val flow = states.computeIfAbsent(serverId) { MutableStateFlow(NetworkIndexState(serverId = serverId)) }
-        if (!flow.value.isIndexing) {
-            flow.value = NetworkIndexState(
-                serverId = serverId,
-                isIndexing = false,
-                indexedCount = opened.entryCount,
-                ready = true,
-                builtAtMs = opened.builtAtMs
-            )
+        return withContext(Dispatchers.IO) {
+            stores[serverId]?.let { return@withContext it }
+            val opened = MmapCatalogStore.openReadOnly(cacheDir(context), safeKey(serverId)) ?: return@withContext null
+            stores[serverId] = opened
+            val flow = states.computeIfAbsent(serverId) { MutableStateFlow(NetworkIndexState(serverId = serverId)) }
+            if (!flow.value.isIndexing) {
+                flow.value = NetworkIndexState(
+                    serverId = serverId,
+                    isIndexing = false,
+                    indexedCount = opened.entryCount,
+                    ready = true,
+                    rateLimited = false,
+                    builtAtMs = opened.builtAtMs
+                )
+            }
+            opened
         }
-        return opened
     }
 
+    /**
+     * Loads any cached on-disk catalog on [Dispatchers.IO], and if absent (or [forceReindex])
+     * runs a polite rate-limit-aware background crawl. Safe to call from main thread (zero blocking).
+     */
     fun ensureIndexed(context: Context, server: NetworkServer, forceReindex: Boolean = false) {
-        val dir = cacheDir(context)
-        val key = safeKey(server.id)
-        if (!forceReindex) {
-            val existing = getStore(context, server.id)
-            if (existing != null && existing.entryCount > 0) return
-            if (activeJobs[server.id]?.isActive == true) return
-        } else {
-            activeJobs[server.id]?.cancel()
-        }
+        val appCtx = context.applicationContext
+        if (!forceReindex && activeJobs[server.id]?.isActive == true) return
+        if (forceReindex) activeJobs[server.id]?.cancel()
 
         val flow = states.computeIfAbsent(server.id) { MutableStateFlow(NetworkIndexState(serverId = server.id)) }
         activeJobs[server.id] = scope.launch {
-            flow.value = flow.value.copy(serverId = server.id, isIndexing = true, foldersScanned = 0)
-            val collected = Collections.synchronizedList(ArrayList<CatalogWriteEntry>(512))
-            val visited = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
-            val foldersDone = AtomicInteger(0)
-            val sem = Semaphore(if (server.protocol == NetworkProtocol.WEBDAV) 4 else 2)
+            val dir = cacheDir(appCtx)
+            val key = safeKey(server.id)
+            if (!forceReindex) {
+                val existing = getOrOpenStore(appCtx, server.id)
+                if (existing != null && existing.entryCount > 0) return@launch
+            }
+
+            // Give the user's initial live root folder fetch a brief head-start before background crawling
+            if (!forceReindex) delay(450L)
+
+            flow.value = flow.value.copy(serverId = server.id, isIndexing = true, foldersScanned = 0, rateLimited = false)
+            val collected = ArrayList<CatalogWriteEntry>(512)
+            val visited = HashSet<String>()
+            val queue = ArrayDeque<Pair<String, Int>>()
+            queue.addLast("" to 0)
+            var foldersDone = 0
+            var rateLimitHits = 0
+            var hitRateLimitStop = false
+            val isWebDav = server.protocol == NetworkProtocol.WEBDAV
 
             try {
-                suspend fun walkLevel(paths: List<String>, depth: Int) {
-                    if (depth > MAX_DEPTH || paths.isEmpty()) return
-                    val nextLevel = Collections.synchronizedList(ArrayList<String>())
-                    coroutineScope {
-                        paths.map { rel ->
-                            async {
-                                if (collected.size >= MAX_ENTRIES || foldersDone.get() >= MAX_FOLDERS) return@async
-                                if (!visited.add(rel)) return@async
-                                val res = sem.withPermit {
-                                    NetworkMediaClient.listDirectory(server, rel, forceRefresh = forceReindex && rel.isEmpty())
-                                }
-                                val listing = res.getOrNull() ?: return@async
-                                for (f in listing.folders) {
-                                    if (collected.size < MAX_ENTRIES) {
-                                        collected.add(CatalogWriteEntry(f.relativePath, f.name, true, 0L, f.lastModified))
-                                        nextLevel.add(f.relativePath)
-                                    }
-                                }
-                                for (v in listing.videos) {
-                                    if (collected.size < MAX_ENTRIES) {
-                                        val vidRel = NetworkServerStore.parsePath(v.path)?.relativePath ?: v.name
-                                        collected.add(CatalogWriteEntry(vidRel, v.name, false, v.sizeBytes, v.lastModified))
-                                    }
-                                }
-                                val done = foldersDone.incrementAndGet()
-                                if (done == 1 || done % 3 == 0) {
-                                    flow.value = flow.value.copy(indexedCount = collected.size, foldersScanned = done)
-                                }
-                            }
-                        }.awaitAll()
+                while (queue.isNotEmpty() && collected.size < MAX_ENTRIES && foldersDone < MAX_FOLDERS) {
+                    val (rel, depth) = queue.removeFirst()
+                    if (depth > MAX_DEPTH || !visited.add(rel)) continue
+
+                    if (isWebDav && foldersDone > 0) delay(WEBDAV_PACE_MS)
+
+                    val res = NetworkMediaClient.listDirectory(server, rel, forceRefresh = forceReindex && rel.isEmpty())
+                    val err = res.exceptionOrNull()
+                    if (err is WebDavRateLimitException) {
+                        rateLimitHits++
+                        if (rateLimitHits >= 3) {
+                            hitRateLimitStop = true
+                            break
+                        }
+                        delay(((err.retryAfterSec + rateLimitHits * 2).coerceIn(2, 10)) * 1000L)
+                        visited.remove(rel)
+                        queue.addFirst(rel to depth)
+                        continue
                     }
-                    if (nextLevel.isNotEmpty() && collected.size < MAX_ENTRIES && foldersDone.get() < MAX_FOLDERS) {
-                        walkLevel(nextLevel.toList(), depth + 1)
+
+                    val listing = res.getOrNull() ?: continue
+                    rateLimitHits = 0
+                    for (f in listing.folders) {
+                        if (collected.size < MAX_ENTRIES) {
+                            collected.add(CatalogWriteEntry(f.relativePath, f.name, true, 0L, f.lastModified))
+                            if (depth + 1 <= MAX_DEPTH) queue.addLast(f.relativePath to (depth + 1))
+                        }
+                    }
+                    for (v in listing.videos) {
+                        if (collected.size < MAX_ENTRIES) {
+                            val vidRel = NetworkServerStore.parsePath(v.path)?.relativePath ?: v.name
+                            collected.add(CatalogWriteEntry(vidRel, v.name, false, v.sizeBytes, v.lastModified))
+                        }
+                    }
+                    foldersDone++
+                    if (foldersDone == 1 || foldersDone % 3 == 0) {
+                        flow.value = flow.value.copy(indexedCount = collected.size, foldersScanned = foldersDone)
                     }
                 }
 
-                walkLevel(listOf(""), 0)
-                val snapshot = synchronized(collected) { collected.toList() }
-                if (snapshot.isNotEmpty() && MmapCatalogStore.writeAtomically(dir, key, snapshot)) {
+                // Always commit what was indexed (even if paused early due to TorBox 429)
+                if (collected.isNotEmpty() && MmapCatalogStore.writeAtomically(dir, key, collected)) {
                     val reopened = MmapCatalogStore.openReadOnly(dir, key)
                     if (reopened != null) {
                         stores.put(server.id, reopened)?.close()
@@ -144,19 +167,20 @@ object NetworkCatalogIndexer {
                             serverId = server.id,
                             isIndexing = false,
                             indexedCount = reopened.entryCount,
-                            foldersScanned = foldersDone.get(),
+                            foldersScanned = foldersDone,
                             ready = true,
+                            rateLimited = hitRateLimitStop,
                             builtAtMs = reopened.builtAtMs
                         )
                         return@launch
                     }
                 }
-                flow.value = flow.value.copy(isIndexing = false, indexedCount = snapshot.size, foldersScanned = foldersDone.get())
+                flow.value = flow.value.copy(isIndexing = false, indexedCount = collected.size, foldersScanned = foldersDone, rateLimited = hitRateLimitStop)
             } catch (e: CancellationException) {
                 flow.value = flow.value.copy(isIndexing = false)
                 throw e
             } catch (_: Throwable) {
-                flow.value = flow.value.copy(isIndexing = false)
+                flow.value = flow.value.copy(isIndexing = false, rateLimited = hitRateLimitStop)
             }
         }
     }
@@ -167,7 +191,6 @@ object NetworkCatalogIndexer {
         val indices = IntArray(count) { table.entryIndices[it] }
         if (count <= 1) return indices to table.totalMatchCount
 
-        // Sort flat IntArray directly using primitive metadata arrays (lazy name decode only for NAME sorts).
         val boxed = Array(count) { indices[it] }
         val nameCache = if (sort == NetworkSortMode.NAME_ASC || sort == NetworkSortMode.NAME_DESC) HashMap<Int, String>(count) else null
         fun nameOf(idx: Int): String = nameCache?.getOrPut(idx) {
@@ -192,13 +215,16 @@ object NetworkCatalogIndexer {
     }
 
     fun clearServer(context: Context, serverId: String) {
+        val appCtx = context.applicationContext
         activeJobs.remove(serverId)?.cancel()
         stores.remove(serverId)?.close()
         states.remove(serverId)
-        val dir = cacheDir(context)
-        val key = safeKey(serverId)
-        File(dir, "catalog_${key}_v1.bin").delete()
-        File(dir, "catalog_${key}_v1.idx").delete()
+        scope.launch {
+            val dir = cacheDir(appCtx)
+            val key = safeKey(serverId)
+            File(dir, "catalog_${key}_v1.bin").delete()
+            File(dir, "catalog_${key}_v1.idx").delete()
+        }
     }
 
     fun closeAllOpenStores() {

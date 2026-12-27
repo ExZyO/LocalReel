@@ -72,6 +72,7 @@ private val AUDIO_MODULES = setOf(
 @Composable
 fun SettingsBackupCard(
     app: LocalReelApp,
+    onRescan: () -> Unit,
     onNotify: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -241,11 +242,26 @@ fun SettingsBackupCard(
                             customPrefs = app.playerCustomPrefs,
                             trackEq = app.trackEq,
                             networkServers = app.networkServers,
-                            selection = selection
+                            selection = selection,
+                            onBeforeVideoStatsRestore = {
+                                val roots = app.prefs.rootFolders.value
+                                if (roots.isNotEmpty()) {
+                                    app.repository.syncRoots(roots, app.prefs.showHiddenFiles.value, app.prefs.respectNomedia.value)
+                                }
+                            }
                         )
                     }
                     busy = false
-                    res.onSuccess(onNotify).onFailure { onNotify("Restore failed: ${it.message}") }
+                    res.onSuccess { msg ->
+                        if (BackupModule.LIBRARY_SETTINGS in selection.modules ||
+                            BackupModule.VIDEO_STATS in selection.modules ||
+                            BackupModule.BOOKMARKS in selection.modules ||
+                            BackupModule.PLAYLISTS in selection.modules
+                        ) {
+                            onRescan()
+                        }
+                        onNotify(msg)
+                    }.onFailure { onNotify("Restore failed: ${it.message}") }
                 }
             },
             onDismiss = { pendingRestoreRaw = null; pendingRestoreInspection = null }

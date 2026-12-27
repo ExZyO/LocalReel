@@ -135,7 +135,15 @@ fun VerticalFeedScreen(
             capturingShot = false
         }
     }
-    fun closeFeedCleanly() { playerPool.trimToActive(); onClose() }
+    fun closeFeedCleanly() {
+        activeVideo?.let { v ->
+            if (!request.fromVault && !v.path.startsWith("content://") && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(v.path)) {
+                val pos = playerPool.getBoundPlayer(v.path)?.currentPosition?.coerceAtLeast(0L) ?: positionMs
+                if (pos > 0L) app.saveProgressAsync(v.path, pos)
+            }
+        }
+        playerPool.trimToActive(); onClose()
+    }
 
     DisposableEffect(request.fromVault) {
         onDispose { if (request.fromVault && !backgroundPlay && !(activeVideo?.let { playerPool.getBoundPlayer(it.path)?.playWhenReady } == true)) VaultCrypto.clearCachedKey() }
@@ -160,7 +168,8 @@ fun VerticalFeedScreen(
         onResumeBanner = { ms -> vm.update { it.copy(resumeBannerMs = ms) } },
         onPreviewBitmap = { bmp -> vm.update { it.copy(previewBitmap = bmp) } },
         sponsorBlockEnabled = sponsorBlockEnabled,
-        onSponsorSegmentsLoaded = { segs -> vm.update { it.copy(sponsorSegments = segs) } }
+        onSponsorSegmentsLoaded = { segs -> vm.update { it.copy(sponsorSegments = segs) } },
+        onSeekApplied = { pos -> positionMs = pos }
     )
     FeedProgressLoop(
         app, activeVideo?.path, ui.playbackSpeed, ui.holdSpeed != null, dspSettings.skipSilence, ui.scrubbingPosMs != null,
@@ -250,10 +259,12 @@ fun VerticalFeedScreen(
                     horizScrubStartMs = livePos; vm.update { it.copy(scrubbingPosMs = livePos, horizontalScrubOriginMs = livePos, scrubFineMode = false) }
                 },
                 onHorizontalScrubDelta = { fracDelta ->
-                    val dur = durationMs.coerceAtLeast(1L); val targetMs = (horizScrubStartMs + (fracDelta * minOf(dur, 90_000L)).toLong()).coerceIn(0L, dur)
+                    val dur = durationMs.coerceAtLeast(1L)
+                    val deltaMs = computeHorizontalScrubDeltaMs(fracDelta, dur)
+                    val targetMs = (horizScrubStartMs + deltaMs).coerceIn(0L, dur)
                     vm.update { it.copy(scrubbingPosMs = targetMs) }
                     val now = android.os.SystemClock.uptimeMillis()
-                    if (now - lastFineSeekUptimeMs >= 60L) { lastFineSeekUptimeMs = now; playerPool.seekPrecision(item.path, targetMs, exactFrame = false) }
+                    if (now - lastFineSeekUptimeMs >= 45L) { lastFineSeekUptimeMs = now; playerPool.seekPrecision(item.path, targetMs, exactFrame = false) }
                 },
                 onHorizontalScrubEnd = { commit ->
                     val target = if (commit) vm.state.value.scrubbingPosMs ?: horizScrubStartMs else horizScrubStartMs
@@ -339,10 +350,11 @@ fun VerticalFeedScreen(
                         onScrubFineModeChanged = { fine -> vm.update { it.copy(scrubFineMode = fine) }; if (fine) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                         onScrubEnd = { vm.state.value.scrubbingPosMs?.let { t -> playerPool.seekPrecision(current.path, t, true); positionMs = t }; vm.update { it.copy(scrubbingPosMs = null, scrubFineMode = false) } },
                         castButton = {
-                            // Hard-unmount AndroidView (MediaRouteButton) immediately on Hide UI / Lock;
-                            // AnimatedVisibility would let it linger over the QuickChips row.
-                            if (!ui.uiHidden && !ui.isTouchLocked && !request.fromVault) {
-                                com.localreel.app.feature.cast.CastRouteActionButton()
+                            // Hard-unmount AndroidView (MediaRouteButton) on Hide UI / Lock while keeping a fixed
+                            // spacer so neighboring top-bar icons (like HW+) never shift during the 150ms fade-out.
+                            if (!request.fromVault) {
+                                if (!ui.uiHidden && !ui.isTouchLocked) com.localreel.app.feature.cast.CastRouteActionButton()
+                                else androidx.compose.foundation.layout.Spacer(Modifier.padding(horizontal = 19.dp))
                             }
                         },
                         showStatsHud = ui.showStatsHud,

@@ -27,6 +27,20 @@ internal fun holdSpeedIndexFor(defaultSpeed: Float): Int {
     return bestIdx
 }
 
+/**
+ * Computes scrub delta in ms from normalized horizontal finger drag ([fracDelta] = dx / screenWidth).
+ * Short videos (<= 3 min) scrub linearly 1:1 across the screen; longer videos use a gentle curve
+ * giving fine control on small nudges while still crossing the entire video in a single sweep.
+ */
+internal fun computeHorizontalScrubDeltaMs(fracDelta: Float, durationMs: Long): Long {
+    if (durationMs <= 1L || fracDelta == 0f) return 0L
+    if (durationMs <= 180_000L) return (fracDelta * durationMs).toLong()
+    val sign = if (fracDelta < 0f) -1f else 1f
+    val a = abs(fracDelta)
+    val curved = a * 0.35f + a * a * 1.15f
+    return (sign * curved * durationMs).toLong()
+}
+
 /** True when movement is clearly horizontal-dominant (left or right scrub direction). */
 internal fun isHorizontalDominant(dispX: Float, dispY: Float): Boolean =
     abs(dispX) > 0f && abs(dispX) > abs(dispY) * 1.2f

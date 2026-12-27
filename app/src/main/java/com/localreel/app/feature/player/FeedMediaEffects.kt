@@ -35,7 +35,8 @@ fun FeedMediaMetadataEffects(
     onResumeBanner: (Long?) -> Unit,
     onPreviewBitmap: (ImageBitmap?) -> Unit,
     sponsorBlockEnabled: Boolean = true,
-    onSponsorSegmentsLoaded: (List<com.localreel.app.feature.media.SponsorSegment>) -> Unit = {}
+    onSponsorSegmentsLoaded: (List<com.localreel.app.feature.media.SponsorSegment>) -> Unit = {},
+    onSeekApplied: (Long) -> Unit = {}
 ) {
     val previewEngine = remember(app) { ScrubPreviewEngine(app) }
     DisposableEffect(Unit) { onDispose { previewEngine.release() } }
@@ -72,8 +73,12 @@ fun FeedMediaMetadataEffects(
         }
         val targetPos = explicitPos ?: savedResume ?: startBound.takeIf { it > 0L }
         if (targetPos != null) {
-            delay(120L)
+            var waited = 0
+            while (app.playerPool.getBoundPlayer(v.path) == null && waited < 20) {
+                delay(25L); waited++
+            }
             app.playerPool.seekPrecision(v.path, targetPos, exactFrame = false)
+            onSeekApplied(targetPos)
             if (explicitPos == null && savedResume != null) {
                 onResumeBanner(savedResume); delay(4_000L); onResumeBanner(null)
             } else onResumeBanner(null)

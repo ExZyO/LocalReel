@@ -223,7 +223,9 @@ class ReelPlayerPool(private val context: Context, private val networkServersPro
     fun seekPrecision(path: String, targetMs: Long, exactFrame: Boolean) {
         val player = boundPlayers[path] ?: return
         player.setSeekParameters(if (exactFrame) SeekParameters.EXACT else SeekParameters.CLOSEST_SYNC)
-        player.seekTo(targetMs.coerceIn(0L, player.duration.coerceAtLeast(0L)))
+        val dur = player.duration
+        val clamped = if (dur > 0L) targetMs.coerceIn(0L, dur) else targetMs.coerceAtLeast(0L)
+        player.seekTo(clamped)
     }
 
     @OptIn(UnstableApi::class)

@@ -136,7 +136,7 @@ fun NetworkBrowserSheet(
         loading = false
     }
 
-    // Debounced zero-heap NEON SIMD search over the server's memory-mapped catalog.
+    // Debounced zero-heap NEON SIMD search over the server's memory-mapped catalog (off main thread).
     LaunchedEffect(activeSrv?.id, searchQuery, sortMode, indexState.ready, indexState.builtAtMs) {
         val srv = activeSrv
         val q = searchQuery.trim()
@@ -145,7 +145,7 @@ fun NetworkBrowserSheet(
             return@LaunchedEffect
         }
         delay(65L)
-        val mmapStore = NetworkCatalogIndexer.getStore(context, srv.id)
+        val mmapStore = NetworkCatalogIndexer.getOrOpenStore(context, srv.id)
         if (mmapStore != null) {
             val (hits, total) = withContext(Dispatchers.Default) {
                 NetworkCatalogIndexer.searchSortedIndices(mmapStore, q, sortMode)
@@ -263,10 +263,11 @@ fun NetworkBrowserSheet(
             ) {
                 val statusText = when {
                     indexState.isIndexing -> "Indexing server… ${indexState.indexedCount} items (${indexState.foldersScanned} folders)"
+                    indexState.rateLimited -> "Indexed ${indexState.indexedCount} items (paused for server rate limit)"
                     indexState.ready -> "Indexed ${indexState.indexedCount} items • Instant Search ready"
                     else -> "Preparing instant search index…"
                 }
-                Text(statusText, color = if (indexState.ready) ReelColors.AccentGreen else ReelColors.TextSecondary, fontSize = 11.5.sp)
+                Text(statusText, color = if (indexState.rateLimited) ReelColors.AccentAmber else if (indexState.ready) ReelColors.AccentGreen else ReelColors.TextSecondary, fontSize = 11.5.sp)
                 if (!indexState.isIndexing) {
                     Text(
                         text = "Re-index",
@@ -294,7 +295,7 @@ fun NetworkBrowserSheet(
                     onAddClick = { addingServer = true }
                 )
                 searchQuery.isNotBlank() -> {
-                    val mmapStore = NetworkCatalogIndexer.getStore(context, activeSrv.id)
+                    val mmapStore = NetworkCatalogIndexer.getLoadedStore(activeSrv.id)
                     if (mmapStore != null) {
                         NetworkInstantSearchResults(
                             server = activeSrv,

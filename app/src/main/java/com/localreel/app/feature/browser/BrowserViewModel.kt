@@ -349,7 +349,7 @@ class BrowserViewModel(
         fun resolveInitialDir(prefs: AppPrefs): String? {
             val saved = prefs.getLastOpenedDir() ?: return null
             val roots = prefs.rootFolders.value
-            if (roots.any { saved == it || saved.startsWith("$it${File.separator}") } && File(saved).isDirectory) return saved
+            if (roots.any { saved == it || saved.startsWith("$it${File.separator}") }) return saved
             prefs.setLastOpenedDir(null); return null
         }
     }

@@ -44,14 +44,14 @@ fun PlayerLayoutStyleCard(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val pillVisible = style.showBackground || style.showBorder
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(Color(0xEB141822))
             .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Button Style (Live Preview)", color = ReelColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -59,29 +59,41 @@ fun PlayerLayoutStyleCard(
             IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close", tint = Color.White) }
         }
 
-        StyleSliderRow("Corner Roundness", "${style.cornerRadiusDp.toInt()}dp", style.cornerRadiusDp, 0f..24f) {
-            onStyleChange(style.copy(cornerRadiusDp = it))
-        }
-        StyleSliderRow("Button Size", "${(style.buttonScale * 100f).toInt()}%", style.buttonScale, 0.85f..1.25f) {
-            onStyleChange(style.copy(buttonScale = it))
+        StyleSliderRow(
+            label = "Pill / Corner Roundness",
+            hint = if (pillVisible) "Shapes button backgrounds & borders (square → full pill)" else "Turns on button background automatically when dragged",
+            valueLabel = "${style.cornerRadiusDp.toInt()}dp",
+            value = style.cornerRadiusDp,
+            range = 0f..24f
+        ) { radius ->
+            val autoBg = if (!style.showBackground && !style.showBorder) true else style.showBackground
+            onStyleChange(style.copy(cornerRadiusDp = radius, showBackground = autoBg))
         }
 
+        StyleSliderRow(
+            label = "Button Size",
+            hint = "Scales all top, quick-strip, and bottom buttons",
+            valueLabel = "${(style.buttonScale * 100f).toInt()}%",
+            value = style.buttonScale,
+            range = 0.85f..1.25f
+        ) { onStyleChange(style.copy(buttonScale = it)) }
+
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Button Background", color = Color.White, fontSize = 13.sp)
+            Text("Button Background Pill", color = Color.White, fontSize = 13.sp)
             Switch(checked = style.showBackground, onCheckedChange = { onStyleChange(style.copy(showBackground = it)) })
         }
         if (style.showBackground) {
-            StyleSliderRow("Background Opacity", "${(style.backgroundOpacity * 100f).toInt()}%", style.backgroundOpacity, 0.12f..0.90f) {
+            StyleSliderRow("Background Opacity", "", "${(style.backgroundOpacity * 100f).toInt()}%", style.backgroundOpacity, 0.12f..0.90f) {
                 onStyleChange(style.copy(backgroundOpacity = it))
             }
         }
 
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Button Border", color = Color.White, fontSize = 13.sp)
+            Text("Button Outline Border", color = Color.White, fontSize = 13.sp)
             Switch(checked = style.showBorder, onCheckedChange = { onStyleChange(style.copy(showBorder = it)) })
         }
         if (style.showBorder) {
-            StyleSliderRow("Border Opacity", "${(style.borderOpacity * 100f).toInt()}%", style.borderOpacity, 0.12f..0.90f) {
+            StyleSliderRow("Border Opacity", "", "${(style.borderOpacity * 100f).toInt()}%", style.borderOpacity, 0.12f..0.90f) {
                 onStyleChange(style.copy(borderOpacity = it))
             }
         }
@@ -89,12 +101,13 @@ fun PlayerLayoutStyleCard(
 }
 
 @Composable
-private fun StyleSliderRow(label: String, valueLabel: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+private fun StyleSliderRow(label: String, hint: String, valueLabel: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
     Column {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, color = Color(0xDDFFFFFF), fontSize = 12.sp)
+            Text(label, color = Color(0xEEFFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
             Text(valueLabel, color = ReelColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
+        if (hint.isNotEmpty()) Text(hint, color = ReelColors.TextSecondary, fontSize = 10.5.sp)
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onChange,

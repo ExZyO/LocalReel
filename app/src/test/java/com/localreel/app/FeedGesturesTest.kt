@@ -1,6 +1,7 @@
 package com.localreel.app
 
 import com.localreel.app.feature.player.HOLD_SPEED_STEPS
+import com.localreel.app.feature.player.computeHorizontalScrubDeltaMs
 import com.localreel.app.feature.player.shouldKeepHorizontalScrubAlive
 import com.localreel.app.feature.player.shouldTriggerHorizontalScrub
 import com.localreel.app.feature.player.shouldYieldToPager
@@ -83,5 +84,18 @@ class FeedGesturesTest {
         assertEquals(0.25f, HOLD_SPEED_STEPS.first(), 0.001f)
         assertEquals(2.0f, HOLD_SPEED_STEPS[4], 0.001f)
         assertEquals(4.0f, HOLD_SPEED_STEPS.last(), 0.001f)
+    }
+
+    @Test
+    fun horizontalScrubCoversShortAndLongVideosSmoothly() {
+        // Short 40s video: linear 1:1 (50% drag = +20s)
+        assertEquals(20_000L, computeHorizontalScrubDeltaMs(0.5f, 40_000L))
+        assertEquals(-10_000L, computeHorizontalScrubDeltaMs(-0.25f, 40_000L))
+        // Long 60-min video: fine precision on tiny drag, yet full sweep crosses entire movie
+        val oneHour = 3_600_000L
+        val smallDrag = computeHorizontalScrubDeltaMs(0.10f, oneHour)
+        val fullSweep = computeHorizontalScrubDeltaMs(0.80f, oneHour)
+        assertTrue("small drag should stay fine (< 5 min)", smallDrag in 60_000L..300_000L)
+        assertTrue("80% sweep should span the entire movie", fullSweep >= oneHour)
     }
 }

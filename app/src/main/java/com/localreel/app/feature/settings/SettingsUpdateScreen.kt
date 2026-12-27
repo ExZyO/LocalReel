@@ -276,7 +276,7 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
 
         SettingsPlayerSection(customPrefs = customPrefs, onOpenLayoutEditor = { showLayoutEditor = true }, onNotify = onNotify)
 
-        SettingsBackupCard(app = app, onNotify = onNotify)
+        SettingsBackupCard(app = app, onRescan = onRescan, onNotify = onNotify)
     }
     if (showStorageInsights) {
         com.localreel.app.feature.browser.StorageInsightsSheet(rootFolders = rootFolders, showHidden = showHidden, respectNomedia = respectNomedia, onTrashPaths = onTrashFiles, onDismiss = { showStorageInsights = false })

@@ -135,7 +135,8 @@ object FullBackupManager {
         customPrefs: PlayerCustomPrefs? = null,
         trackEq: PerTrackEqStore? = null,
         networkServers: NetworkServerStore? = null,
-        selection: BackupSelection = BackupSelection()
+        selection: BackupSelection = BackupSelection(),
+        onBeforeVideoStatsRestore: (suspend () -> Unit)? = null
     ): String = withContext(Dispatchers.IO) {
         val root = JSONObject()
             .put("app", "LocalReel")
@@ -146,6 +147,9 @@ object FullBackupManager {
 
         if (BackupModule.PER_TRACK_EQ in selection.modules && trackEq != null) {
             root.put("perTrackEq", JSONObject(PerTrackEqStore.toJson(trackEq.getAllSnapshot())))
+        }
+        if (BackupModule.VIDEO_STATS in selection.modules || BackupModule.LIBRARY_SETTINGS in selection.modules) {
+            onBeforeVideoStatsRestore?.invoke()
         }
         if (BackupModule.VIDEO_STATS in selection.modules) {
             val statsArr = JSONArray()
@@ -199,7 +203,8 @@ object FullBackupManager {
         customPrefs: PlayerCustomPrefs? = null,
         trackEq: PerTrackEqStore? = null,
         networkServers: NetworkServerStore? = null,
-        selection: BackupSelection = BackupSelection()
+        selection: BackupSelection = BackupSelection(),
+        onBeforeVideoStatsRestore: (suspend () -> Unit)? = null
     ): String = withContext(Dispatchers.IO) {
         val root = JSONObject(raw)
         require(root.optString("app") == "LocalReel") { "Not a valid LocalReel backup file" }
@@ -217,6 +222,9 @@ object FullBackupManager {
                 val n = trackEq.importAll(PerTrackEqStore.fromJson(obj.toString()))
                 if (n > 0) parts += "$n track EQ"
             }
+        }
+        if (BackupModule.VIDEO_STATS in selection.modules || BackupModule.LIBRARY_SETTINGS in selection.modules) {
+            onBeforeVideoStatsRestore?.invoke()
         }
         if (BackupModule.VIDEO_STATS in selection.modules) {
             var statsCount = 0

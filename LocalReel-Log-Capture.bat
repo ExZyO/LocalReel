@@ -161,7 +161,7 @@ Write-Host "  $outFile" -ForegroundColor White
 $crashes = (Select-String -Path $outFile -Pattern "FATAL EXCEPTION|AndroidRuntime" | Measure-Object).Count
 $strictMode = (Select-String -Path $outFile -Pattern "StrictMode policy violation" | Measure-Object).Count
 $playerErrors = (Select-String -Path $outFile -Pattern "ExoPlayerImplInternal.*Playback error|AudioSink.*Exception|DecoderException|MediaCodecVideoRenderer.*error|MediaCodecAudioRenderer.*error" | Measure-Object).Count
-$networkErrors = (Select-String -Path $outFile -Pattern "WebDAV HTTP|PROPFIND|SMBJ|SMBException|HttpDataSourceException|SocketTimeoutException|ConnectException" | Measure-Object).Count
+$networkErrors = (Select-String -Path $outFile -Pattern "WebDAV HTTP|HTTP 429|rate limit|PROPFIND|SMBJ|SMBException|HttpDataSourceException|SocketTimeoutException|ConnectException" | Measure-Object).Count
 $nativeErrors = (Select-String -Path $outFile -Pattern "UnsatisfiedLinkError|localreel_search" | Measure-Object).Count
 $anrOom = (Select-String -Path $outFile -Pattern "OutOfMemoryError|ANR in|Input dispatching timed out" | Measure-Object).Count
 $compLimits = (Select-String -Path $outFile -Pattern "exceeds compiler instruction limit" | Measure-Object).Count
