@@ -207,12 +207,15 @@ fun VerticalFeedScreen(
     LaunchedEffect(shouldPlayPhone, activeVideo?.path, ui.videoWidth, ui.videoHeight) {
         onUpdatePipState(shouldPlayPhone && activeVideo != null, ui.videoWidth, ui.videoHeight)
     }
+    val initialTargetSeekMs = remember(activeVideo?.path, activeRule, currentIndex) {
+        activeVideo?.let { resolveInitialSeek(it, activeRule, currentIndex == request.startIndex, request.startPositionMs).first } ?: 0L
+    }
     LaunchedEffect(windowPaths, activeVideo?.path, currentIndex, shouldPlayPhone, loopEnabled, ui.effectiveSpeed, ui.isMuted, preferSw, libassEnabled, ui.poolEpoch, waitingExternalSkip) {
         if (waitingExternalSkip) return@LaunchedEffect
         app.activePlaybackSpeed = ui.effectiveSpeed
         app.updateActiveSession(request.copy(videos = queue.toList().toImmutableList(), startIndex = currentIndex), activeVideo, shouldPlayPhone)
         if (shouldPlayPhone) pendingStepPosMs = null
-        playerPool.syncWindow(windowPaths, activeVideo?.path, shouldPlayPhone, loopEnabled, ui.effectiveSpeed, ui.isMuted, effectiveDsp, preferSw, useLibass = libassEnabled)
+        playerPool.syncWindow(windowPaths, activeVideo?.path, shouldPlayPhone, loopEnabled, ui.effectiveSpeed, ui.isMuted, effectiveDsp, preferSw, useLibass = libassEnabled, initialSeekMs = initialTargetSeekMs)
     }
     LaunchedEffect(effectiveDsp) {
         playerPool.applyActiveDsp(effectiveDsp)
@@ -350,11 +353,10 @@ fun VerticalFeedScreen(
                         onScrubFineModeChanged = { fine -> vm.update { it.copy(scrubFineMode = fine) }; if (fine) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                         onScrubEnd = { vm.state.value.scrubbingPosMs?.let { t -> playerPool.seekPrecision(current.path, t, true); positionMs = t }; vm.update { it.copy(scrubbingPosMs = null, scrubFineMode = false) } },
                         castButton = {
-                            // Hard-unmount AndroidView (MediaRouteButton) on Hide UI / Lock while keeping a fixed
-                            // spacer so neighboring top-bar icons (like HW+) never shift during the 150ms fade-out.
-                            if (!request.fromVault) {
-                                if (!ui.uiHidden && !ui.isTouchLocked) com.localreel.app.feature.cast.CastRouteActionButton()
-                                else androidx.compose.foundation.layout.Spacer(Modifier.padding(horizontal = 19.dp))
+                            // Hard-unmount AndroidView (MediaRouteButton) on Hide UI / Lock; its fixed-size
+                            // container in PlayerHudActionRenderer keeps neighboring icons and title completely still.
+                            if (!ui.uiHidden && !ui.isTouchLocked && !request.fromVault) {
+                                com.localreel.app.feature.cast.CastRouteActionButton()
                             }
                         },
                         showStatsHud = ui.showStatsHud,

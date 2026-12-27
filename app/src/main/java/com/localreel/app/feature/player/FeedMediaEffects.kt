@@ -63,23 +63,18 @@ fun FeedMediaMetadataEffects(
         onWaveformLoaded(if (Formatters.isAudioOnly(v.path) && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(v.path)) WaveformExtractor.extractWaveform(v.path, app) else null)
         if (!request.fromVault && !v.path.startsWith("content://") && !com.localreel.app.feature.media.YouTubeStreamEngine.isYouTubePath(v.path) && !com.localreel.app.feature.network.NetworkServerStore.isNetworkPath(v.path)) app.repository.recordPlayStart(v.path)
         val rule = app.playbackRules.resolveEffective(v.path, request.sourceCategory, app.prefs.startFromBeginning.value, request.sourcePlaylistId)
-        val startBound = rule.clipStartMs ?: 0L
-        val endBound = rule.clipEndMs
-        val explicitPos = if (currentIndex == request.startIndex) request.startPositionMs else null
-        val savedResume = if (rule.startFromBeginning) null else v.lastPositionMs.takeIf { pos ->
-            pos > maxOf(startBound + 3_000L, 3_000L) &&
-                (endBound == null || pos < endBound - 1_500L) &&
-                (v.durationMs <= 0L || pos < v.durationMs - 3_000L)
-        }
-        val targetPos = explicitPos ?: savedResume ?: startBound.takeIf { it > 0L }
+        val (targetPos, savedResume) = resolveInitialSeek(v, rule, currentIndex == request.startIndex, request.startPositionMs)
         if (targetPos != null) {
             var waited = 0
             while (app.playerPool.getBoundPlayer(v.path) == null && waited < 20) {
                 delay(25L); waited++
             }
-            app.playerPool.seekPrecision(v.path, targetPos, exactFrame = false)
+            val curPos = app.playerPool.getBoundPlayer(v.path)?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            if (kotlin.math.abs(curPos - targetPos) > 1_500L) {
+                app.playerPool.seekPrecision(v.path, targetPos, exactFrame = false)
+            }
             onSeekApplied(targetPos)
-            if (explicitPos == null && savedResume != null) {
+            if (savedResume != null && targetPos == savedResume) {
                 onResumeBanner(savedResume); delay(4_000L); onResumeBanner(null)
             } else onResumeBanner(null)
         } else onResumeBanner(null)
@@ -101,6 +96,24 @@ fun FeedMediaMetadataEffects(
         val t = scrubTargetMs
         onPreviewBitmap(if (path != null && t != null) previewEngine.getFrame(path, t) else null)
     }
+}
+
+internal fun resolveInitialSeek(
+    v: VideoItem,
+    rule: com.localreel.app.data.scanner.EffectivePlaybackRule?,
+    isStartItem: Boolean,
+    requestStartPosMs: Long?
+): Pair<Long?, Long?> {
+    val startBound = rule?.clipStartMs ?: 0L
+    val endBound = rule?.clipEndMs
+    val explicitPos = if (isStartItem) requestStartPosMs else null
+    val savedResume = if (rule?.startFromBeginning == true) null else v.lastPositionMs.takeIf { pos ->
+        pos > maxOf(startBound + 3_000L, 3_000L) &&
+            (endBound == null || pos < endBound - 1_500L) &&
+            (v.durationMs <= 0L || pos < v.durationMs - 3_000L)
+    }
+    val targetPos = explicitPos ?: savedResume ?: startBound.takeIf { it > 0L }
+    return targetPos to if (explicitPos == null) savedResume else null
 }
 
 fun buildWindowPaths(queue: List<VideoItem>, currentIndex: Int): Set<String> = buildSet {

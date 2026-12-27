@@ -146,7 +146,7 @@ class ReelPlayerPool(private val context: Context, private val networkServersPro
     fun syncWindow(
         windowPaths: Set<String>, activePath: String?, shouldPlayActive: Boolean,
         loopEnabled: Boolean, playbackSpeed: Float, isMuted: Boolean,
-        dspSettings: DspSettings, preferSwDecoder: Boolean, useLibass: Boolean = true
+        dspSettings: DspSettings, preferSwDecoder: Boolean, useLibass: Boolean = true, initialSeekMs: Long = 0L
     ) {
         if (released) return
         if (preferSwDecoder != preferSoftware || useLibass != libassEnabled) {
@@ -170,7 +170,7 @@ class ReelPlayerPool(private val context: Context, private val networkServersPro
         for (path in windowPaths.take(MAX_PLAYERS)) {
             val player = boundPlayers[path] ?: acquireOrCreatePlayer().also { created ->
                 boundPlayers[path] = created
-                preparePlayerForPath(created, path, 0L)
+                preparePlayerForPath(created, path, if (path == activePath) initialSeekMs else 0L)
             }
             player.repeatMode = repeatMode
             if (path == activePath) {

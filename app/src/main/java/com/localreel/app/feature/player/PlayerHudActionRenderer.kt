@@ -147,13 +147,13 @@ internal fun RenderPlayerAction(
 
     if (id == PlayerActionId.CAST) {
         if (compact) {
-            Box(modifier = Modifier.applyControlStyle(style), contentAlignment = Alignment.Center) { castButton() }
+            Box(modifier = Modifier.size((38f * scale).dp).applyControlStyle(style), contentAlignment = Alignment.Center) { castButton() }
         } else {
             Column(
                 modifier = Modifier.applyControlStyle(style).padding(horizontal = 6.dp, vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                castButton()
+                Box(modifier = Modifier.size((24f * scale).dp), contentAlignment = Alignment.Center) { castButton() }
                 Text("Cast", color = Color.White.copy(alpha = 0.85f), fontSize = (10f * scale).sp, style = QuickChipTextStyle, maxLines = 1, softWrap = false)
             }
         }
