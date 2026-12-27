@@ -328,7 +328,7 @@ private fun LocalReelRoot(
                     scaleX = s; scaleY = s
                     translationX = (1f - r) * 180f
                     translationY = (1f - r) * 90f
-                    alpha = (0.15f + r * 0.85f).coerceIn(0f, 1f)
+                    alpha = (r * 3.5f).coerceIn(0f, 1f)
                     if (r < 0.999f) {
                         clip = true
                         shape = RoundedCornerShape(((1f - r) * 32f).dp)

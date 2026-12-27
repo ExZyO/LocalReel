@@ -28,17 +28,26 @@ internal fun holdSpeedIndexFor(defaultSpeed: Float): Int {
 }
 
 /**
- * Computes scrub delta in ms from normalized horizontal finger drag ([fracDelta] = dx / screenWidth).
- * Short videos (<= 3 min) scrub linearly 1:1 across the screen; longer videos use a gentle curve
- * giving fine control on small nudges while still crossing the entire video in a single sweep.
+ * Velocity-sensitive incremental horizontal scrub delta (in Double ms for zero rounding drift):
+ * - Slow finger drag (<= 110 dp/s): pinpoint precision (~90s per full screen width -> ~1s per 5dp)
+ *   even on 2-hour movies; short clips (< 90s) remain 1:1 with clip duration.
+ * - Fast finger sweep (110..650+ dp/s): smoothly ramps up to 1.45x full duration per screen width,
+ *   letting a single brisk sweep cross an entire movie, then slowing down drops right back into 1s precision.
  */
-internal fun computeHorizontalScrubDeltaMs(fracDelta: Float, durationMs: Long): Long {
-    if (durationMs <= 1L || fracDelta == 0f) return 0L
-    if (durationMs <= 180_000L) return (fracDelta * durationMs).toLong()
-    val sign = if (fracDelta < 0f) -1f else 1f
-    val a = abs(fracDelta)
-    val curved = a * 0.35f + a * a * 1.15f
-    return (sign * curved * durationMs).toLong()
+internal fun computeVelocityScrubDeltaMs(
+    deltaPx: Float,
+    screenWidthPx: Float,
+    speedDpPerSec: Float,
+    durationMs: Long
+): Double {
+    if (durationMs <= 1L || deltaPx == 0f || screenWidthPx <= 0f) return 0.0
+    val fracStep = deltaPx.toDouble() / screenWidthPx.toDouble()
+    val baseSpanMs = minOf(durationMs.toDouble(), 90_000.0)
+    if (durationMs <= 90_000L) return fracStep * baseSpanMs
+    val t = ((speedDpPerSec - 110f) / 540f).coerceIn(0f, 1f).toDouble()
+    val maxSpanMs = maxOf(baseSpanMs, durationMs.toDouble() * 1.45)
+    val effectiveSpanMs = baseSpanMs + (maxSpanMs - baseSpanMs) * (t * t)
+    return fracStep * effectiveSpanMs
 }
 
 /** True when movement is clearly horizontal-dominant (left or right scrub direction). */
@@ -78,7 +87,7 @@ suspend fun PointerInputScope.detectFeedGestures(
     onExitDragProgress: (Float) -> Unit,
     onExitDragEnd: (Boolean) -> Unit,
     onHorizontalScrubStart: () -> Unit,
-    onHorizontalScrubDelta: (Float) -> Unit,
+    onHorizontalScrubDelta: (deltaPx: Float, screenWidthPx: Float, speedDpPerSec: Float) -> Unit,
     onHorizontalScrubEnd: (Boolean) -> Unit,
     onHoldSpeedStart: (Float) -> Unit,
     onHoldSpeedChange: (Float) -> Unit,
@@ -113,7 +122,7 @@ suspend fun PointerInputScope.detectFeedGestures(
         } else null
 
         var zoom = 1f; var pinchExiting = false; var horizExiting = false; var exitProg = 0f; var exitLastVelX = 0f
-        var horizScrubbing = false; var scrubOriginX = startX
+        var horizScrubbing = false; var lastScrubUptimeMs = down.uptimeMillis; var smoothedScrubSpeed = 0f
         var activeEdge: EdgeAdjustKind? = null; var holdSpeedActive = false; var holdSpeedIndex = defaultHoldIdx
         var holdOriginX = startX; var totalTravelPx = 0f; var lastDispX = 0f; var lastDispY = 0f
         var yieldedToPager = isPagerScrolling()
@@ -171,7 +180,11 @@ suspend fun PointerInputScope.detectFeedGestures(
 
                 if (horizScrubbing) {
                     change.consume()
-                    onHorizontalScrubDelta((change.position.x - scrubOriginX) / size.width.coerceAtLeast(1).toFloat())
+                    val dtMs = (change.uptimeMillis - lastScrubUptimeMs).coerceIn(4L, 120L)
+                    lastScrubUptimeMs = change.uptimeMillis
+                    val instantSpeed = (abs(delta.x) / density.coerceAtLeast(1f)) / (dtMs / 1000f)
+                    smoothedScrubSpeed = smoothedScrubSpeed * 0.65f + instantSpeed * 0.35f
+                    if (delta.x != 0f) onHorizontalScrubDelta(delta.x, size.width.coerceAtLeast(1).toFloat(), smoothedScrubSpeed)
                     continue
                 }
                 if (horizExiting) {
@@ -195,7 +208,7 @@ suspend fun PointerInputScope.detectFeedGestures(
                     if (isPagerScrolling()) {
                         yieldedToPager = true
                     } else if (horizontalSwipeMode == HorizontalSwipeMode.SCRUB && shouldTriggerHorizontalScrub(dispX, dispY, horizTriggerPx, inSafeBand)) {
-                        horizScrubbing = true; scrubOriginX = change.position.x; onHorizontalScrubStart(); change.consume()
+                        horizScrubbing = true; lastScrubUptimeMs = change.uptimeMillis; smoothedScrubSpeed = 0f; onHorizontalScrubStart(); change.consume()
                     } else if (horizontalSwipeMode == HorizontalSwipeMode.SCRUB && shouldKeepHorizontalScrubAlive(dispX, dispY, inSafeBand)) {
                         // Keep alive until scrub threshold is crossed (do not yield or trigger 2x hold).
                     } else if (horizontalSwipeMode == HorizontalSwipeMode.EXIT && shouldTriggerHorizontalExit(dispX, dispY, horizTriggerPx, inSafeBand)) {

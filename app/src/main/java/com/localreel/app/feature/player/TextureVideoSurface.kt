@@ -31,9 +31,9 @@ import com.localreel.app.feature.browser.WaveformPlaceholder
 import kotlin.math.roundToInt
 
 /**
- * Rock-solid video surface using Compose layout sizing instead of fragile TextureView.setTransform
- * matrices. Opens directly into live video frames with zero still-image/thumbnail flash, while
- * rendering the waveform placeholder cleanly for audio-only tracks.
+ * Video surface using Compose layout sizing instead of TextureView.setTransform matrices.
+ * Keeps TextureView invisible (alpha=0, surface still attached) until BOTH true video dimensions
+ * and the first decoded frame are ready, preventing any stretched Frame-1 or recycled-buffer flash.
  */
 @Composable
 fun TextureVideoSurface(
@@ -54,9 +54,17 @@ fun TextureVideoSurface(
     }
 
     var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
-    var videoWidth by remember { mutableIntStateOf(0) }
-    var videoHeight by remember { mutableIntStateOf(0) }
-    var pixelRatio by remember { mutableFloatStateOf(1f) }
+    val initSize = player?.videoSize
+    var videoWidth by remember(posterPath) { mutableIntStateOf(initSize?.width?.takeIf { it > 0 } ?: 0) }
+    var videoHeight by remember(posterPath) { mutableIntStateOf(initSize?.height?.takeIf { it > 0 } ?: 0) }
+    var pixelRatio by remember(posterPath) { mutableFloatStateOf(initSize?.pixelWidthHeightRatio?.takeIf { it > 0f } ?: 1f) }
+    var firstFrameRendered by remember(posterPath) {
+        mutableStateOf(
+            player != null && !isAudioOnly &&
+                (initSize?.width ?: 0) > 0 && (initSize?.height ?: 0) > 0 &&
+                (player.isPlaying || player.currentPosition > 0L || player.playbackState == Player.STATE_READY)
+        )
+    }
 
     LaunchedEffect(player) {
         val vs = player?.videoSize
@@ -65,8 +73,9 @@ fun TextureVideoSurface(
             videoHeight = vs.height
             pixelRatio = vs.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
             latestDimCallback(vs.width, vs.height)
-        } else if (player == null) {
-            videoWidth = 0; videoHeight = 0; pixelRatio = 1f
+            if (!isAudioOnly && (player.isPlaying || player.currentPosition > 0L || player.playbackState == Player.STATE_READY)) {
+                firstFrameRendered = true
+            }
         }
     }
 
@@ -90,6 +99,7 @@ fun TextureVideoSurface(
                     latestDimCallback(videoSize.width, videoSize.height)
                 }
             }
+            override fun onRenderedFirstFrame() { firstFrameRendered = true }
             override fun onCues(cueGroup: CueGroup) {
                 val text = cueGroup.cues.mapNotNull { it.text?.toString()?.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
                 latestCueCallback(text)
@@ -105,6 +115,9 @@ fun TextureVideoSurface(
                 videoHeight = curSize.height
                 pixelRatio = curSize.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
                 latestDimCallback(curSize.width, curSize.height)
+                if (player.isPlaying || player.currentPosition > 0L || player.playbackState == Player.STATE_READY) {
+                    firstFrameRendered = true
+                }
             }
         }
 
@@ -113,6 +126,8 @@ fun TextureVideoSurface(
             if (!isAudioOnly && tv != null) player.clearVideoTextureView(tv)
         }
     }
+
+    val surfaceVisible = videoWidth > 0 && videoHeight > 0 && firstFrameRendered
 
     Box(
         modifier = modifier.clipToBounds(),
@@ -158,7 +173,10 @@ fun TextureVideoSurface(
                             placeable.place((maxW - targetW) / 2, (maxH - targetH) / 2)
                         }
                     }
-                    .graphicsLayer { scaleX = if (mirrored) -1f else 1f },
+                    .graphicsLayer {
+                        alpha = if (surfaceVisible) 1f else 0f
+                        scaleX = if (mirrored) -1f else 1f
+                    },
                 factory = { ctx ->
                     TextureView(ctx).apply {
                         layoutParams = ViewGroup.LayoutParams(

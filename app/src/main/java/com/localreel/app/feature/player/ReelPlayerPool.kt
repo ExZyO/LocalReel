@@ -332,8 +332,7 @@ class ReelPlayerPool(private val context: Context, private val networkServersPro
             )
             player.setMediaSource(factory.createMediaSource(item), seekMs.coerceAtLeast(0L))
         } else {
-            player.setMediaItem(item)
-            if (seekMs > 0L) player.seekTo(seekMs)
+            if (seekMs > 0L) player.setMediaItem(item, seekMs) else player.setMediaItem(item)
         }
         player.prepare()
     }

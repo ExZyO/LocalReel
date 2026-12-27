@@ -102,7 +102,7 @@ fun VerticalFeedScreen(
         activeVideo?.let { app.playbackRules.resolveEffective(it.path, request.sourceCategory, globalStartBegin, request.sourcePlaylistId) }
     }
     val positionState = remember(activeStableKey) { mutableLongStateOf(0L) }; var positionMs by positionState; var durationMs by remember(activeStableKey) { mutableLongStateOf(activeVideo?.durationMs ?: 0L) }
-    var lastFineSeekUptimeMs by remember { mutableLongStateOf(0L) }; var horizScrubStartMs by remember { mutableLongStateOf(0L) }; var hudTouchEpoch by remember { mutableIntStateOf(0) }
+    var lastFineSeekUptimeMs by remember { mutableLongStateOf(0L) }; var horizScrubStartMs by remember { mutableLongStateOf(0L) }; var horizScrubAccumMs by remember { androidx.compose.runtime.mutableDoubleStateOf(0.0) }; var hudTouchEpoch by remember { mutableIntStateOf(0) }
     DisposableEffect(app.castController, activeVideo?.path) {
         if (!request.fromVault) {
             app.castController.ensureInitialized()
@@ -198,7 +198,10 @@ fun VerticalFeedScreen(
         if (externalPlayToken != handledPlayToken) { handledPlayToken = externalPlayToken; vm.update { it.copy(isPaused = !app.isActivePlaying.value) } }
     }
 
-    val windowPaths = remember(currentIndex, queue.size, activeVideo?.path, ui.poolEpoch) { buildWindowPaths(queue, currentIndex) }
+    // Defer neighbor preloading 350ms on initial feed open so opening creates 1 player instead of 3.
+    var preloadNeighbors by remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(350L); preloadNeighbors = true }
+    val windowPaths = remember(currentIndex, queue.size, activeVideo?.path, ui.poolEpoch, preloadNeighbors) { if (preloadNeighbors) buildWindowPaths(queue, currentIndex) else setOfNotNull(activeVideo?.path) }
     val modalPaused = ui.deleteTarget != null || ui.editingLayout
     val shouldPlayPhone = !ui.isPaused && !modalPaused && !castState.isCastingActive
     LaunchedEffect(backgroundPlay, activeVideo?.path) {
@@ -259,12 +262,12 @@ fun VerticalFeedScreen(
                 onExitDragEnd = { commit -> if (commit) playerPool.trimToActive(); onExitDragEnd(commit) },
                 onHorizontalScrubStart = {
                     val livePos = playerPool.getBoundPlayer(item.path)?.currentPosition?.coerceAtLeast(0L) ?: positionMs
-                    horizScrubStartMs = livePos; vm.update { it.copy(scrubbingPosMs = livePos, horizontalScrubOriginMs = livePos, scrubFineMode = false) }
+                    horizScrubStartMs = livePos; horizScrubAccumMs = livePos.toDouble(); vm.update { it.copy(scrubbingPosMs = livePos, horizontalScrubOriginMs = livePos, scrubFineMode = false) }
                 },
-                onHorizontalScrubDelta = { fracDelta ->
+                onHorizontalScrubDelta = { deltaPx, widthPx, speedDpPerSec ->
                     val dur = durationMs.coerceAtLeast(1L)
-                    val deltaMs = computeHorizontalScrubDeltaMs(fracDelta, dur)
-                    val targetMs = (horizScrubStartMs + deltaMs).coerceIn(0L, dur)
+                    horizScrubAccumMs = (horizScrubAccumMs + computeVelocityScrubDeltaMs(deltaPx, widthPx, speedDpPerSec, dur)).coerceIn(0.0, dur.toDouble())
+                    val targetMs = horizScrubAccumMs.toLong()
                     vm.update { it.copy(scrubbingPosMs = targetMs) }
                     val now = android.os.SystemClock.uptimeMillis()
                     if (now - lastFineSeekUptimeMs >= 45L) { lastFineSeekUptimeMs = now; playerPool.seekPrecision(item.path, targetMs, exactFrame = false) }

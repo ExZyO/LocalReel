@@ -1,7 +1,7 @@
 package com.localreel.app
 
 import com.localreel.app.feature.player.HOLD_SPEED_STEPS
-import com.localreel.app.feature.player.computeHorizontalScrubDeltaMs
+import com.localreel.app.feature.player.computeVelocityScrubDeltaMs
 import com.localreel.app.feature.player.shouldKeepHorizontalScrubAlive
 import com.localreel.app.feature.player.shouldTriggerHorizontalScrub
 import com.localreel.app.feature.player.shouldYieldToPager
@@ -87,15 +87,18 @@ class FeedGesturesTest {
     }
 
     @Test
-    fun horizontalScrubCoversShortAndLongVideosSmoothly() {
-        // Short 40s video: linear 1:1 (50% drag = +20s)
-        assertEquals(20_000L, computeHorizontalScrubDeltaMs(0.5f, 40_000L))
-        assertEquals(-10_000L, computeHorizontalScrubDeltaMs(-0.25f, 40_000L))
-        // Long 60-min video: fine precision on tiny drag, yet full sweep crosses entire movie
-        val oneHour = 3_600_000L
-        val smallDrag = computeHorizontalScrubDeltaMs(0.10f, oneHour)
-        val fullSweep = computeHorizontalScrubDeltaMs(0.80f, oneHour)
-        assertTrue("small drag should stay fine (< 5 min)", smallDrag in 60_000L..300_000L)
-        assertTrue("80% sweep should span the entire movie", fullSweep >= oneHour)
+    fun velocityScrubIsPreciseWhenSlowAndCrossesWholeMovieWhenFast() {
+        // Short 40s video: linear 1:1 regardless of speed
+        assertEquals(20_000.0, computeVelocityScrubDeltaMs(500f, 1000f, 60f, 40_000L), 1.0)
+        assertEquals(-10_000.0, computeVelocityScrubDeltaMs(-250f, 1000f, 400f, 40_000L), 1.0)
+
+        // Long 2-hour movie (7,200s): slow drag (60 dp/s) over 5% width moves ONLY ~4.5 seconds!
+        val twoHours = 7_200_000L
+        val slowNudgeMs = computeVelocityScrubDeltaMs(50f, 1000f, 60f, twoHours)
+        assertEquals(4_500.0, slowNudgeMs, 50.0)
+
+        // Fast sweep (700 dp/s) over 70% width spans the entire 2-hour movie!
+        val fastSweepMs = computeVelocityScrubDeltaMs(700f, 1000f, 700f, twoHours)
+        assertTrue("fast sweep should cross entire 2h movie", fastSweepMs >= twoHours.toDouble())
     }
 }
