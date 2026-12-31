@@ -107,11 +107,12 @@ class LocalReelApp : Application(), SingletonImageLoader.Factory {
 
     fun checkForUpdateSilently() {
         if (updateCheckedOnce) return
+        if (!prefs.checkUpdatesOnStartup.value) return
         updateCheckedOnce = true
         appScope.launch {
             val installed = StorageAccess.getInstalledVersion(this@LocalReelApp)
             UpdateManager.fetchLatestRelease(prefs.githubRepo.value).onSuccess { rel ->
-                if (UpdateManager.isNewerTag(rel.tagName, installed)) _availableUpdate.value = rel
+                if (!rel.apkUrl.isNullOrBlank() && UpdateManager.isNewerTag(rel.tagName, installed)) _availableUpdate.value = rel
             }
         }
     }
