@@ -81,6 +81,9 @@ class AppPrefs(context: Context) {
     private val _backgroundPlay = MutableStateFlow(prefs.getBoolean(KEY_BG_PLAY, false))
     val backgroundPlay: StateFlow<Boolean> = _backgroundPlay.asStateFlow()
 
+    private val _checkUpdatesOnStartup = MutableStateFlow(prefs.getBoolean(KEY_CHECK_UPDATES_STARTUP, true))
+    val checkUpdatesOnStartup: StateFlow<Boolean> = _checkUpdatesOnStartup.asStateFlow()
+
     private val _preferSoftwareDecoder = MutableStateFlow(prefs.getBoolean(KEY_SW_DECODER, false))
     val preferSoftwareDecoder: StateFlow<Boolean> = _preferSoftwareDecoder.asStateFlow()
 
@@ -285,6 +288,7 @@ class AppPrefs(context: Context) {
     fun setLibassSubtitles(e: Boolean) { prefs.edit().putBoolean(KEY_LIBASS, e).apply(); _libassSubtitles.value = e }
     fun setSponsorBlockEnabled(e: Boolean) { prefs.edit().putBoolean(KEY_SPONSOR_BLOCK, e).apply(); _sponsorBlockEnabled.value = e }
     fun setBackgroundPlay(e: Boolean) { prefs.edit().putBoolean(KEY_BG_PLAY, e).apply(); _backgroundPlay.value = e }
+    fun setCheckUpdatesOnStartup(e: Boolean) { prefs.edit().putBoolean(KEY_CHECK_UPDATES_STARTUP, e).apply(); _checkUpdatesOnStartup.value = e }
     fun setPreferSoftwareDecoder(e: Boolean) { prefs.edit().putBoolean(KEY_SW_DECODER, e).apply(); _preferSoftwareDecoder.value = e }
     fun setSubtitleSizeSp(sp: Int) { val v = sp.coerceIn(12, 24); prefs.edit().putInt(KEY_SUB_SIZE, v).apply(); _subtitleSizeSp.value = v }
     fun setSubtitleBox(e: Boolean) { prefs.edit().putBoolean(KEY_SUB_BOX, e).apply(); _subtitleBox.value = e }
@@ -392,6 +396,6 @@ class AppPrefs(context: Context) {
         const val KEY_RESPECT_NOMEDIA = "respect_nomedia"; const val KEY_LOOP = "loop_video"; const val KEY_START_FROM_BEGINNING = "start_from_beginning"; const val KEY_ASPECT = "aspect_mode"
         const val KEY_EDGE_GESTURES = "edge_gestures"; const val KEY_EDGE_LANDSCAPE_ONLY = "edge_landscape_only"; const val KEY_BG_PLAY = "bg_play"; const val KEY_SW_DECODER = "sw_decoder"
         const val KEY_PER_DEVICE_DSP = "per_device_dsp"; const val KEY_USER_PRESETS = "user_eq_presets_v1"; const val KEY_SUB_SIZE = "sub_size_sp"; const val KEY_SUB_BOX = "sub_box"
-        const val KEY_REPO = "github_repo"; const val KEY_LAST_DIR = "last_opened_dir"; const val KEY_SPONSOR_BLOCK = "sponsor_block_enabled"; const val KEY_LIBASS = "libass_subtitles"
+        const val KEY_REPO = "github_repo"; const val KEY_CHECK_UPDATES_STARTUP = "check_updates_on_startup"; const val KEY_LAST_DIR = "last_opened_dir"; const val KEY_SPONSOR_BLOCK = "sponsor_block_enabled"; const val KEY_LIBASS = "libass_subtitles"
     }
 }
