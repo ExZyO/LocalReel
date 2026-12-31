@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -39,10 +40,12 @@ import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,6 +67,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,7 +99,10 @@ fun BrowserTopBar(
     onDragUpEnd: (Boolean) -> Unit,
     onOpenLibraryHome: () -> Unit,
     onOpenViewOptions: () -> Unit,
-    onAddFolder: () -> Unit
+    onAddFolder: () -> Unit,
+    isScanningNewEntries: Boolean = false,
+    onScanNewEntries: () -> Unit = {},
+    onCancelScanNewEntries: () -> Unit = {}
 ) {
     val latestProg by rememberUpdatedState(onDragUpProgress)
     val latestEnd by rememberUpdatedState(onDragUpEnd)
@@ -128,6 +136,18 @@ fun BrowserTopBar(
         Column(modifier = Modifier.weight(1f).padding(horizontal = 2.dp)) {
             Text(title, color = ReelColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(breadcrumb, color = ReelColors.TextSecondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        // Same round button in both states: loading never turns into a square.
+        IconButton(
+            onClick = if (isScanningNewEntries) onCancelScanNewEntries else onScanNewEntries,
+            modifier = Modifier.size(40.dp).clip(CircleShape)
+                .semantics { contentDescription = if (isScanningNewEntries) "Cancel Library Scan" else "Scan Library for New Entries" }
+        ) {
+            if (isScanningNewEntries) {
+                CircularProgressIndicator(modifier = Modifier.size(22.dp), color = ReelColors.Accent, strokeWidth = 2.5.dp)
+            } else {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = ReelColors.TextPrimary)
+            }
         }
         IconButton(onClick = onOpenViewOptions) { Icon(Icons.Rounded.Tune, "View options", tint = ReelColors.TextPrimary) }
         IconButton(onClick = onAddFolder) { Icon(Icons.Rounded.CreateNewFolder, "Add folder", tint = ReelColors.TextPrimary) }

@@ -6,7 +6,12 @@ import android.provider.MediaStore
 import com.localreel.app.core.util.Formatters
 import com.localreel.app.data.db.VideoDao
 import com.localreel.app.data.db.VideoEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -16,6 +21,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
+
+/** Insert-only selection: discovered paths not already in the library, deduped, order preserved. */
+internal fun selectNewEntryPaths(discovered: List<String>, existingPaths: Set<String>): List<String> {
+    val seen = HashSet<String>(discovered.size.coerceAtLeast(16))
+    return discovered.filter { it !in existingPaths && seen.add(it) }
+}
 
 class VideoScanner(private val dao: VideoDao, private val context: Context? = null) {
 
@@ -79,6 +90,77 @@ class VideoScanner(private val dao: VideoDao, private val context: Context? = nu
 
             dao.applyScan(toRemove, toUpsert)
             discoveredPaths.size
+        }
+    }
+
+    /**
+     * Incremental scan: only files whose path is not already in the library are
+     * processed/inserted. Known files are never reparsed or updated, missing
+     * files are never deleted, and empty roots never clear the library.
+     * Inserts happen in chunks, so cancelling keeps entries already added.
+     * Returns the number of new entries added.
+     */
+    suspend fun scanNewEntries(
+        rootPaths: Set<String>, showHidden: Boolean, respectNomedia: Boolean,
+        onProgress: (scanned: Int, newFound: Int, added: Int) -> Unit = { _, _, _ -> }
+    ): Int = scanMutex.withLock {
+        withContext(Dispatchers.IO) {
+            if (rootPaths.isEmpty()) return@withContext 0
+            val job = currentCoroutineContext()
+            val existing = dao.getAllSnapshot()
+            val existingPaths = existing.mapTo(HashSet(existing.size.coerceAtLeast(64))) { it.path }
+            var nextOrder = (existing.maxOfOrNull { it.customOrder } ?: -1) + 1
+            val seen = HashSet<String>(64)
+            val candidates = ArrayList<CandidateFile>(128)
+            var scanned = 0
+            for (rootPath in rootPaths.sortedByDescending { it.length }) {
+                val rootFile = File(rootPath)
+                if (!rootFile.exists() || !rootFile.isDirectory) continue
+                rootFile.walkTopDown()
+                    .onEnter { dir ->
+                        val n = dir.name
+                        if (n == TrashVaultRepository.TRASH_DIR_NAME || n == TrashVaultRepository.VAULT_DIR_NAME) return@onEnter false
+                        if (!showHidden && n.startsWith(".") && dir.absolutePath != rootPath) return@onEnter false
+                        if (respectNomedia && dir.absolutePath != rootPath && File(dir, ".nomedia").exists()) return@onEnter false
+                        true
+                    }
+                    .forEach { file ->
+                        if (!job.isActive) throw CancellationException("Scan cancelled")
+                        if (!showHidden && file.name.startsWith(".")) return@forEach
+                        if (!Formatters.isMediaFile(file)) return@forEach
+                        val path = file.absolutePath
+                        if (!seen.add(path)) return@forEach
+                        scanned++
+                        if (scanned % 100 == 0) onProgress(scanned, candidates.size, 0)
+                        if (path in existingPaths) return@forEach
+                        candidates += CandidateFile(path, file.parent.orEmpty(), rootPath, file.name, file.lastModified(), file.length(), null, nextOrder++)
+                    }
+            }
+            currentCoroutineContext().ensureActive()
+            onProgress(scanned, candidates.size, 0)
+            if (candidates.isEmpty()) return@withContext 0
+            val mediaStoreDurations = loadMediaStoreDurations()
+            val semaphore = Semaphore(4)
+            var added = 0
+            for (chunk in candidates.chunked(25)) {
+                currentCoroutineContext().ensureActive()
+                val entities = coroutineScope {
+                    chunk.map { c ->
+                        async(Dispatchers.IO) {
+                            val dur = (mediaStoreDurations[c.path] ?: 0L).takeIf { it > 0L }
+                                ?: semaphore.withPermit { extractDurationMs(c.path) }
+                            VideoEntity(c.path, c.parentPath, c.rootPath, c.name, c.modified, c.size, dur, c.order, 0L, 0, 0L, 0)
+                        }
+                    }.awaitAll()
+                }
+                // Chunk already extracted: persist insert-only (IGNORE) even if
+                // cancel lands right here, so added entries are never lost and
+                // existing rows are never replaced. Next chunk checks active.
+                val inserted = withContext(NonCancellable) { dao.insertNewEntries(entities) }
+                added += inserted
+                onProgress(scanned, candidates.size, added)
+            }
+            added
         }
     }
 

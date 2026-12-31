@@ -56,8 +56,19 @@ interface VideoDao {
 
     @Transaction
     suspend fun replaceBatch(oldPaths: List<String>, updated: List<VideoEntity>) {
-        oldPaths.chunked(450).forEach { deleteByPaths(it) }
-        updated.chunked(450).forEach { upsertAll(it) }
+        if (oldPaths.isNotEmpty()) oldPaths.chunked(450).forEach { deleteByPaths(it) }
+        if (updated.isNotEmpty()) updated.chunked(450).forEach { upsertAll(it) }
+    }
+
+    /** Insert-only: existing rows (same path) are ignored, never replaced/merged. Row id -1 = ignored. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertNewOnly(items: List<VideoEntity>): List<Long>
+
+    /** Returns how many rows were actually inserted. Empty input is a no-op. */
+    @Transaction
+    suspend fun insertNewEntries(items: List<VideoEntity>): Int {
+        if (items.isEmpty()) return 0
+        return items.chunked(450).sumOf { chunk -> insertNewOnly(chunk).count { it != -1L } }
     }
 
     @Transaction

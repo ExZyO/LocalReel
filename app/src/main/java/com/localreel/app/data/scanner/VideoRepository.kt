@@ -37,6 +37,11 @@ class VideoRepository(
     suspend fun syncRoots(roots: Set<String>, showHidden: Boolean, respectNomedia: Boolean): Int =
         scanner.syncRoots(roots, showHidden, respectNomedia)
 
+    suspend fun scanNewEntries(
+        roots: Set<String>, showHidden: Boolean, respectNomedia: Boolean,
+        onProgress: (scanned: Int, newFound: Int, added: Int) -> Unit = { _, _, _ -> }
+    ): Int = scanner.scanNewEntries(roots, showHidden, respectNomedia, onProgress)
+
     suspend fun listSubdirectories(dirPath: String, showHidden: Boolean = false): List<StorageDirItem> =
         withContext(Dispatchers.IO) {
             File(dirPath).listFiles()

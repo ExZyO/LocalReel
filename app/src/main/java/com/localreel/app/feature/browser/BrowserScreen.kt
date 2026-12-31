@@ -17,11 +17,15 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -35,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -69,6 +74,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.TextFieldValue
@@ -212,8 +218,51 @@ fun BrowserScreen(
                                     onBack = { if (tab == MainTab.SEARCH) { viewModel.updateSearchQuery(""); activeTab = MainTab.LIBRARY } else viewModel.navigateUp() },
                                     onDragUpProgress = { dragExitProgress = it },
                                     onDragUpEnd = { commit -> dragExitProgress = 0f; if (commit) { if (tab == MainTab.SEARCH) { viewModel.updateSearchQuery(""); activeTab = MainTab.LIBRARY } else viewModel.navigateUp() } },
-                                    onOpenLibraryHome = viewModel::openLibraryHome, onOpenViewOptions = { showViewOptions = true }, onAddFolder = { showFolderPicker = true }
+                                    onOpenLibraryHome = viewModel::openLibraryHome, onOpenViewOptions = { showViewOptions = true }, onAddFolder = { showFolderPicker = true },
+                                    isScanningNewEntries = state.isScanningNewEntries,
+                                    onScanNewEntries = viewModel::scanLibraryForNewEntries,
+                                    onCancelScanNewEntries = viewModel::cancelScanNewEntries
                                 )
+                                if (state.isScanningNewEntries) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                                    ) {
+                                        LinearProgressIndicator(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            color = ReelColors.Accent,
+                                            trackColor = ReelColors.PlaceholderBg
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                state.newEntriesScanLabel
+                                                    ?: "Scanning for new entries…",
+                                                color = ReelColors.TextSecondary,
+                                                fontSize = 12.sp,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                "Cancel",
+                                                color = ReelColors.Accent,
+                                                fontSize = 13.sp,
+                                                modifier = Modifier.padding(start = 12.dp)
+                                                    .clip(RoundedCornerShape(percent = 50))
+                                                    .background(
+                                                        ReelColors.Surface,
+                                                        RoundedCornerShape(percent = 50)
+                                                    )
+                                                    .clickable {
+                                                        viewModel.cancelScanNewEntries()
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
                                 if (tab == MainTab.SEARCH) {
                                     LaunchedEffect(Unit) { runCatching { searchFocus.requestFocus() } }
                                     OutlinedTextField(

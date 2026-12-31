@@ -44,8 +44,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 @Immutable
 data class BrowserToast(val message: String, val undoTrashPaths: List<String> = emptyList())
@@ -58,7 +61,8 @@ data class BrowserUiState(
     val viewMode: BrowserViewMode = BrowserViewMode.HIERARCHY, val layoutMode: LayoutMode = LayoutMode.GRID, val gridColumns: Int = 2,
     val showFileExt: Boolean = false, val showDurationBadge: Boolean = true, val searchQuery: String = "",
     val selectionMode: Boolean = false, val selectedPaths: ImmutableSet<String> = persistentSetOf(),
-    val isScanning: Boolean = false, val shuffleSeed: Long = 1L,
+    val isScanning: Boolean = false, val isScanningNewEntries: Boolean = false,
+    val newEntriesScanLabel: String? = null, val shuffleSeed: Long = 1L,
     val bookmarks: ImmutableList<BookmarkItem> = persistentListOf(), val trashItems: ImmutableList<TrashItem> = persistentListOf(),
     val vaultItems: ImmutableList<VaultItem> = persistentListOf(), val playlists: ImmutableList<CustomPlaylistItem> = persistentListOf(),
     val activePlaylistId: Long? = null, val totalLibraryVideos: Int = 0, val topRatedCount: Int = 0,
@@ -193,7 +197,64 @@ class BrowserViewModel(
         if (cat == LibraryCategory.FOLDERS && currentDirFlow.value == null) currentDirFlow.value = resolveInitialDir(prefs)
     }
 
+    private var scanNewEntriesJob: Job? = null
+
+    /** Incremental: adds only new video/audio files. No deletes, no reparse of known files. */
+    fun scanLibraryForNewEntries() {
+        if (scanNewEntriesJob?.isActive == true) {
+            _toasts.tryEmit(BrowserToast("Scan for new entries already running")); return
+        }
+        // Separate flag from full sync (isScanning): never claim/clear the other's state.
+        if (_uiState.value.isScanning) {
+            _toasts.tryEmit(BrowserToast("Library sync already running — try again when it finishes")); return
+        }
+        if (prefs.rootFolders.value.isEmpty()) {
+            _toasts.tryEmit(BrowserToast("No library folders selected — add a folder first")); return
+        }
+        // Progress callbacks arrive off the main thread; cancellation toast reads this.
+        val lastAdded = AtomicInteger(0)
+        scanNewEntriesJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(isScanningNewEntries = true, newEntriesScanLabel = "Scanning for new entries…")
+            }
+            try {
+                val added = repository.scanNewEntries(
+                    prefs.rootFolders.value, prefs.showHiddenFiles.value, prefs.respectNomedia.value
+                ) { scanned, newFound, addedSoFar ->
+                    lastAdded.set(addedSoFar)
+                    _uiState.update {
+                        it.copy(newEntriesScanLabel = "Scanning… $scanned files checked • $newFound new • $addedSoFar added")
+                    }
+                }
+                _toasts.tryEmit(BrowserToast(
+                    if (added == 0) "No new entries found"
+                    else "Added $added new ${if (added == 1) "entry" else "entries"}"
+                ))
+            } catch (e: CancellationException) {
+                val kept = lastAdded.get()
+                _toasts.tryEmit(BrowserToast(
+                    "Scan cancelled — $kept new ${if (kept == 1) "entry" else "entries"} kept"
+                ))
+                throw e
+            } catch (e: Exception) {
+                _toasts.tryEmit(BrowserToast("Scan failed: ${e.message ?: "unknown error"}"))
+            } finally {
+                _uiState.update { it.copy(isScanningNewEntries = false, newEntriesScanLabel = null) }
+            }
+        }
+    }
+
+    fun cancelScanNewEntries() {
+        if (scanNewEntriesJob?.isActive != true) return
+        _uiState.update { it.copy(newEntriesScanLabel = "Cancelling…") }
+        scanNewEntriesJob?.cancel()
+    }
+
     fun triggerRescan(silent: Boolean = false) {
+        if (_uiState.value.isScanningNewEntries) {
+            if (!silent) _toasts.tryEmit(BrowserToast("Scan for new entries running — try again when it finishes"))
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isScanning = true) }
             try { trashVault.purgeExpiredTrash(); val count = repository.syncRoots(prefs.rootFolders.value, prefs.showHiddenFiles.value, prefs.respectNomedia.value); if (!silent) _toasts.tryEmit(BrowserToast("Synced $count media files")) }
