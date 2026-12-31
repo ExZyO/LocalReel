@@ -95,6 +95,7 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
     val installedVersion = remember { StorageAccess.getInstalledVersion(context) }
 
     val repoSlug by prefs.githubRepo.collectAsStateWithLifecycle()
+    val checkUpdatesOnStartup by prefs.checkUpdatesOnStartup.collectAsStateWithLifecycle()
     val startFromBeginning by prefs.startFromBeginning.collectAsStateWithLifecycle()
     val customRuleCount = playbackRules.rules.collectAsStateWithLifecycle().value.size
     val backgroundPlay by prefs.backgroundPlay.collectAsStateWithLifecycle()
@@ -174,6 +175,12 @@ fun SettingsUpdateScreen(prefs: AppPrefs, playbackRules: PlaybackRuleStore, onMa
 
         Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ReelColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("In-App GitHub Updater", color = ReelColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            SettingSwitch(
+                title = "Check for Updates on Startup",
+                subtitle = if (checkUpdatesOnStartup) "Automatically check for a newer release when the app starts" else "Only check when you check manually below",
+                checked = checkUpdatesOnStartup,
+                onCheckedChange = { prefs.setCheckUpdatesOnStartup(it) }
+            )
             OutlinedTextField(value = repoDraft, onValueChange = { repoDraft = it }, singleLine = true, label = { Text("GitHub Repo (owner/repo)") }, modifier = Modifier.fillMaxWidth())
             Button(onClick = { refreshGitHub() }, enabled = !checking, colors = ButtonDefaults.buttonColors(containerColor = ReelColors.SurfaceElevated)) {
                 Icon(Icons.Rounded.Refresh, null, tint = ReelColors.TextPrimary, modifier = Modifier.size(18.dp))
