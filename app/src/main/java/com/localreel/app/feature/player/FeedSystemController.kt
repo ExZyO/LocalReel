@@ -126,6 +126,8 @@ fun FeedModalsHost(
     onSaveRule: (Int, Long?, Long?) -> Unit,
     onNotify: (String) -> Unit,
     onConfirmRename: (VideoItem, String) -> Unit, onConfirmDelete: (VideoItem) -> Unit,
+    onPreviewFrom: (Long) -> Unit, onPausePreview: (Boolean) -> Unit,
+    canPreview: Boolean, isMuted: Boolean,
     onDismissAll: () -> Unit
 ) {
     val ctx = LocalContext.current
@@ -169,7 +171,7 @@ fun FeedModalsHost(
     if (modal == FeedModal.SLEEP) SleepTimerSheet(sleepMinutesLeft, onSelectSleep, onDismissAll)
     if (modal == FeedModal.BOOKMARKS && activeVideo != null) BookmarksSheet(positionMs, bookmarks, onAddBookmark, onJumpTime, onDeleteBookmark, onDismissAll)
     if (modal == FeedModal.CHAPTERS && chapters.isNotEmpty()) ChaptersSheet(chapters, positionMs, onJumpTime, onDismissAll)
-    if (modal == FeedModal.TRIM && activeVideo != null) ClipExportSheet(activeVideo, positionMs, durationMs, onDismissAll)
+    if (modal == FeedModal.TRIM && activeVideo != null) ClipExportSheet(activeVideo, positionMs, durationMs, onDismissAll, onPreviewFrom, onPausePreview, canPreview, isMuted)
     if (modal == FeedModal.INFO && activeVideo != null) MediaInfoSheet(activeVideo, playerPool.extractMediaInfo(activePlayer), onDismissAll)
     if (modal == FeedModal.RULE && activeVideo != null) {
         val key = PlaybackRuleEntity.videoKey(activeVideo.path)

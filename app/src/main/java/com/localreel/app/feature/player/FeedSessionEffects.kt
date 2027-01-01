@@ -127,9 +127,13 @@ fun FeedProgressLoop(
     onExternalPlayStateChange: (Boolean) -> Unit,
     onSleepTriggered: () -> Unit,
     onAutoNext: () -> Unit,
+    trimPreviewActive: Boolean = false,
+    trimSheetOpen: Boolean = false,
     sponsorSegments: List<com.localreel.app.feature.media.SponsorSegment> = emptyList(),
     onSponsorSkipped: (com.localreel.app.feature.media.SponsorSegment) -> Unit = {}
 ) {
+    val latestTrimPreview by rememberUpdatedState(trimPreviewActive)
+    val latestTrimSheetOpen by rememberUpdatedState(trimSheetOpen)
     val latestSegments by rememberUpdatedState(sponsorSegments)
     val latestScrubbing by rememberUpdatedState(isScrubbing)
     val skippedUuids = androidx.compose.runtime.remember(activePath) { HashSet<String>() }
@@ -167,26 +171,30 @@ fun FeedProgressLoop(
                         }
                     }
 
-                    if (!scrubbingNow && player.playWhenReady && latestSegments.isNotEmpty()) {
+                    if (!latestTrimPreview && !scrubbingNow && player.playWhenReady && latestSegments.isNotEmpty()) {
                         val hit = com.localreel.app.feature.media.SponsorBlockClient.findActiveSegment(latestSegments, pos, skippedUuids)
                         if (hit != null) { skippedUuids.add(hit.uuid); player.seekTo(hit.endMs); onSponsorSkipped(hit) }
                     }
                     val aPoint = abPointA
                     val bPoint = abPointB
                     val hasAb = aPoint != null && bPoint != null && bPoint > aPoint + 300L
-                    if (hasAb && !scrubbingNow) {
+                    // A trim preview must play its exact window: no A-B loop,
+                    // playback-rule bounds, or auto-next may seek/advance it.
+                    if (latestTrimPreview) {
+                        // preview window owns playback until it stops
+                    } else if (hasAb && !scrubbingNow && player.playWhenReady) {
                         if (pos >= bPoint) player.seekTo(aPoint)
                     } else if (!hasAb) {
                         val startBound = clipStartMs ?: 0L
                         if (!scrubbingNow && startBound > 0L && pos < startBound - 500L && player.playWhenReady) {
                             player.seekTo(startBound)
-                        } else if (!scrubbingNow && clipEndMs != null && clipEndMs > startBound + 300L && pos >= clipEndMs) {
+                        } else if (!scrubbingNow && player.playWhenReady && clipEndMs != null && clipEndMs > startBound + 300L && pos >= clipEndMs) {
                             if (loopEnabled) player.seekTo(startBound)
                             else if (!autoNextDispatched) { autoNextDispatched = true; onAutoNext() }
                         }
                     }
-                    if (sleepEndAtMs != null && System.currentTimeMillis() >= sleepEndAtMs) onSleepTriggered()
-                    if (!loopEnabled && player.playbackState == Player.STATE_ENDED) {
+                    if (!latestTrimPreview && sleepEndAtMs != null && System.currentTimeMillis() >= sleepEndAtMs) onSleepTriggered()
+                    if (!latestTrimPreview && !latestTrimSheetOpen && !loopEnabled && player.playWhenReady && player.playbackState == Player.STATE_ENDED) {
                         if (!autoNextDispatched) { autoNextDispatched = true; onAutoNext() }
                     } else if (player.playbackState != Player.STATE_ENDED && (clipEndMs == null || pos < clipEndMs)) {
                         autoNextDispatched = false

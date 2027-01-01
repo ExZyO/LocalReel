@@ -158,7 +158,13 @@ fun VerticalFeedScreen(
             kotlinx.coroutines.delay(sec * 1000L); vm.update { it.copy(uiHidden = true) }
         }
     }
-    FeedSystemEffects(ui.uiHidden || isInPipMode, ui.isPaused, if (isInPipMode) OrientationMode.AUTO else ui.orientationMode)
+    // null = follow ui.isPaused; true = playing trim preview; false = paused after trim preview stopped.
+    var trimPlaybackOverride by remember(activeVideo?.path) { androidx.compose.runtime.mutableStateOf<Boolean?>(null) }
+    val trimPreviewActive = trimPlaybackOverride == true
+    LaunchedEffect(ui.activeModal, castState.isCastingActive) {
+        if (ui.activeModal != FeedModal.TRIM || castState.isCastingActive) trimPlaybackOverride = null
+    }
+    FeedSystemEffects(ui.uiHidden || isInPipMode, ui.isPaused && !trimPreviewActive, if (isInPipMode) OrientationMode.AUTO else ui.orientationMode)
     FeedLifecycleSync(app, activeVideo, backgroundPlay, isInPipMode) { vm.bumpPool() }
     FeedMediaMetadataEffects(
         app, request, currentIndex, activeVideo, ui.scrubbingPosMs,
@@ -179,6 +185,8 @@ fun VerticalFeedScreen(
         onExternalPlayStateChange = { playing -> if (isInPipMode && playing == ui.isPaused) vm.update { it.copy(isPaused = !playing) } },
         onSleepTriggered = { vm.update { it.copy(isPaused = true, sleepEndAtMs = null) } },
         onAutoNext = { if (currentIndex + 1 < queue.size) scope.launch { pagerState.animateScrollToPage(currentIndex + 1) } },
+        trimPreviewActive = trimPreviewActive,
+        trimSheetOpen = ui.activeModal == FeedModal.TRIM,
         sponsorSegments = ui.sponsorSegments,
         onSponsorSkipped = { seg ->
             scope.launch {
@@ -203,7 +211,13 @@ fun VerticalFeedScreen(
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(350L); preloadNeighbors = true }
     val windowPaths = remember(currentIndex, queue.size, activeVideo?.path, ui.poolEpoch, preloadNeighbors) { if (preloadNeighbors) buildWindowPaths(queue, currentIndex) else setOfNotNull(activeVideo?.path) }
     val modalPaused = ui.deleteTarget != null || ui.editingLayout
-    val shouldPlayPhone = !ui.isPaused && !modalPaused && !castState.isCastingActive
+    val shouldPlayPhone = when {
+        castState.isCastingActive || modalPaused -> false
+        trimPlaybackOverride != null -> trimPlaybackOverride == true
+        else -> !ui.isPaused
+    }
+    // A muted player previews with sound; the mute itself is left untouched.
+    val effectiveMuted = ui.isMuted && !trimPreviewActive
     LaunchedEffect(backgroundPlay, activeVideo?.path) {
         if (backgroundPlay) BackgroundPlaybackService.startOrUpdate(context) else BackgroundPlaybackService.stop(context)
     }
@@ -213,12 +227,12 @@ fun VerticalFeedScreen(
     val initialTargetSeekMs = remember(activeVideo?.path, activeRule, currentIndex) {
         activeVideo?.let { resolveInitialSeek(it, activeRule, currentIndex == request.startIndex, request.startPositionMs).first } ?: 0L
     }
-    LaunchedEffect(windowPaths, activeVideo?.path, currentIndex, shouldPlayPhone, loopEnabled, ui.effectiveSpeed, ui.isMuted, preferSw, libassEnabled, ui.poolEpoch, waitingExternalSkip) {
+    LaunchedEffect(windowPaths, activeVideo?.path, currentIndex, shouldPlayPhone, loopEnabled, ui.effectiveSpeed, effectiveMuted, preferSw, libassEnabled, ui.poolEpoch, waitingExternalSkip) {
         if (waitingExternalSkip) return@LaunchedEffect
         app.activePlaybackSpeed = ui.effectiveSpeed
         app.updateActiveSession(request.copy(videos = queue.toList().toImmutableList(), startIndex = currentIndex), activeVideo, shouldPlayPhone)
         if (shouldPlayPhone) pendingStepPosMs = null
-        playerPool.syncWindow(windowPaths, activeVideo?.path, shouldPlayPhone, loopEnabled, ui.effectiveSpeed, ui.isMuted, effectiveDsp, preferSw, useLibass = libassEnabled, initialSeekMs = initialTargetSeekMs)
+        playerPool.syncWindow(windowPaths, activeVideo?.path, shouldPlayPhone, loopEnabled, ui.effectiveSpeed, effectiveMuted, effectiveDsp, preferSw, useLibass = libassEnabled, initialSeekMs = initialTargetSeekMs)
     }
     LaunchedEffect(effectiveDsp) {
         playerPool.applyActiveDsp(effectiveDsp)
@@ -394,6 +408,28 @@ fun VerticalFeedScreen(
         onNotify = { msg -> scope.launch { snackbarHost.showSnackbar(msg) } },
         onConfirmRename = { t, n -> vm.update { it.copy(renameTarget = null) }; scope.launch { renameClipInQueue(app, vm.queue, t, n, snackbarHost, vm::registerInPlaceRename) { vm.bumpPool() } } },
         onConfirmDelete = { t -> vm.update { it.copy(deleteTarget = null) }; scope.launch { trashClipInQueue(app, vm.queue, t, snackbarHost, { vm.bumpPool() }, onClose) } },
-        onDismissAll = { vm.dismissModals() }
+        onPreviewFrom = { ms ->
+            if (!castState.isCastingActive) activeVideo?.let { v ->
+                playerPool.seekPrecision(v.path, ms, true); positionMs = ms
+                trimPlaybackOverride = true
+                playerPool.getBoundPlayer(v.path)?.playWhenReady = true
+            }
+        },
+        onPausePreview = { restorePlayback ->
+            trimPlaybackOverride = if (restorePlayback) null else false
+            activeVideo?.let { v ->
+                val player = playerPool.getBoundPlayer(v.path)
+                if (player != null) {
+                    player.playWhenReady = restorePlayback && !ui.isPaused && !modalPaused &&
+                        !castState.isCastingActive && player.playbackState != androidx.media3.common.Player.STATE_ENDED
+                }
+            }
+        },
+        canPreview = !castState.isCastingActive,
+        isMuted = ui.isMuted,
+        onDismissAll = {
+            trimPlaybackOverride = null
+            vm.dismissModals()
+        }
     )
 }
